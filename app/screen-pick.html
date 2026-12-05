@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; form-action 'none'; base-uri 'none'; frame-src 'none'; object-src 'none'" />
+<title>Статья с экрана</title>
+<!--
+  «Статья с экрана» (12.11.2026). Окно во весь экран со снимком того, что было
+  на экране в момент нажатия: выделить мышью текст (чат, документ, табличку) —
+  Windows распознаёт его на этом ПК, Protocol ищет статьи: номера («ст. 12.8 УК»,
+  «УК 12.8», «статья 12.8») и, если номеров нет, по смыслу. Карточки — рядом с
+  выделением; щелчок открывает статью в Protocol. Enter — весь экран, Esc — закрыть.
+-->
+<style>
+  *{margin:0;padding:0;box-sizing:border-box}
+  :root{--ink:#eeecf8;--ink2:#c9c5e2;--muted:#8f8bb0;--faint:#625f80;--accent:#8b7dff;--ok:#4ee0a0;--warn:#f2b545}
+  html,body{width:100%;height:100%;overflow:hidden;background:#000;cursor:crosshair;
+    font-family:'Inter',system-ui,-apple-system,'Segoe UI',sans-serif;color:var(--ink);-webkit-user-select:none;user-select:none}
+  #shot{position:fixed;inset:0;width:100%;height:100%;object-fit:fill;pointer-events:none}
+  /* затемнение вокруг выделения: тень рамки закрывает всё, кроме неё */
+  #dim{position:fixed;inset:0;background:rgba(6,5,14,.45);pointer-events:none}
+  #sel{position:fixed;display:none;border:2px solid var(--accent);border-radius:4px;box-shadow:0 0 0 100vmax rgba(6,5,14,.5);pointer-events:none}
+  body.selecting #dim{display:none}
+  #hint{position:fixed;top:18px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:9px 14px;border-radius:12px;
+    background:rgba(16,15,26,.94);border:1px solid rgba(124,116,255,.45);font:600 12.5px/1 'Inter',sans-serif;color:var(--ink2);white-space:nowrap;pointer-events:none}
+  #hint b{color:var(--ink);font-weight:800}
+  kbd{font:700 10.5px/1 Consolas,monospace;color:var(--ink);background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);border-radius:4px;padding:2px 5px}
+  #panel{position:fixed;display:none;width:380px;max-height:70vh;overflow-y:auto;cursor:default;border-radius:14px;padding:12px;
+    background:rgba(16,15,26,.97);border:1px solid rgba(124,116,255,.45);box-shadow:0 18px 50px rgba(0,0,0,.55)}
+  #panel::-webkit-scrollbar{width:6px} #panel::-webkit-scrollbar-thumb{background:rgba(255,255,255,.14);border-radius:3px}
+  .ph{display:flex;align-items:center;gap:8px;margin-bottom:9px;font:800 10px/1 'Inter',sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--faint)}
+  .ph span{flex:1}
+  .ph button{border:0;background:none;color:var(--muted);font:600 11px/1 'Inter',sans-serif;letter-spacing:0;text-transform:none;cursor:pointer;padding:3px 5px;border-radius:6px}
+  .ph button:hover{color:#fff;background:rgba(255,255,255,.07)}
+  .busy{display:flex;align-items:center;gap:9px;font:600 12.5px/1.4 'Inter',sans-serif;color:var(--ink2);padding:4px 2px 6px}
+  .spin{width:14px;height:14px;border-radius:50%;border:2px solid rgba(139,125,255,.3);border-top-color:var(--accent);animation:spin .8s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .card{display:block;width:100%;text-align:left;cursor:pointer;border-radius:11px;padding:9px 11px 9px 13px;margin-bottom:7px;position:relative;overflow:hidden;
+    background:rgba(78,224,160,.08);border:1px solid rgba(78,224,160,.28);color:var(--ink)}
+  .card::before{content:'';position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--ok)}
+  .card:hover{background:rgba(78,224,160,.16)}
+  .card.sem{background:rgba(139,125,255,.08);border-color:rgba(139,125,255,.3)} .card.sem::before{background:var(--accent)}
+  .card.sem:hover{background:rgba(139,125,255,.16)}
+  .ch{display:flex;align-items:flex-start;gap:8px}
+  .art{flex:none;font:800 12px/1 ui-monospace,'Cascadia Mono',Consolas,monospace;color:#b8f6da;border:1px solid rgba(78,224,160,.5);background:rgba(78,224,160,.14);border-radius:7px;padding:4px 7px}
+  .card.sem .art{color:#cfc9ff;border-color:rgba(139,125,255,.5);background:rgba(139,125,255,.14)}
+  .tt{font:700 13px/1.35 'Inter',sans-serif;padding-top:1px}
+  .pun{margin-top:6px;font:500 11.5px/1.45 'Inter',sans-serif;color:#f6cf86;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+  .sub{font:800 9.5px/1 'Inter',sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--faint);margin:10px 0 7px}
+  .none{font:600 12.5px/1.5 'Inter',sans-serif;color:var(--ink2);padding:2px 2px 8px}
+  .err{font:600 12px/1.5 'Inter',sans-serif;color:#ffc9c4;background:rgba(224,85,78,.12);border:1px solid rgba(224,85,78,.4);border-radius:10px;padding:8px 10px;margin-bottom:8px}
+  .txt{font:500 11.5px/1.5 'Inter',sans-serif;color:var(--muted);background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.07);border-radius:9px;padding:7px 9px;
+    max-height:120px;overflow-y:auto;white-space:pre-wrap;-webkit-user-select:text;user-select:text;cursor:text}
+  .acts{display:flex;gap:7px;margin-top:9px}
+  .acts button{flex:1;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.05);color:var(--ink2);border-radius:9px;padding:7px 8px;font:700 11.5px/1 'Inter',sans-serif;cursor:pointer}
+  .acts button:hover{border-color:var(--accent);color:#fff}
+  .foot{margin-top:9px;font:500 10.5px/1.4 'Inter',sans-serif;color:var(--faint)}
+</style>
+</head>
+<body>
+<script src="appear.js"></script>
+<img id="shot" alt="">
+<div id="dim"></div>
+<div id="sel"></div>
+<div id="hint"><b>Статья с экрана</b> выделите текст мышью · <kbd>Enter</kbd> весь экран · <kbd>Esc</kbd> закрыть</div>
+<div id="panel"></div>
+<script>
+window.addEventListener('DOMContentLoaded', function () {
+  var api = window.pickAPI || {};
+  var E = function (id) { return document.getElementById(id); };
+  var shot = E('shot'), sel = E('sel'), panel = E('panel'), hint = E('hint');
+  var start = null, rect = null, busy = false, lastLines = [];
+  function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+
+  if (api.onImage) api.onImage(function (d) { shot.src = d.src || ''; });
+
+  function close() { if (api.close) api.close(); }
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') { e.preventDefault(); close(); }
+    else if (e.key === 'Enter' && !busy) { e.preventDefault(); run(null); }
+  });
+
+  // ── выделение ──
+  function drawSel(r) {
+    sel.style.display = 'block';
+    sel.style.left = r.x + 'px'; sel.style.top = r.y + 'px';
+    sel.style.width = r.w + 'px'; sel.style.height = r.h + 'px';
+  }
+  document.addEventListener('mousedown', function (e) {
+    if (e.button !== 0 || busy || panel.contains(e.target)) return;
+    start = { x: e.clientX, y: e.clientY };
+    panel.style.display = 'none';
+    document.body.classList.add('selecting');
+    hint.style.display = 'none';
+    drawSel({ x: start.x, y: start.y, w: 0, h: 0 });
+  });
+  document.addEventListener('mousemove', function (e) {
+    if (!start) return;
+    rect = { x: Math.min(start.x, e.clientX), y: Math.min(start.y, e.clientY), w: Math.abs(e.clientX - start.x), h: Math.abs(e.clientY - start.y) };
+    drawSel(rect);
+  });
+  document.addEventListener('mouseup', function () {
+    if (!start) return;
+    start = null;
+    if (!rect || rect.w < 8 || rect.h < 8) {
+      // щелчок без выделения — сбросить и выделять заново
+      rect = null; sel.style.display = 'none'; document.body.classList.remove('selecting'); hint.style.display = '';
+      return;
+    }
+    run(rect);
+  });
+
+  // ── панель рядом с выделением ──
+  function place(r) {
+    panel.style.display = 'block';
+    var W = innerWidth, H = innerHeight, pw = panel.offsetWidth, ph = Math.min(panel.offsetHeight, H * 0.7);
+    var x, y;
+    if (!r) { x = (W - pw) / 2; y = Math.max(70, (H - ph) / 3); }
+    else {
+      x = r.x + r.w + 12;
+      if (x + pw > W - 10) x = r.x - pw - 12;
+      if (x < 10) x = Math.min(Math.max(10, r.x), W - pw - 10);
+      y = Math.min(Math.max(10, r.y), H - ph - 10);
+      if (x === Math.min(Math.max(10, r.x), W - pw - 10)) y = (r.y + r.h + 12 + ph < H) ? r.y + r.h + 12 : Math.max(10, r.y - ph - 12);
+    }
+    panel.style.left = Math.round(x) + 'px'; panel.style.top = Math.round(y) + 'px';
+  }
+  function head() { return '<div class="ph"><span>Статья с экрана</span><button data-act="again">Выделить снова</button><button data-act="close">✕</button></div>'; }
+
+  function card(f) {
+    var sem = f.how === 'search';
+    return '<button class="card' + (sem ? ' sem' : '') + '" data-ref="' + esc(f.ref) + '">'
+      + '<div class="ch"><span class="art">' + esc(f.short + ' ' + f.num) + '</span><span class="tt">' + esc(f.title || 'Без названия') + '</span></div>'
+      + (f.pun ? '<div class="pun">' + esc(f.pun) + '</div>' : '') + '</button>';
+  }
+
+  function run(r) {
+    if (busy) return;
+    busy = true;
+    if (!r) { sel.style.display = 'none'; document.body.classList.add('selecting'); hint.style.display = 'none'; }
+    panel.innerHTML = head() + '<div class="busy"><span class="spin"></span>Распознаю текст…</div>';
+    place(r);
+    var t0 = Date.now();
+    Promise.resolve(api.ocr ? api.ocr(r) : null).then(function (res) {
+      busy = false;
+      res = res || { error: 'нет связи с приложением' };
+      lastLines = res.lines || [];
+      var h = head();
+      if (res.error === 'nolang') {
+        h += '<div class="err">В Windows нет русского языка распознавания текста. Добавьте русский язык: Параметры → Время и язык → Язык и регион → Добавить язык → Русский.</div>';
+      } else {
+        if (res.error) h += '<div class="err">' + esc(res.error) + '</div>';
+        var found = res.found || [];
+        var refs = found.filter(function (f) { return f.how !== 'search'; });
+        var sem = found.filter(function (f) { return f.how === 'search'; });
+        if (refs.length) h += refs.map(card).join('');
+        if (sem.length) h += '<div class="sub">' + (refs.length ? 'Ещё по смыслу' : 'Номера статей нет — по смыслу') + '</div>' + sem.map(card).join('');
+        if (!found.length && !res.error) h += '<div class="none">' + (lastLines.length ? 'Статей в этом тексте не нашлось.' : 'Текста здесь не видно — выделите покрупнее, вместе со строкой целиком.') + '</div>';
+        if (lastLines.length) {
+          h += '<div class="sub">Распознано</div><div class="txt">' + esc(lastLines.join('\n')) + '</div>'
+            + '<div class="acts"><button data-act="search">Искать в Protocol</button></div>';
+        }
+        h += '<div class="foot">Распознано на этом ПК за ' + ((Date.now() - t0) / 1000).toFixed(1).replace('.', ',') + ' с · снимок не сохраняется и не уходит в сеть</div>';
+      }
+      panel.innerHTML = h;
+      place(r);
+    }).catch(function () { busy = false; panel.innerHTML = head() + '<div class="err">Не получилось распознать.</div>'; place(r); });
+  }
+
+  panel.addEventListener('click', function (e) {
+    var c = e.target.closest('[data-ref]');
+    if (c) { if (api.open) api.open(c.getAttribute('data-ref')); return; }
+    var a = e.target.closest('[data-act]');
+    if (!a) return;
+    var act = a.getAttribute('data-act');
+    if (act === 'close') close();
+    else if (act === 'again') { panel.style.display = 'none'; sel.style.display = 'none'; document.body.classList.remove('selecting'); hint.style.display = ''; rect = null; }
+    else if (act === 'search' && api.open) api.open(lastLines.join(' ').replace(/\s+/g, ' ').trim().slice(0, 160));
+  });
+});
+</script>
+</body>
+</html>

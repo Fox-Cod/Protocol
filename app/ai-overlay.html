@@ -42,7 +42,18 @@
   #srv{flex:none;margin-top:5px;font:700 9.5px/1 'Inter',sans-serif;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);
     background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.10);border-radius:999px;padding:4px 8px;white-space:nowrap}
   #srv:empty{display:none}
-  #closeBtn{-webkit-app-region:no-drag;flex:none;width:26px;height:26px;border:none;background:none;color:var(--muted);border-radius:8px;cursor:pointer;font-size:13px}
+  /* ✕ и ползунок прозрачности — только при наведении на их место, как кнопки заметок
+     (03.12.2026, просьба автора: место зря не занимали). Шапка и подвал — области
+     перетаскивания, наведение там Windows не сообщает, поэтому у правого края — своя
+     зона без перетаскивания (.hot); кнопки лежат над ней. Ползунок в покое места не занимает
+     (без отступа справа), поэтому зона подвала (22 px в углу) лежит поверх правого края
+     «Плохого ответа»; показался ползунок — зона уходит под него. */
+  .hot{position:absolute;right:0;top:0;height:100%;-webkit-app-region:no-drag;z-index:2}
+  #topHot{width:40px} #footHot{width:22px;z-index:4}
+  #foot.tools #footHot{z-index:2}
+  #closeBtn{-webkit-app-region:no-drag;position:relative;z-index:3;flex:none;width:0;margin-left:-10px;opacity:0;overflow:hidden;height:26px;border:none;background:none;color:var(--muted);border-radius:8px;cursor:pointer;font-size:13px;
+    transition:width .25s ease,margin-left .25s ease,opacity .2s ease}
+  #top.tools #closeBtn{width:26px;margin-left:0;opacity:1}
   #closeBtn:hover{background:rgba(255,255,255,.08);color:#fff}
 
   /* ── тело ── */
@@ -101,33 +112,79 @@
   .err{display:flex;gap:8px;align-items:flex-start;font:600 12px/1.5 'Inter',sans-serif;color:#ffc9c4;
     background:rgba(224,85,78,.12);border:1px solid rgba(224,85,78,.4);border-radius:10px;padding:9px 11px;margin-bottom:8px}
 
-  /* ── подвал: подсказка клавиш, прозрачность, копировать ── */
-  #foot{-webkit-app-region:drag;display:flex;align-items:center;gap:10px;padding:7px 12px 9px 14px;font:600 10px/1 'Inter',sans-serif;color:var(--faint)}
+  /* ── подвал: подсказка клавиш, модель, «Плохой ответ», прозрачность ── */
+  #foot{-webkit-app-region:drag;position:relative;display:flex;align-items:center;gap:10px;padding:7px 12px 9px 14px;font:600 10px/1 'Inter',sans-serif;color:var(--faint)}
   kbd{font:700 9.5px/1 Consolas,monospace;color:var(--ink2);background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.10);border-radius:4px;padding:2px 5px;margin-right:4px}
   .grow{flex:1}
-  #copy{-webkit-app-region:no-drag;border:none;background:none;color:var(--muted);font:700 10.5px/1 'Inter',sans-serif;cursor:pointer;padding:4px 6px;border-radius:6px}
-  #copy:hover{color:#fff;background:rgba(255,255,255,.07)}
-  #copy.hide{display:none}
-  input[type=range]{-webkit-app-region:no-drag;-webkit-appearance:none;width:54px;height:3px;background:rgba(255,255,255,.16);border-radius:2px;outline:none;opacity:.55}
-  input[type=range]:hover{opacity:1}
+  /* «Плохой ответ»: первое нажатие спрашивает, второе отправляет */
+  #fbBtn{-webkit-app-region:no-drag;position:relative;z-index:3;border:none;background:none;color:var(--faint);font:700 10.5px/1 'Inter',sans-serif;cursor:pointer;padding:4px 6px;border-radius:6px;white-space:nowrap}
+  #fbBtn:hover{color:#fff;background:rgba(255,255,255,.07)}
+  #fbBtn.arm{color:#f6cf86;background:rgba(242,181,69,.12)}
+  #fbBtn.done{color:#8fe3b6;cursor:default}
+  #fbBtn.hide{display:none}
+  /* «что значит слово» — строка простыми словами в самом низу, без подписи (01.12.2026):
+     её читают вслух в сцене как свою речь */
+  .plain{margin:2px 4px 8px;font:500 11.5px/1.5 'Inter',sans-serif;color:var(--muted);-webkit-user-select:text;user-select:text}
+  #aimodel{font:600 9.5px/1 'Inter',sans-serif;color:var(--faint);white-space:nowrap}
+  input[type=range]{-webkit-app-region:no-drag;position:relative;z-index:3;-webkit-appearance:none;flex:none;width:0;margin-left:-10px;height:3px;background:rgba(255,255,255,.16);border-radius:2px;outline:none;opacity:0;pointer-events:none;
+    transition:width .25s ease,margin-left .25s ease,opacity .2s ease}
+  #foot.tools input[type=range]{width:54px;margin-left:0;opacity:.55;pointer-events:auto}
+  #foot.tools input[type=range]:hover{opacity:1}
   input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:10px;height:10px;border-radius:50%;background:var(--accent);cursor:pointer}
-  @media (prefers-reduced-motion:reduce){#spark.busy,.think i,.card{animation:none}}
+  /* голосовой вопрос: пока открыт микрофон — красная точка и уровень звука */
+  #spark.rec{background:rgba(224,85,78,.18);border-color:rgba(224,85,78,.6);color:#ff8f87}
+  .listen{display:flex;align-items:center;gap:9px;margin-bottom:8px;font:800 13px/1 'Inter',sans-serif;color:#ffd0cc}
+  .listen .dot{width:9px;height:9px;border-radius:50%;background:#e0554e;box-shadow:0 0 0 0 rgba(224,85,78,.6);animation:pulse 1.2s ease-out infinite}
+  @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(224,85,78,.6)}100%{box-shadow:0 0 0 9px rgba(224,85,78,0)}}
+  .listen .lvl{flex:1;height:4px;border-radius:2px;background:rgba(255,255,255,.08);overflow:hidden}
+  .listen .lvl i{display:block;height:100%;width:0;background:#e0554e;transition:width .08s linear}
+  .listen.rec2{color:var(--ink2)}
+  .listen.rec2 .dot{animation:none;background:var(--accent)}
+  /* мгновенный поиск (13.11.2026): статьи по мере набора, без ИИ */
+  .sh{display:flex;align-items:center;gap:8px;margin:0 2px 8px;font:800 9.5px/1 'Inter',sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--faint)}
+  .sh > span{flex:1;min-width:0}
+  .askai{-webkit-app-region:no-drag;flex:none;display:inline-flex;align-items:center;gap:5px;border:1px solid rgba(139,125,255,.5);background:rgba(139,125,255,.16);color:#d8d3ff;
+    border-radius:999px;padding:4px 6px 4px 10px;font:700 10.5px/1 'Inter',sans-serif;letter-spacing:0;text-transform:none;cursor:pointer}
+  .askai:hover{background:rgba(139,125,255,.3);color:#fff}
+  .askai kbd{margin:0}
+  .noai{flex:none !important;letter-spacing:0;text-transform:none;font-weight:600;color:var(--muted)}
+  .sr{-webkit-app-region:no-drag;display:flex;gap:9px;align-items:flex-start;width:100%;text-align:left;border:1px solid rgba(78,224,160,.24);background:rgba(78,224,160,.06);
+    border-radius:10px;padding:8px 10px;margin-bottom:6px;cursor:pointer;color:var(--ink);transition:background .12s,border-color .12s}
+  .sr:hover,.sr.on{background:rgba(78,224,160,.15);border-color:rgba(78,224,160,.55)}
+  .sr.sem{border-color:rgba(139,125,255,.26);background:rgba(139,125,255,.06)}
+  .sr.sem:hover,.sr.sem.on{background:rgba(139,125,255,.16);border-color:rgba(139,125,255,.55)}
+  .sr .art{pointer-events:none;font-size:11.5px;padding:4px 7px}
+  .sr.sem .art{border-color:rgba(139,125,255,.5);background:rgba(139,125,255,.16);color:#cfc9ff}
+  .sr .st{display:flex;flex-direction:column;gap:3px;min-width:0;padding-top:1px}
+  .sr b{font:700 12.5px/1.35 'Inter',sans-serif;color:#eafff4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .sr.sem b{color:var(--ink)}
+  .sr i{font:500 11px/1.4 'Inter',sans-serif;font-style:normal;color:#f6cf86;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
+  .snone{font:600 12px/1.5 'Inter',sans-serif;color:var(--ink2);margin:0 2px 8px}
+  @media (prefers-reduced-motion:reduce){#closeBtn,input[type=range]{transition:none}}
+  @media (prefers-reduced-motion:reduce){#spark.busy,.think i,.card,.listen .dot{animation:none}}
 </style>
 </head>
 <body>
+<script src="appear.js"></script>
 <div id="panel">
   <div id="top">
     <span id="spark">✦</span>
-    <textarea id="q" rows="1" placeholder="Что случилось?"></textarea>
+    <textarea id="q" rows="1" placeholder="Номер статьи или что случилось…"></textarea>
     <span id="srv" title="Ответ — по законам этого сервера"></span>
     <button id="closeBtn" title="Скрыть (Esc)">✕</button>
+    <span class="hot" id="topHot"></span>
   </div>
   <div id="body"></div>
   <div id="foot">
-    <span id="hintAsk"><kbd>Enter</kbd>спросить</span><span id="hintHide"><kbd>Esc</kbd>скрыть</span>
+    <span id="hintKey"><kbd>Alt+Q</kbd>закрыть</span>
+    <span id="hintVoice"></span>
     <span class="grow"></span>
-    <button id="copy" class="hide" title="Скопировать ответ">Копировать</button>
+    <!-- Модель Быстрого ИИ выбирает воркер (worker-ai/worker.js, CHAT_MODEL) — менять вместе с ним.
+         Поиск статей по мере набора идёт без сети и без ИИ; модель — только на вопрос по Enter. -->
+    <span id="aimodel" title="Поиск статей — без сети. На вопрос по Enter отвечает эта модель: быстрая, для ответов посреди сцены">GPT-5.4 mini</span>
+    <button id="fbBtn" class="hide" title="Ответ неверный или непонятный? Отправьте автору этот вопрос и ответ — он поправит ИИ. Уйдут только вопрос, ответ и сервер; хранится 30 дней">Плохой ответ</button>
     <input type="range" id="opacity" min="35" max="100" value="95" title="Прозрачность">
+    <span class="hot" id="footHot"></span>
   </div>
 </div>
 
@@ -135,7 +192,7 @@
 window.addEventListener('DOMContentLoaded', function () {
   var api = window.overlayAPI || {};
   var E = function (id) { return document.getElementById(id); };
-  var q = E('q'), body = E('body'), spark = E('spark'), copyBtn = E('copy'), opacity = E('opacity');
+  var q = E('q'), body = E('body'), spark = E('spark'), opacity = E('opacity');
   var busy = false, lastAnswer = '';
   var EXAMPLES = ['угон машины', 'напал на сотрудника полиции', 'какой порядок задержания', 'что такое соучастие'];
 
@@ -159,21 +216,25 @@ window.addEventListener('DOMContentLoaded', function () {
     try { localStorage.setItem('overlay_opacity', opacity.value); } catch (e) {}
   });
 
+  // ИИ выключен в настройках Protocol — окно только ищет (общий localStorage с приложением)
+  function aiOn() { try { return localStorage.getItem('lumenAI') !== '0'; } catch (e) { return true; } }
   function idle() {
-    copyBtn.className = 'hide';
-    body.innerHTML = '<div class="lead">Опишите ситуацию своими словами — найду статью и наказание. Можно и спросить: порядок, понятие, правила.</div>'
+    fbHide();
+    body.innerHTML = '<div class="lead">Начните печатать — номер статьи или что случилось: статьи появятся сразу, без ИИ.'
+      + (aiOn() ? ' Нужно объяснение — <kbd>Enter</kbd>спросить ИИ.' : '')
+      + (micKey ? ' Или нажмите <kbd>' + esc(keyText(micKey)) + '</kbd>и скажите голосом.' : '') + '</div>'
       + '<div class="ex">' + EXAMPLES.map(function (x) { return '<button data-ex="' + esc(x) + '">' + esc(x) + '</button>'; }).join('') + '</div>';
     fit();
   }
   function thinking() {
-    copyBtn.className = 'hide';
+    fbHide();
     body.innerHTML = '<div class="think"><i></i><i></i><i></i><div class="thinkT">Ищу статью по базе сервера…</div></div>';
     spark.className = 'busy';
     fit();
   }
   function error(t) {
     spark.className = '';
-    copyBtn.className = 'hide';
+    fbHide();
     body.innerHTML = '<div class="err">⚠ ' + esc(t) + '</div>';
     fit();
   }
@@ -183,11 +244,13 @@ window.addEventListener('DOMContentLoaded', function () {
   q.addEventListener('input', grow);
 
   function focusBack() { try { return localStorage.getItem('lumenFocusBack') !== '0'; } catch (e) { return true; } }
-  // фокус в игре: подсказки внизу — про то, как спросить снова
-  // (подсказка — только когда фокус и правда ушёл: главный процесс отвечает ai-overlay-away)
+  // Подсказка внизу одна — «Alt+Q закрыть» (07.11.2026: прежние «новый вопрос —
+  // или щелчок в поле» и «✕ скрыть» автор попросил убрать). Клавиша — та, что
+  // реально назначена: её присылает главный процесс.
   function away(on, key) {
-    E('hintAsk').innerHTML = on ? (key ? '<kbd>' + esc(key) + '</kbd>' : '') + 'новый вопрос — или щелчок в поле' : '<kbd>Enter</kbd>спросить';
-    E('hintHide').innerHTML = on ? '<kbd>✕</kbd>скрыть' : '<kbd>Esc</kbd>скрыть';
+    // запасная клавиша приходит в виде Electron — «CommandOrControl+Shift+Q»
+    if (key) E('hintKey').innerHTML = '<kbd>' + esc(String(key).replace(/CommandOrControl|CmdOrCtrl|Control/g, 'Ctrl')) + '</kbd>закрыть';
+    else if (key === '') E('hintKey').innerHTML = '<kbd>Esc</kbd>закрыть';   // клавиша Быстрого ИИ убрана в настройках
   }
   // щелчок в поле, когда фокус в игре, — окно снова принимает ввод
   q.addEventListener('mousedown', function () { if (api.wantFocus) api.wantFocus(); });
@@ -196,31 +259,219 @@ window.addEventListener('DOMContentLoaded', function () {
   function resetForInput() {
     q.value = ''; grow();
     busy = false; spark.className = '';
+    sres = null; sel = -1;
     if (window._askTimer) { clearTimeout(window._askTimer); window._askTimer = null; }
     idle();
     setTimeout(function () { q.focus(); }, 30);
   }
-  if (api.onFocus) api.onFocus(resetForInput);
+  if (api.onFocus) api.onFocus(function (key) { away(false, key); resetForInput(); });
   idle();
   setTimeout(function () { q.focus(); }, 60);
 
-  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && api.hide) api.hide(); });
-  E('closeBtn').addEventListener('click', function () { if (api.hide) api.hide(); });
-  q.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { micStop('cancel'); if (api.hide) api.hide(); } });
+  // ✕ и ползунок — по наведению на их место (см. .hot в стилях). Пока ползунок тянут,
+  // он не прячется, даже если мышь ушла с его места: спрячется после отпускания.
+  var dragOpacity = false;
+  function reveal(box, els) {
+    var t = null;
+    function over() { return els.some(function (x) { return x.matches(':hover'); }); }
+    box._hide = function () {
+      clearTimeout(t);
+      t = setTimeout(function () { if (!(dragOpacity && box.id === 'foot') && !over()) box.classList.remove('tools'); }, 350);
+    };
+    els.forEach(function (el) {
+      el.addEventListener('mouseenter', function () { clearTimeout(t); box.classList.add('tools'); });
+      el.addEventListener('mouseleave', function (e) {
+        if (e.relatedTarget && els.some(function (x) { return x.contains(e.relatedTarget); })) return;
+        box._hide();
+      });
+    });
+  }
+  reveal(E('top'), [E('topHot'), E('closeBtn')]);
+  reveal(E('foot'), [E('footHot'), opacity]);
+  opacity.addEventListener('pointerdown', function () { dragOpacity = true; });
+  window.addEventListener('pointerup', function () { if (dragOpacity) { dragOpacity = false; E('foot')._hide(); } });
+  document.addEventListener('mouseleave', function () { E('top')._hide(); E('foot')._hide(); });
+
+  E('closeBtn').addEventListener('click', function () { micStop('cancel'); if (api.hide) api.hide(); });
+
+  // ── Голосовой вопрос (11.11.2026) ──
+  // Своя клавиша из игры: окно слушает ОДНУ фразу и само закрывает микрофон
+  // после паузы (не дольше 12 с). Пока микрофон открыт — красная точка здесь и
+  // значок микрофона Windows. Звук уходит только в службу Bodycam на этом ПК:
+  // GigaAM превращает его в текст, и вопрос отправляется как набранный.
+  var mic = null, micKey = '';
+  function keyText(k) { return String(k || '').replace(/CommandOrControl|CmdOrCtrl|Control/g, 'Ctrl'); }
+  function toB64(f) {
+    var i16 = new Int16Array(f.length);
+    for (var i = 0; i < f.length; i++) { var v = Math.max(-1, Math.min(1, f[i])); i16[i] = v < 0 ? v * 32768 : v * 32767; }
+    var u8 = new Uint8Array(i16.buffer), s = '';
+    for (var j = 0; j < u8.length; j += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(j, j + 0x8000));
+    return btoa(s);
+  }
+  // звук окна (44,1 или 48 кГц) → 16 кГц средним по отрезку
+  function to16k(m) {
+    var all = new Float32Array(m.n), off = 0;
+    m.chunks.forEach(function (c) { all.set(c, off); off += c.length; });
+    var ratio = m.rate / 16000, out = new Float32Array(Math.floor(all.length / ratio));
+    for (var i = 0; i < out.length; i++) {
+      var a = Math.floor(i * ratio), b = Math.max(a + 1, Math.floor((i + 1) * ratio)), sum = 0;
+      for (var k = a; k < b; k++) sum += all[k];
+      out[i] = sum / (b - a);
+    }
+    return out;
+  }
+  function micStop(why) {
+    var m = mic;
+    if (!m) return;
+    mic = null;
+    try { m.proc.disconnect(); m.src.disconnect(); } catch (e) {}
+    try { m.stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}   // значок микрофона гаснет здесь
+    try { m.ctx.close(); } catch (e) {}
+    if (api.listening) api.listening(false);
+    spark.className = '';
+    if (why === 'cancel') { idle(); return; }
+    if (!m.speech) { error('Не услышал вопроса. Нажмите ' + keyText(micKey) + ' и говорите сразу.'); return; }
+    body.innerHTML = '<div class="listen rec2"><span class="dot"></span>Распознаю…</div>';
+    spark.className = 'busy';
+    fit();
+    api.dictate(toB64(to16k(m))).then(function (r) {
+      spark.className = '';
+      if (!r || !r.ok) { error((r && r.error) || 'Не получилось распознать.'); return; }
+      if (!r.text) { error('Не разобрал слов — нажмите ' + keyText(micKey) + ' и повторите.'); return; }
+      q.value = r.text; grow();
+      if (aiOn()) send(); else doSearch();   // ИИ выключен — голосом тоже ищем
+    }).catch(function () { spark.className = ''; error('Нет связи с приложением.'); });
+  }
+  function listen(key) {
+    if (key) micKey = key;
+    if (mic || !navigator.mediaDevices || !api.dictate) return;
+    q.value = ''; grow();
+    busy = false;
+    if (window._askTimer) { clearTimeout(window._askTimer); window._askTimer = null; }
+    fbHide();
+    spark.className = 'rec';
+    body.innerHTML = '<div class="listen"><span class="dot"></span>Слушаю…<span class="lvl"><i id="lvl"></i></span></div>'
+      + '<div class="lead">Скажите вопрос — микрофон закроется сам после паузы. <kbd>' + esc(keyText(micKey)) + '</kbd>закончить раньше · <kbd>Esc</kbd>отмена</div>';
+    fit();
+    var m = mic = { chunks: [], n: 0, rate: 48000, speech: false, floor: 0, fl: 0, last: 0 };
+    if (api.listening) api.listening(true);
+    // служба и модель поднимаются, пока человек говорит
+    if (api.dictateWarm) api.dictateWarm().then(function (r) {
+      if (r && r.ok === false && r.error && mic === m) { micStop('cancel'); error(r.error); }
+    }).catch(function () {});
+    navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } }).then(function (stream) {
+      if (mic !== m) { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
+      var ctx = new AudioContext(), src = ctx.createMediaStreamSource(stream), proc = ctx.createScriptProcessor(2048, 1, 1);
+      m.stream = stream; m.ctx = ctx; m.src = src; m.proc = proc; m.rate = ctx.sampleRate;
+      proc.onaudioprocess = function (e) {
+        if (mic !== m) return;
+        var d = new Float32Array(e.inputBuffer.getChannelData(0));
+        m.chunks.push(d); m.n += d.length;
+        var t = m.n / m.rate, ss = 0;
+        for (var i = 0; i < d.length; i++) ss += d[i] * d[i];
+        var rms = Math.sqrt(ss / d.length);
+        // первые 0,3 с — фон комнаты; речь — заметно громче фона
+        if (t < 0.3) { m.floor += rms; m.fl++; return; }
+        var thr = Math.max(0.012, (m.fl ? m.floor / m.fl : 0) * 3);
+        if (rms > thr) { m.speech = true; m.last = t; }
+        var lvl = document.getElementById('lvl'); if (lvl) lvl.style.width = Math.min(100, rms * 600) + '%';
+        if (!m.speech && t > 6) micStop('silence');
+        else if (m.speech && t - m.last > 1.0) micStop('done');
+        else if (t > 12) micStop('done');
+      };
+      src.connect(proc); proc.connect(ctx.destination);
+    }).catch(function (err) {
+      if (mic !== m) return;
+      mic = null;
+      if (api.listening) api.listening(false);
+      spark.className = '';
+      error('Нет доступа к микрофону' + (err && err.name === 'NotAllowedError' ? ': голосовой вопрос выключен в настройках или микрофон запрещён Windows.' : '.'));
+    });
+  }
+  if (api.onListen) api.onListen(listen);
+  // голосовая клавиша (пусто — выключено): подсказка в подвале и в примерах
+  if (api.onVoiceKey) api.onVoiceKey(function (k) {
+    micKey = k;
+    E('hintVoice').innerHTML = k ? '<kbd>' + esc(keyText(k)) + '</kbd>голосом' : '';
+    if (!mic && !busy && !q.value && !lastAnswer) idle();
+  });
+  if (api.onListenStop) api.onListenStop(function () { micStop('done'); });
+  // окно спрятали (Alt+Q, Esc) — микрофон закрывается
+  document.addEventListener('visibilitychange', function () { if (document.hidden) micStop('cancel'); });
+  // ── Мгновенный поиск (13.11.2026) ──
+  // По мере набора — статьи по базе сервера, без ИИ и без сети: Protocol ищет
+  // сам (номера и по смыслу). ↑↓ — выбрать, Enter — открыть выбранную; без
+  // выбора Enter спрашивает ИИ, а если ИИ выключен — открывает первую.
+  var sid = 0, sres = null, sel = -1, sTimer = null;
+  function doSearch() {
+    var t = q.value.trim();
+    if (!t) { sres = null; sel = -1; if (!busy) idle(); return; }
+    if (api.search) api.search({ id: ++sid, text: t });
+  }
+  q.addEventListener('input', function () { clearTimeout(sTimer); sTimer = setTimeout(doSearch, 90); });
+  function renderSearch() {
+    var r = sres || {}, items = r.items || [], ai = r.ai !== false && aiOn();
+    spark.className = '';
+    if (r.error) { body.innerHTML = '<div class="err">⚠ ' + esc(r.error) + '</div>'; fit(); return; }
+    var h = '<div class="sh"><span>' + (items.length ? 'Статьи' + (r.server ? ' · ' + esc(r.server) : '') : 'По базе ничего') + '</span>'
+      + (ai ? '<button class="askai" data-ask="1">Спросить ИИ <kbd>Enter</kbd></button>' : '<span class="noai">ИИ выключен — только поиск</span>') + '</div>';
+    if (!items.length) h += '<div class="snone">' + (ai ? 'Опишите иначе или спросите ИИ — он поймёт и своими словами.' : 'Попробуйте иначе: номер статьи или пара слов о ситуации.') + '</div>';
+    h += items.map(function (f, i) {
+      return '<button class="sr' + (i === sel ? ' on' : '') + (f.how === 'search' ? ' sem' : '') + '" data-ref="' + esc(f.ref) + '" title="' + esc((f.title || '') + (f.pun ? ' — ' + f.pun : '')) + '">'
+        + '<span class="art">' + esc(f.short + ' ' + f.num) + '</span>'
+        + '<span class="st"><b>' + esc(f.title || 'Без названия') + '</b>' + (f.pun ? '<i>' + esc(f.pun) + '</i>' : '') + '</span></button>';
+    }).join('');
+    body.innerHTML = h;
+    fit();
+  }
+  if (api.onSearchResult) api.onSearchResult(function (r) {
+    if (r.id !== sid || busy || !q.value.trim()) return;
+    sres = r; sel = -1; renderSearch();
+  });
+  q.addEventListener('keydown', function (e) {
+    var items = (sres && sres.items) || [];
+    if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && items.length && !busy) {
+      e.preventDefault();
+      sel = e.key === 'ArrowDown' ? Math.min(items.length - 1, sel + 1) : Math.max(-1, sel - 1);
+      renderSearch();
+      return;
+    }
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      if (sel >= 0 && items[sel] && api.openRef) { api.openRef(items[sel].ref); return; }
+      if (aiOn()) { send(); return; }
+      if (items[0] && api.openRef) api.openRef(items[0].ref);
+    }
+  });
 
   body.addEventListener('click', function (e) {
     var ex = e.target.closest('[data-ex]');
-    if (ex) { q.value = ex.getAttribute('data-ex'); grow(); send(); return; }
+    if (ex) { q.value = ex.getAttribute('data-ex'); grow(); doSearch(); return; }
+    if (e.target.closest('[data-ask]')) { send(); return; }
     // статья — открыть её в Protocol и проверить своими глазами
     var art = e.target.closest('[data-ref]');
     if (art && api.openRef) api.openRef(art.getAttribute('data-ref'));
   });
 
-  copyBtn.addEventListener('click', function () {
-    navigator.clipboard.writeText(lastAnswer).then(function () {
-      copyBtn.textContent = 'Скопировано ✓';
-      setTimeout(function () { copyBtn.textContent = 'Копировать'; }, 1500);
-    }).catch(function () {});
+  // «Плохой ответ»: первое нажатие — «Отправить автору?», второе — отправить (01.12.2026)
+  var fbBtn = E('fbBtn'), fbArm = null, fbSent = false, FB_TITLE = fbBtn.title;
+  function fbShow() { fbSent = false; clearTimeout(fbArm); fbArm = null; var b = fbBtn || E('fbBtn'); if (!b) return; b.className = ''; b.textContent = 'Плохой ответ'; b.title = FB_TITLE; }
+  function fbHide() { clearTimeout(fbArm); fbArm = null; var b = fbBtn || E('fbBtn'); if (b) b.className = 'hide'; }   // вызывается и до объявления fbBtn (idle при запуске)
+  fbBtn.addEventListener('click', function () {
+    if (fbSent || !api.feedback) return;
+    if (!fbArm) {
+      fbBtn.className = 'arm'; fbBtn.textContent = 'Отправить автору?';
+      fbArm = setTimeout(function () { fbArm = null; if (!fbSent) { fbBtn.className = ''; fbBtn.textContent = 'Плохой ответ'; } }, 4000);
+      return;
+    }
+    clearTimeout(fbArm); fbArm = null; fbSent = true;
+    fbBtn.className = 'done'; fbBtn.textContent = 'Отправляю…';
+    api.feedback();
+  });
+  if (api.onFeedbackDone) api.onFeedbackDone(function (r) {
+    if (r && r.ok) { fbBtn.className = 'done'; fbBtn.textContent = 'Спасибо, отправлено'; }
+    else { fbSent = false; fbBtn.className = ''; fbBtn.textContent = 'Не отправилось'; fbBtn.title = 'Не отправилось: ' + ((r && r.error) || 'нет связи') + '. Нажмите, чтобы попробовать ещё раз.'; }
   });
 
   // Ответ приходит строками с метками (ai_prompts.js, режим overlay):
@@ -231,11 +482,16 @@ window.addEventListener('DOMContentLoaded', function () {
   // r.bad — номера, которых в базе сервера нет (сверка в ProtocolAI.ask):
   // такие зачёркнуты и не открываются — применять их не глядя нельзя.
   var REF = /^([А-ЯЁA-Zа-яёa-z]{1,6})\s*(?:ст\.?|п\.?)\s*([\d.]+)\s*[—–-]?\s*(.*)$/;
-  function artBtn(code, num, bad) {
-    var ref = code + ' ст.' + num;
+  // часть статьи («ч. 3») — в плашку к номеру, а не в название (02.12.2026)
+  function withPart(t) {
+    var m = String(t || '').match(/^\s*,?\s*(?:ч\.?|часть)\s*(\d+)\s*[—–-]?\s*(.*)$/i);
+    return m ? { part: m[1], t: m[2] } : { part: '', t: t };
+  }
+  function artBtn(code, num, bad, part) {
+    var ref = code + ' ст.' + num, label = code + ' ' + num + (part ? ' ч. ' + part : '');
     return bad
-      ? '<span class="art bad" title="Такой статьи в базе сервера нет — проверьте номер">' + esc(code + ' ' + num) + '</span>'
-      : '<button class="art" data-ref="' + esc(ref) + '" title="Открыть статью в Protocol">' + esc(code + ' ' + num) + '</button>';
+      ? '<span class="art bad" title="Такой статьи в базе сервера нет — проверьте номер">' + esc(label) + '</span>'
+      : '<button class="art" data-ref="' + esc(ref) + '" title="Открыть статью в Protocol">' + esc(label) + '</button>';
   }
   function showResult(r) {
     busy = false; spark.className = '';
@@ -245,7 +501,16 @@ window.addEventListener('DOMContentLoaded', function () {
     if (r.error) return error(r.error);
     var out = String(r.text || '').trim();
     if (!out) return error('Пустой ответ — переформулируйте.');
-    lastAnswer = out;
+    // строка «простыми словами» (ПРОЩЕ) — без подписи и без номеров статей
+    var plain = [];
+    out = out.split(/\r?\n/).filter(function (line) {
+      var pm = line.match(/^\s*ПРОЩЕ\s*:\s*(.*)$/i);
+      if (!pm) return true;
+      var t = pm[1].replace(/\(?\s*[A-ZА-ЯЁ]{1,6}\s*(?:ст\.?|п\.)?\s*\d+(?:\.\d+)*\s*\)?/g, '').replace(/\s{2,}/g, ' ').replace(/\s+([,.;:!?])/g, '$1').trim();
+      if (t) plain.push(t);
+      return false;
+    }).join('\n').trim();
+    lastAnswer = out + (plain.length ? '\n\n' + plain.join(' ') : '');
     var bad = {};
     (r.bad || []).forEach(function (x) { bad[String(x).toUpperCase()] = 1; });
     var cards = [], rest = [];
@@ -266,31 +531,34 @@ window.addEventListener('DOMContentLoaded', function () {
         if (k === 'ВНЕ БАЗЫ') last().off = v;
         else v.split(/;\s*/).forEach(function (p) {
           var a = p.match(REF);
-          (last().base = last().base || []).push(a ? { code: a[1].toUpperCase(), num: a[2].replace(/\.$/, ''), t: a[3] } : { t: p });
+          var bp = a ? withPart(a[3]) : null;
+          (last().base = last().base || []).push(a ? { code: a[1].toUpperCase(), num: a[2].replace(/\.$/, ''), part: bp.part, t: bp.t } : { t: p });
         });
         return;
       }
       var none = /(нет|не наш|не найд|отсутств)/i.test(v) && !/ст\.?\s*\d/i.test(v);
       var a = v.match(REF);
-      cards.push(a && !none ? { code: a[1].toUpperCase(), num: a[2].replace(/\.$/, ''), title: a[3] } : { none: true, title: v });
+      var ap = a ? withPart(a[3]) : null;
+      cards.push(a && !none ? { code: a[1].toUpperCase(), num: a[2].replace(/\.$/, ''), part: ap.part, title: ap.t } : { none: true, title: v });
     });
     var htm = cards.map(function (c) {
       var tail = (c.steps ? '<ul class="steps">' + c.steps.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' : '')
         + (c.base ? '<div class="base"><b>основание</b>' + c.base.map(function (b) {
-          return b.code ? artBtn(b.code, b.num, bad[b.code + ' ' + b.num]) + (c.base.length === 1 && b.t ? '<span>' + esc(b.t) + '</span>' : '') : '<span>' + esc(b.t) + '</span>';
+          return b.code ? artBtn(b.code, b.num, bad[b.code + ' ' + b.num], b.part) + (c.base.length === 1 && b.t ? '<span>' + esc(b.t) + '</span>' : '') : '<span>' + esc(b.t) + '</span>';
         }).join('') + '</div>' : '')
         + (c.off ? '<div class="off"><i>не из законов сервера</i>' + esc(c.off) + '</div>' : '');
       if (c.info) return '<div class="card info">' + (c.title ? '<div class="ttl">' + esc(c.title) + '</div>' : '') + tail + '</div>';
       if (c.none) return '<div class="card none"><div class="ttl">' + esc(c.title) + '</div>' + tail + '</div>';
-      return '<div class="card"><div class="head">' + artBtn(c.code, c.num, bad[c.code + ' ' + c.num])
+      return '<div class="card"><div class="head">' + artBtn(c.code, c.num, bad[c.code + ' ' + c.num], c.part)
         + '<div class="ttl">' + esc(c.title) + '</div></div>'
         + (c.pun ? '<div class="pun"><b>наказание</b><span>' + esc(c.pun) + '</span></div>' : '') + tail + '</div>';
     }).join('');
     if (!htm) htm = '<div class="rest">' + esc(out).replace(/\n/g, '<br>') + '</div>';
     else if (rest.length) htm += '<div class="rest">' + rest.map(esc).join('<br>') + '</div>';
     if (r.bad && r.bad.length) htm += '<div class="badnote">⚠ В базе сервера нет: ' + esc(r.bad.join(', ')) + '. Проверьте номер.</div>';
+    if (plain.length) htm += '<div class="plain">' + esc(plain.join(' ')) + '</div>';
     body.innerHTML = htm;
-    copyBtn.className = '';
+    fbShow();
     fit();
   }
   if (api.onAskResult) api.onAskResult(showResult);
@@ -306,7 +574,8 @@ window.addEventListener('DOMContentLoaded', function () {
       // глушит звук, и ждать ответ, сидя в окне Protocol, — сидеть без звука.
       // Выключается в настройках («Возвращать фокус в игру»). Новый вопрос —
       // снова Alt+Q или щелчок в поле.
-      if (focusBack() && api.returnFocus) api.returnFocus();
+      // голосовой вопрос задан из игры — фокус и так там
+      if (focusBack() && api.returnFocus && document.hasFocus()) api.returnFocus();
       // Ответа нет за 70 с — говорим, а не висим вечно. Сам путь запроса
       // укладывается в минуту (план 6 с, ответ 25 с, исправление номеров
       // 25 с) и о своих сбоях сообщает сам; сюда доходит, только если

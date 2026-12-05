@@ -30,7 +30,8 @@
     Полоса       — время задержания и сроки: чипы с иконкой по смыслу
                    (часы, телефон, портфель адвоката, весы прокурора,
                    звезда начальства) и цветом по остатку.
-    Подвал       — субтитры: три последние реплики, свежая внизу.
+    Подвал       — субтитры: последние реплики, свежая внизу. Сколько — настройка ⚙
+                   (выкл…5, по умолчанию 3), высота подвала ограничена.
 
   Состояния — в теле всегда одно главное: запуск → прогресс; сцена →
   «Сейчас»; пройдено → вопросы адвоката; остановлено → короткий итог.
@@ -50,9 +51,54 @@
     font-family:'Inter',system-ui,-apple-system,'Segoe UI',sans-serif;color:var(--ink);
     -webkit-user-select:none;user-select:none}
   #panel{position:relative;width:100%;height:100%;display:flex;flex-direction:column;
-    background:rgba(15,14,24,.96);border:1px solid rgba(124,116,255,.40);
+    background:rgba(15,14,24,var(--bga,.96));border:1px solid rgba(124,116,255,.40);
     border-radius:14px;overflow:hidden}
+  /* Вид окна — как у заметок (07.11.2026): прозрачность ФОНА (текст остаётся
+     чётким), цвет текста, размер шрифта. Хранится в localStorage
+     «lumenSceneLook» — в %APPDATA%\protokol, переживает и перезапуск, и
+     ручную переустановку. «Чёрный» текст — тёмная тема, вывернутая в светлую
+     (invert + hue-rotate): оттенки предупреждений и акцентов сохраняются. */
+  body.lt #panel{filter:invert(1) hue-rotate(180deg)}
+  #body{zoom:var(--zoom,1)}
+  #look{display:none;flex-direction:column;gap:7px;padding:8px 10px;border-bottom:1px solid var(--line);flex-shrink:0;cursor:default}
+  #look.show{display:flex}
+  #look .row{display:flex;align-items:center;gap:6px}
+  #look label{font:700 9.5px/1 'Inter',sans-serif;color:var(--muted);min-width:84px}
+  #look .opt{border:1px solid rgba(255,255,255,.14);border-radius:7px;cursor:pointer;font:700 9.5px/1 'Inter',sans-serif;
+    padding:5px 8px;background:rgba(255,255,255,.05);color:var(--ink2)}
+  #look .opt:hover{background:rgba(255,255,255,.10);color:#fff}
+  #look .opt.on{border-color:var(--accent);color:var(--accent-ink);background:rgba(139,125,255,.16)}
+  #zoomV,#subsV{font-size:11px;color:#c9cad4;min-width:34px;text-align:center}
+  #look .opt:disabled{opacity:.4;cursor:default;background:rgba(255,255,255,.05);color:var(--ink2)}
+  #look input[type=range]{width:auto;flex:1;opacity:1;margin:0}
+  #lookBtn.on{background:rgba(139,125,255,.18);color:var(--accent-ink)}
+  /* ⚙ спрятана и места не занимает — его отдают соседним иконкам (07.11.2026).
+     Появляется, когда мышь у правого края шапки (#endz: крестик + полоска
+     слева от него), и не прячется, пока открыта панель — ею её и закрывают. */
+  #endz{display:inline-flex;align-items:center;gap:3px;flex:none;padding-left:8px;margin-left:-8px;align-self:stretch}
+  #lookBtn{width:0;min-width:0;padding:0;border-width:0;margin-right:-3px;opacity:0;overflow:hidden;
+    transition:width .22s ease,min-width .22s ease,border-width .22s ease,opacity .18s ease,margin .22s ease}
+  #endz:hover #lookBtn,#lookBtn:focus-visible,#lookBtn.on{width:22px;min-width:22px;border-width:1px;margin-right:0;opacity:1}
   svg.i{width:13px;height:13px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;display:block}
+
+  /* Шапка «при наведении» (настройка в ⚙, look.autoHead). Выезжает ПОВЕРХ содержимого,
+     а не сдвигает его: текст не прыгает, пока его читают посреди задержания. Место
+     наведения — полоска #barHot, она же показывает запись: иначе без шапки не видно,
+     идёт ли она. Пока открыта панель ⚙ (headpin), шапка стоит на месте и в потоке. */
+  #barHot{display:none}
+  body.autohead #barHot{display:flex;align-items:center;justify-content:center;height:10px;flex:none;cursor:move}
+  #barHot i{width:28px;height:3px;border-radius:2px;background:var(--faint);opacity:.6;transition:background .2s,opacity .2s}
+  #barHot:hover i{opacity:1}
+  #barHot.on i{background:var(--danger);opacity:.95}
+  #barHot.boot i{background:var(--warn);opacity:.95}
+  body.autohead #bar{position:absolute;top:0;left:0;right:0;z-index:4;background:#0f0e18;transform:translateY(-100%);opacity:0;pointer-events:none;
+    transition:transform .16s ease,opacity .14s ease}
+  body.autohead.headshow #bar{transform:none;opacity:1;pointer-events:auto}
+  body.autohead.headpin #bar{position:relative;transform:none;opacity:1;pointer-events:auto;transition:none}
+  body.autohead.headpin #barHot{display:none}
+  /* шапка и так появляется только под мышью: прятать в ней ещё и ⚙ незачем */
+  body.autohead #lookBtn{width:22px;min-width:22px;border-width:1px;margin-right:0;opacity:1}
+  @media (prefers-reduced-motion:reduce){body.autohead #bar{transition:none}}
 
   /* ── шапка: одна строка ── */
   #bar{cursor:move;display:flex;align-items:center;gap:3px;padding:6px 6px 6px 7px;flex-shrink:0;
@@ -72,16 +118,29 @@
   #rec:not(.on):not(.boot):hover #dot{background:var(--ok)}
   #rec.on:hover #dot{border-radius:1.5px;background:var(--danger)}
   #rec.arm,#rec.arm:hover{background:rgba(242,181,69,.2);border-color:rgba(242,181,69,.6);color:#f6cf86}
-  #rec.arm #dot{background:var(--warn);animation:pulse .6s ease-in-out infinite}
+  #rec.arm #dot{background:var(--warn)}
   #rec.on{background:rgba(224,85,78,.14);border-color:rgba(224,85,78,.42);color:#ffb3ad}
   #rec.boot{background:rgba(242,181,69,.12);border-color:rgba(242,181,69,.42);color:#f6cf86}
   #dot{width:7px;height:7px;border-radius:50%;background:#5a5870;flex:none}
-  #rec.on #dot{background:var(--danger);animation:pulse 1.6s ease-in-out infinite}
-  #rec.boot #dot{background:var(--warn);animation:pulse .9s ease-in-out infinite}
-  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+  #rec.on #dot{background:var(--danger)}
+  #rec.boot #dot{background:var(--warn)}
+  /* Мигание — не CSS-анимацией: окно поверх игры всю запись, и плавная анимация заставляла его
+     перерисовываться 60 раз в секунду (0,9 % ядра против 0,04 %, замер 04.12.2026). Таймер внизу
+     переключает html.blnk раз в 0,5 с (быстрое: внимание) и html.blnk2 раз в 1 с (спокойное: запись идёт);
+     между переключениями окно не рисуется вовсе. «Уменьшить движение» — не мигает. */
+  html.blnk #rec.arm #dot, html.blnk #rec.boot #dot, html.blnk2 #rec.on #dot{opacity:.35}
   #recT{font:700 10px/1 var(--mono);letter-spacing:0;color:inherit}
   #recT:empty{display:none}
   #title{display:inline-flex;align-items:center;gap:4px;font:800 9px/1 'Inter',sans-serif;letter-spacing:1px;color:var(--accent-ink);text-transform:uppercase;white-space:nowrap;margin-left:2px}
+  /* сцена на двоих: зелёная — напарник на связи, жёлтая — ждём или нет связи */
+  #duo{display:none;font:800 7.5px/1 'Inter',sans-serif;letter-spacing:.6px;border-radius:4px;padding:2px 4px;margin-left:5px;color:#4ec98a;border:1px solid rgba(78,201,138,.5)}
+  #duo.on{display:inline-block} #duo.wait{color:#e0a24a;border-color:rgba(224,162,74,.5)}
+  #duo.rec::before{content:'●';color:#e0554e;margin-right:3px;font-size:7px}
+  /* «Напарник начал запись» — плашка на несколько секунд */
+  #duoNote{display:none;align-items:center;gap:7px;border-radius:9px;padding:6px 9px;font:700 10.5px/1.35 'Inter',sans-serif;
+    background:rgba(78,201,138,.12);border:1px solid rgba(78,201,138,.45);color:#c9f5df;animation:dnIn .25s ease-out}
+  #duoNote.show{display:flex}
+  @keyframes dnIn{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
   #title .beta{font-size:7px;letter-spacing:.6px;color:var(--warn);border:1px solid rgba(242,181,69,.5);border-radius:4px;padding:1px 3px}
   #srv{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
     font:700 8px/1 'Inter',sans-serif;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);
@@ -95,7 +154,8 @@
   .hz{position:relative;width:21px;height:20px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;color:var(--faint);transition:color .2s,background .2s}
   .hz.on{color:var(--muted)}
   .hz.talk{color:var(--ok);background:rgba(78,224,160,.12)}
-  .hz.talk::after{content:'';position:absolute;inset:0;border-radius:6px;box-shadow:0 0 0 1px rgba(78,224,160,.45);animation:pulse 1.2s ease-in-out infinite}
+  .hz.talk::after{content:'';position:absolute;inset:0;border-radius:6px;box-shadow:0 0 0 1px rgba(78,224,160,.45)}
+  html.blnk2 .hz.talk::after{opacity:.35}
   .hz.bad{color:#ff8f87;background:rgba(224,85,78,.16)}
   .hz.warn{color:#f6cf86;background:rgba(242,181,69,.14)}
   /* режимы: иконка; включённый — жёлтый, с подписью */
@@ -107,10 +167,8 @@
   .mtg.on .t{display:inline}
   .mtg[disabled]{cursor:default}
   .mtg[disabled]:not(.on){display:none}
-  /* Прозрачность нужна редко: ползунок виден, только когда курсор над шапкой */
   input[type=range]{-webkit-appearance:none;height:3px;background:rgba(255,255,255,.16);
-    border-radius:2px;outline:none;flex:none;width:0;opacity:0;transition:opacity .15s,width .15s}
-  #bar:hover input[type=range]{width:40px;opacity:1;margin:0 2px}
+    border-radius:2px;outline:none}
   input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:10px;height:10px;
     border-radius:50%;background:var(--accent);cursor:pointer}
   .ctl{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:4px;height:22px;min-width:22px;border-radius:7px;cursor:pointer;
@@ -235,7 +293,8 @@
   #ask.compact #askA:hover{display:block}
   #ask.compact #askSrc{display:none}
   #askIdle{display:flex;align-items:center;gap:7px;font:500 10px/1.45 'Inter',sans-serif;color:var(--muted)}
-  #askIdle::before{content:'';flex:none;width:6px;height:6px;border-radius:50%;background:var(--warn);opacity:.7;animation:pulse 2.2s ease-in-out infinite}
+  #askIdle::before{content:'';flex:none;width:6px;height:6px;border-radius:50%;background:var(--warn);opacity:.7}
+  html.blnk2 #askIdle::before{opacity:.25}
   /* прошлые вопросы: серые строки, щелчок раскрывает */
   #qOld{display:flex;flex-direction:column;gap:4px}
   #qOld:empty{display:none}
@@ -273,18 +332,23 @@
   .tm .r,.tm .tl{display:none}
   .tm.warn{border-color:rgba(242,181,69,.5)} .tm.warn b,.tm.warn svg{color:#f6cf86} .tm.warn::after{background:var(--warn)}
   .tm.over{border-color:rgba(224,85,78,.55);background:rgba(224,85,78,.13)} .tm.over b,.tm.over,.tm.over svg{color:#f0938d} .tm.over::after{background:var(--danger)}
-  .tm.over svg{animation:pulse 1s ease-in-out infinite}
+  html.blnk .tm.over svg{opacity:.35}
   .tm.paused{opacity:.75}
 
   /* ── субтитры ── */
-  #foot{border-top:1px solid var(--line);padding:5px 9px 7px;flex-shrink:0}
+  /* Подвал не занимает окно, сколько бы реплик ни выбрали: сверх предела срезаются старые, свежая видна */
+  #foot{border-top:1px solid var(--line);padding:5px 9px 7px;flex-shrink:0;max-height:38vh;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end}
   #foot.empty{display:none}
-  #subs{display:flex;flex-direction:column;gap:2px}
+  #subs{display:flex;flex-direction:column;gap:2px;flex-shrink:0}
   .fl{font:500 10px/1.4 'Inter',sans-serif;color:var(--ink2);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-  .fl.o1{opacity:.45} .fl.o2{opacity:.7}
+  .fl.o1{opacity:.8} .fl.o2{opacity:.65} .fl.o3{opacity:.5} .fl.o4{opacity:.4}
   .fl:last-child{color:var(--ink)}
   .fl .at{color:#5f5c78;font:600 8.5px/1 var(--mono);margin-right:4px}
   .fl .tr{margin-right:4px;font-weight:800}
+  /* цвет голоса (12.11.2026): «Неизвестный» в окне не подписан, а точка различает, кто говорит */
+  .fl .vd{display:inline-block;width:6px;height:6px;border-radius:50%;margin-right:5px;vertical-align:1px;background:var(--vc)}
+  /* первым — оранжевый: синий у первого голоса путался с сиреневым «Вы» (14.11.2026) */
+  .vc0{--vc:#e0a24e} .vc1{--vc:#4ec9b0} .vc2{--vc:#d98ad9} .vc3{--vc:#e0706a} .vc4{--vc:#9ccc65} .vc5{--vc:#7c9cff}
   .tr{color:var(--accent)}
   .tr.around{color:#e0a24e}
   .tr.mix{color:#4ec9b0}
@@ -306,9 +370,9 @@
   @media (max-width:299px){ #title{display:none} }
   @media (max-width:459px){ #title .tx{display:none} .mtg.on .t{display:none} .mtg.on{padding:0 4px} }
   @media (max-width:419px){ #srv{display:none} }
-  /* невысокое окно: две строки субтитров, место — тому, что делать */
-  @media (max-height:379px){ .fl.o2{display:none} }
-  @media (max-height:299px){ .fl.o1{display:none} #keyHint{display:none} }
+  /* невысокое окно: подвал ниже, место — тому, что делать */
+  @media (max-height:379px){ #foot{max-height:26vh} }
+  @media (max-height:299px){ #foot{max-height:18vh} #keyHint{display:none} }
   @media (min-width:420px){
     #nowT{font-size:16px} #nowL div,#askA,#askQ{font-size:12px} .fl{font-size:10.5px}
     .tm .r,.tm .tl{display:inline} .tm .ts{display:none} .tm .r{color:var(--faint);font-size:8px}
@@ -323,24 +387,43 @@
 </style>
 </head>
 <body>
+<script src="appear.js"></script>
+<script>
+  // мигание индикаторов (html.blnk в стилях): одно переключение раз в 0,5 с вместо 60 кадров в секунду
+  (function () {
+    var n = 0, h = document.documentElement, rm = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)');
+    setInterval(function () { if (rm && rm.matches) { h.classList.remove('blnk', 'blnk2'); return } n++; h.classList.toggle('blnk', n % 2 === 1); h.classList.toggle('blnk2', n % 4 >= 2) }, 500);
+  })();
+</script>
 <div id="panel">
+  <div id="barHot" data-grab="1" title="Навести — показать шапку"><i></i></div>
   <div id="bar" data-grab="1">
     <button id="rec" title="Идёт ли запись и сколько"><span id="dot"></span><span id="recW">СТОП</span><span id="recT"></span><span id="recH"></span></button>
     <span id="title" title="Bodycam — разбор сцены"><span class="tx">Bodycam</span><span class="beta">BETA</span></span>
     <span id="srv"></span>
+    <span id="duo" title="Сцена на двоих: отмеченное напарником видно и здесь"></span>
     <span class="grow"></span>
     <span class="grp" id="hear"></span>
     <span class="grp" id="modes">
       <button class="mtg" data-mode="gov" title="Задержанный — государственный служащий: прокурор, начальство, свои сроки по ПК сервера"><svg class="i" viewBox="0 0 24 24"><path d="M3 22h18M6 18v-7M10 18v-7M14 18v-7M18 18v-7M12 2l8 5H4z"/></svg><span class="t">ГОС</span></button>
       <button class="mtg" data-mode="warrant" title="Задержание по ордеру или решению суда: исключения по ПК сервера"><svg class="i" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8"/></svg><span class="t">ОРДЕР</span></button>
     </span>
-    <input id="opacity" type="range" min="45" max="100" value="95" title="Прозрачность">
-    <button class="ctl" id="closeBtn" title="Закрыть окно"><svg class="i" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+    <span id="endz"><button class="ctl" id="lookBtn" title="Прозрачность, цвет текста и размер шрифта"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
+    <button class="ctl" id="closeBtn" title="Закрыть окно — идущая запись остановится"><svg class="i" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button></span>
+  </div>
+
+  <div id="look">
+    <div class="row"><label>Прозрачность</label><input id="opacity" type="range" min="15" max="100" value="96"></div>
+    <div class="row"><label>Цвет текста</label><button class="opt on" id="cWhite">⚪ Белый</button><button class="opt" id="cBlack">⚫ Чёрный</button></div>
+    <div class="row"><label>Размер шрифта</label><button class="opt" id="zMinus" title="Меньше">А−</button><span id="zoomV">12</span><button class="opt" id="zPlus" title="Больше">А+</button></div>
+    <div class="row"><label>Реплики внизу</label><button class="opt" id="sMinus" title="Меньше реплик">−</button><span id="subsV">3</span><button class="opt" id="sPlus" title="Больше реплик">+</button></div>
+    <div class="row"><label>Шапка</label><button class="opt on" id="hAlways">Всегда</button><button class="opt" id="hHover" title="Шапка скрыта и появляется при наведении на полоску сверху окна">При наведении</button></div>
   </div>
 
   <div id="body">
     <div id="fault" class="alert bad hide"></div>
     <div id="warn"></div>
+    <div id="duoNote"></div>
     <div id="dl" class="hide"></div>
     <div id="boot" class="hide">Загружаю модель — до полуминуты. Микрофон ещё не включён.</div>
     <div id="doneT" class="hide"></div>
@@ -493,6 +576,7 @@
     E('strip').className = (list.length || state.detainedAt) ? '' : 'empty';
     var boot = !!state.starting, run = !!state.running && !boot;
     E('rec').className = boot ? 'boot' : run ? 'on' : '';
+    E('barHot').className = E('rec').className;
     var dlp = boot && state.download ? state.download : null;
     E('recW').textContent = dlp ? dlp.pct + '%' : boot ? 'ЗАПУСК' : run ? 'REC' : 'СТОП';
     E('recT').textContent = run && state.clock != null ? clockText(state.clock + drift) : '';
@@ -549,6 +633,22 @@
     }).join('');
     var md = d.mode || {};
     E('srv').textContent = d.server || '';
+    var du = E('duo');
+    du.className = d.duo ? 'on' + (d.duo.peer && d.duo.link ? '' : ' wait') + (d.duo.peer && d.duo.rec ? ' rec' : '') : '';
+    du.title = !d.duo ? '' : !d.duo.link ? 'Сцена на двоих: нет связи — переподключаюсь' : !d.duo.peer ? 'Сцена на двоих: ждём напарника' : d.duo.rec ? 'Напарник на связи и ведёт запись' : 'Напарник на связи, запись у него не идёт';
+    // оповещение («Напарник начал запись») — один раз, на 6 с
+    var dn = d.duo && d.duo.note;
+    if (!dn) { E('duoNote').className = ''; clearTimeout(window.__duoNoteT); }   // оповещение снято — плашку убрать сразу
+    // окно могло открыться позже оповещения — старое (> 6 с) не показываем
+    if (dn && dn.id !== window.__duoNoteId && Date.now() - dn.id < 6000) {
+      window.__duoNoteId = dn.id;
+      var el = E('duoNote');
+      el.innerHTML = '<span>👥</span><span>' + esc(dn.text) + '</span>';
+      el.className = 'show';
+      clearTimeout(window.__duoNoteT);
+      window.__duoNoteT = setTimeout(function () { el.className = ''; }, 6000);
+    }
+    du.textContent = d.duo ? (d.duo.peer && d.duo.link ? 'ВДВОЁМ' : 'ЖДЁМ НАПАРНИКА') : '';
     // режимы — иконками в шапке; во время записи их можно переключать, после —
     // остаётся только включённый, как метка
     var live = !!(d.running || d.starting);
@@ -659,14 +759,25 @@
 
     renderTimers();
 
-    // субтитры: до трёх строк, свежая внизу; подпись — только известная роль
-    var subs = (d.feed || []).slice(-3);
+    lastScene = d;
+    renderSubs();
+  }
+
+  // субтитры: сколько — настройка (0 — подвала нет), свежая внизу; подпись — только
+  // известная роль. Распознавание при этом идёт как шло: от него зависят этапы и подсказки.
+  var lastScene = null;
+  function renderSubs() {
+    var d = lastScene;
+    if (!d) return;
+    var count = look.subs;
+    var subs = count ? (d.feed || []).slice(-count) : [];
     E('subs').innerHTML = subs.map(function (x, i) {
       var age = subs.length - 1 - i;
       return '<div class="fl' + (age ? ' o' + age : '') + '"><span class="at">' + esc(x.at) + '</span>'
+        + (x.c != null ? '<i class="vd vc' + (Number(x.c) % 6) + '"></i>' : '')
         + (x.who ? '<span class="' + esc(trackClass(x)) + '">' + esc(trackLabel(x)) + '</span>' : '')
         + '<span class="' + (x.sure ? '' : 'shaky') + '">' + esc(x.text) + '</span></div>';
-    }).join('') || (d.running ? '<div class="fl o2">тишина</div>' : '');
+    }).join('') || (d.running && count ? '<div class="fl o2">тишина</div>' : '');
     E('foot').className = E('subs').innerHTML ? '' : 'empty';
   }
 
@@ -691,7 +802,7 @@
   if (api.onNoFocus) api.onNoFocus(function (v) {
     noFocus = v;
     document.body.classList.toggle('nofocus', v);
-    if (v) { through = true; drag = null; size = null; }
+    if (v) { through = true; drag = null; size = null; document.body.classList.remove('headshow'); }
   });
   document.addEventListener('mousemove', function (e) {
     if (drag || size || noFocus) return;
@@ -754,8 +865,77 @@
     var b = e.target.closest ? e.target.closest('.mtg') : null;
     if (b && !b.disabled && api.act) api.act({ type: 'mode', mode: b.dataset.mode });
   });
-  E('opacity').addEventListener('input', function (e) {
-    if (api.setOpacity) api.setOpacity(Number(e.target.value) / 100);
+  // ── вид окна: прозрачность фона, цвет текста, размер шрифта ──
+  var LOOK_KEY = 'lumenSceneLook';
+  // Размер шрифта — в пикселях, как у заметок (А− 12 А+, шаг 1, 10–26):
+  // число — размер основного текста окна (подсказки, ответы адвокату);
+  // остальное тело масштабируется вместе с ним (zoom = размер / 12).
+  var FONT_BASE = 12, FONT_MIN = 10, FONT_MAX = 26;
+  var SUBS_MIN = 0, SUBS_MAX = 5, SUBS_DEFAULT = 3;
+  var look = { opacity: 96, dark: false };   // fontSize — после чтения сохранённого (см. applyLook)
+  try { var sv = JSON.parse(localStorage.getItem(LOOK_KEY) || 'null'); if (sv) look = Object.assign(look, sv); } catch (e) {}
+  function applyLook() {
+    look.opacity = Math.max(15, Math.min(100, Math.round(Number(look.opacity) || 96)));
+    if (look.zoom && !look.fontSize) look.fontSize = Math.round(FONT_BASE * look.zoom / 100);   // сохранённое в процентах
+    delete look.zoom;
+    look.fontSize = Math.max(FONT_MIN, Math.min(FONT_MAX, Math.round(Number(look.fontSize) || FONT_BASE)));
+    document.documentElement.style.setProperty('--bga', String(look.opacity / 100));
+    document.documentElement.style.setProperty('--zoom', String(look.fontSize / FONT_BASE));
+    document.body.classList.toggle('lt', !!look.dark);
+    E('opacity').value = look.opacity;
+    E('cWhite').classList.toggle('on', !look.dark);
+    E('cBlack').classList.toggle('on', !!look.dark);
+    E('zoomV').textContent = String(look.fontSize);
+    document.body.classList.toggle('autohead', !!look.autoHead);
+    document.body.classList.toggle('headpin', !!look.autoHead && E('look').classList.contains('show'));
+    E('hAlways').classList.toggle('on', !look.autoHead);
+    E('hHover').classList.toggle('on', !!look.autoHead);
+    // 0 — значимое значение («выкл»), поэтому не через «||»
+    var n = Math.round(Number(look.subs));
+    look.subs = isFinite(n) && look.subs != null ? Math.max(SUBS_MIN, Math.min(SUBS_MAX, n)) : SUBS_DEFAULT;
+    E('subsV').textContent = look.subs ? String(look.subs) : 'выкл';
+    E('sMinus').disabled = look.subs <= SUBS_MIN;
+    E('sPlus').disabled = look.subs >= SUBS_MAX;
+    renderSubs();
+  }
+  function saveLook() { applyLook(); try { localStorage.setItem(LOOK_KEY, JSON.stringify(look)); } catch (e) {} }
+  applyLook();
+  E('lookBtn').addEventListener('click', function () {
+    var on = E('look').classList.toggle('show');
+    E('lookBtn').classList.toggle('on', on);
+    if (!on) headShow();   // мышь ещё на шапке; уйдёт — спрячется сама
+    applyLook();
+  });
+  E('hAlways').addEventListener('click', function () { look.autoHead = false; saveLook(); });
+  E('hHover').addEventListener('click', function () { look.autoHead = true; saveLook(); });
+  // Шапка при наведении. «В Фокусе игры» окно сквозное целиком: нажать на ней ничего
+  // нельзя, поэтому и не показываем. Пока тащат окно или ждут второго щелчка по REC —
+  // не прячем.
+  var headT = null;
+  function headShow() { clearTimeout(headT); if (!noFocus) document.body.classList.add('headshow'); }
+  function headHide() {
+    clearTimeout(headT);
+    headT = setTimeout(function () {
+      if (drag || size || E('rec').classList.contains('arm')) { headHide(); return; }
+      document.body.classList.remove('headshow');
+    }, 350);
+  }
+  ['barHot', 'bar'].forEach(function (id) {
+    E(id).addEventListener('mouseenter', headShow);
+    E(id).addEventListener('mouseleave', headHide);
+  });
+  document.addEventListener('mouseleave', headHide);
+  E('opacity').addEventListener('input', function (e) { look.opacity = Number(e.target.value); saveLook(); });
+  E('cWhite').addEventListener('click', function () { look.dark = false; saveLook(); });
+  E('cBlack').addEventListener('click', function () { look.dark = true; saveLook(); });
+  E('zMinus').addEventListener('click', function () { look.fontSize -= 1; saveLook(); });
+  E('zPlus').addEventListener('click', function () { look.fontSize += 1; saveLook(); });
+  E('sMinus').addEventListener('click', function () { look.subs -= 1; saveLook(); });
+  E('sPlus').addEventListener('click', function () { look.subs += 1; saveLook(); });
+  // другое окно Bodycam (или переоткрытое) поменяло вид — подхватываем
+  window.addEventListener('storage', function (e) {
+    if (e.key !== LOOK_KEY) return;
+    try { look = Object.assign(look, JSON.parse(e.newValue || '{}')); applyLook(); } catch (err) {}
   });
   // щелчок по ссылке на закон («ПК ст.17 п.г») — Protocol открывает статью
   document.addEventListener('click', function (e) {

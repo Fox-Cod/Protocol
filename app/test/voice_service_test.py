@@ -71,13 +71,22 @@ try:
             n = int(len(x) / f)
             return np.interp(np.linspace(0, len(x) - 1, n), np.arange(len(x)), x).astype(np.float32)
 
-        pv.Speakers.THR = 0.6
+        # Синтезированные голоса одного движка похожи сильнее живых (чужие 0.48–0.59,
+        # свои 0.87–0.95) — порог для них свой; остальные пороги сдвигаются вместе с ним
+        pv.Speakers.THR = 0.68
         sp = pv.Speakers(print)
         ok(sp.ex is not None, 'модель отпечатков голоса загрузилась')
         seq = [load('i1.wav'), load('z1.wav'), load('i2.wav'), low(load('i1.wav')), load('z2.wav'), low(load('i2.wav'))]
         got = [sp.who(x)[0] for x in seq]
         ok(got == ['S1', 'S2', 'S1', 'S3', 'S2', 'S3'], 'три голоса разведены и узнаются снова: ' + ' '.join(map(str, got)))
         ok(sp.who(load('z1.wav')[:8000])[0] is None, 'полсекунды звука — метку не ставим')
+        # Реплика короче секунды (14.11.2026): раньше брала голос всего куска — а там
+        # обычно другой человек; теперь свой отпечаток, если он однозначен
+        z_short = sp.who(load('z2.wav')[:int(16000 * 0.85)])
+        ok(z_short[0] == 'S2', 'реплика 0.85 с знакомого голоса — его голос, а не голос куска: ' + str(z_short[0]))
+        n_before = len([c for c in sp.cent if c is not None])
+        sp.who(load('i1.wav')[:int(16000 * 0.85)])
+        ok(len([c for c in sp.cent if c is not None]) == n_before, 'короткая реплика новых голосов не заводит (только узнаёт)')
 
         # Гигиена центров (05.11.2026): на живой записи реплики с двумя
         # людьми и отпечаток всего куска вливались в центр первого голоса,
@@ -121,7 +130,7 @@ try:
                'строка разрезана по целым словам на две реплики: ' + ' | '.join(p[2] for p in (parts or [])))
 
         # Короткая вставка чужим голосом посреди чужой речи (запись 06.11:
-        # «А спарринг-партнёры есть там, нет?» — 1.3 с внутри речи офицера).
+        # короткий вопрос, 1.3 с внутри речи офицера).
         pv.Speakers.INS_THR = 0.5
         ins = load('z1.wav')
         ins = ins[np.argmax(np.abs(ins) > 0.02):][:int(1.8 * pv.SR)]
@@ -132,6 +141,41 @@ try:
         ok(rr2 is not None and len(rr2) == 3 and len(mid) == 1 and rr2[0][2] != mid[0][2],
            'вставка 1.8 с чужим голосом — отдельная часть: %s (вставка %.1f–%.1f с)'
            % ([(round(r[0], 1), round(r[1], 1), r[2]) for r in (rr2 or [])], e0, e1))
+        # Одна смена в короткой строке (14.11.2026): чужой хвост 1.2 с после 2.2 с
+        # речи — окна по 1.5 с его не видят (им нужно ~2 с с каждой стороны).
+        # Синтезированным голосам — свой порог, как CP_THR и INS_THR выше.
+        pv.Speakers.CP1_THR, pv.Speakers.SIDE_THR = 0.5, 0.6
+        head = load('i1.wav'); head = head[np.argmax(np.abs(head) > 0.02):][:int(2.2 * pv.SR)]
+        tail = load('z2.wav'); tail = tail[np.argmax(np.abs(tail) > 0.02):][:int(1.2 * pv.SR)]
+        sp6 = pv.Speakers(print)
+        sp6.who(load('i2.wav')); sp6.who(load('z1.wav'))       # голоса уже знакомы, как к середине сцены
+        rr3 = sp6.runs(np.concatenate([head, tail]))
+        ok(rr3 is not None and len(rr3) == 2 and rr3[0][2] != rr3[1][2] and abs(rr3[0][1] - 2.2) < 0.6,
+           'чужой хвост 1.2 с в строке 3.4 с — отдельная часть: %s' % [(round(r[0], 1), round(r[1], 1), r[2]) for r in (rr3 or [])])
+        one = load('i2.wav'); one = one[np.argmax(np.abs(one) > 0.02):][:int(3.4 * pv.SR)]
+        rr4 = sp6.runs(one)
+        ok(rr4 is None or len(rr4) == 1, 'строка 3.4 с одного голоса — не режется: %d частей' % len(rr4 or []))
+        pv.Speakers.ONE_CUT = False
+        rr5 = pv.Speakers(print).runs(np.concatenate([head, tail]))
+        pv.Speakers.ONE_CUT = True
+        ok(rr5 is None or len(rr5) < 2, 'без ONE_CUT эту смену не видно (проверка проверки): %d частей' % len(rr5 or []))
+        # Знакомые голоса (24.11.2026): напарник из прошлых сцен приходит готовым
+        # центром и узнаётся с первой реплики; чужой голос знакомым не становится
+        sk = pv.Speakers(print)
+        sk.who(load('i1.wav'))
+        got = sk.voice_of('S1')
+        ok(got is not None and got[1] == 1 and abs(float(np.linalg.norm(got[0])) - 1) < 1e-3,
+           'центр голоса сцены отдаётся для запоминания: реплик %s' % (got and got[1]))
+        kn = pv.Speakers(print, known=[{'id': 'kI', 'vec': [float(x) for x in got[0]]}, {'id': 'bad', 'vec': [1, 2]}, {'vec': 'x'}])
+        ok(len(kn.cent) == 1 and kn.known_map() == {'S1': 'kI'}, 'знакомый голос — готовым центром, битые записи пропущены: %s' % kn.known_map())
+        ok(kn.voice_of('S1') is None, 'знакомый без реплик в этой сцене — уточнять нечего')
+        first = kn.who(load('i2.wav'))[0]          # другая фраза того же голоса
+        ok(first == 'S1', 'напарник узнан с первой реплики: %s' % first)
+        other = kn.who(load('z1.wav'))[0]
+        ok(other is not None and other != 'S1', 'чужой голос знакомым не становится: %s' % other)
+        own = kn.voice_of('S1')
+        ok(own is not None and own[1] == 1, 'после реплики в сцене — свой вклад для уточнения: %s' % (own and own[1]))
+
         # «Деление реплик: По голосам» — второй проход выключен, вставка не отделяется
         # (синтезированные голоса так непохожи, что 1.8 с находит и первый
         # проход, — поэтому проверяем сам второй: окон по 1 с быть не должно)
@@ -194,6 +238,56 @@ try:
         lvl = {k: float(np.sqrt(np.mean(v * v))) if len(v) else 0.0 for k, v in got.items()}
         ok(lvl['игра'] > 0.01, 'звук процесса-игры захвачен (громкость %.3f)' % lvl['игра'])
         ok(lvl['посторонний'] < 0.001, 'чужой процесс не слышен (громкость %.4f)' % lvl['посторонний'])
+
+        # Обратный режим (05.12.2026): весь звук ПК, КРОМЕ дерева процессов — так из звука
+        # вырезается Spotify. «Spotify» здесь — процесс, чей ДОЧЕРНИЙ играет тон 1234 Гц (у
+        # настоящего звук тоже может играть дочерний); рядом другой процесс говорит речь.
+        # Меряется тон на своей частоте, а не громкость: на ПК может играть что-то своё.
+        print('весь звук, кроме одного приложения:')
+        tone = ('import numpy as np, sounddevice as sd, time\n'
+                't = np.arange(int(16000 * 4.5)) / 16000.0\n'
+                'time.sleep(1.0); sd.play(0.5 * np.sin(2 * np.pi * 1234 * t).astype(np.float32), 16000); sd.wait()\n')
+        # Windows считает деревом процесс и его ПРЯМЫХ детей; внук уже не входит (опыт 05.12.2026:
+        # тон внука слышен «без приложения»). Поэтому «приложение» — сам Python (не лаунчер venv,
+        # он добавил бы уровень), а играет его прямой потомок. У Spotify все процессы — прямые дети
+        # главного, глубже нет (проверено на этом ПК).
+        base = getattr(sys, '_base_executable', sys.executable)
+        env = dict(os.environ, PYTHONPATH=os.pathsep.join(p for p in sys.path if p.lower().endswith('site-packages')))
+        wrap = 'import subprocess, sys; subprocess.call([sys.argv[1], "-c", sys.argv[2]])'
+        app = subprocess.Popen([base, '-c', wrap, base, tone], env=env)
+        talk = subprocess.Popen([sys.executable, '-c', play, os.path.join(tmp, 'i1.wav')])
+        got2 = {}
+
+        def grab2(name, exclude):
+            ctypes.windll.ole32.CoInitializeEx(None, 0)
+            stop, buf = threading.Event(), []
+            th = threading.Thread(target=pl.capture, args=(app.pid, stop, buf.append), kwargs={'exclude': exclude})
+            th.start()
+            import time as _t
+            _t.sleep(6)
+            stop.set()
+            th.join(5)
+            got2[name] = np.concatenate(buf) if buf else np.zeros(0, np.float32)
+
+        ths = [threading.Thread(target=grab2, args=('без приложения', True)), threading.Thread(target=grab2, args=('только приложение', False))]
+        [t.start() for t in ths]
+        [t.join() for t in ths]
+        app.wait()
+        talk.wait()
+
+        def band(x, hz=1234, w=8):
+            if len(x) < 1600:
+                return 0.0
+            sp = np.abs(np.fft.rfft(x)) / len(x)
+            fr = np.fft.rfftfreq(len(x), 1.0 / 16000)
+            return float(np.sqrt(np.sum(sp[(fr > hz - w) & (fr < hz + w)] ** 2)))
+        t_in, t_out = band(got2['только приложение']), band(got2['без приложения'])
+        rms_out = float(np.sqrt(np.mean(got2['без приложения'] ** 2))) if len(got2['без приложения']) else 0.0
+        ok(t_in > 0.01, 'тон дочернего процесса приложения слышен в его дереве (%.3f)' % t_in)
+        ok(t_out < t_in * 0.05, 'без приложения тона нет (%.4f против %.3f)' % (t_out, t_in))
+        ok(rms_out > 0.01, 'без приложения остальной звук слышен — речь другого процесса (громкость %.3f)' % rms_out)
+        r = pl.find_skip(('explorer.exe',))
+        ok(r[0] and r[1] == 'explorer.exe', 'find_skip находит корень приложения по имени (explorer.exe → %s)' % (r,))
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 
@@ -252,6 +346,41 @@ sess.ensure_model = lambda size=None: None
 since = sess.start('', 'game', 'small')
 ok(sess.running, 'следующий запуск после отмены идёт как обычно')
 sess.halt()
+
+# Нарезка без тишины: шум не даёт паузы, реплика режется на заминке, а не посреди слова
+print('нарезка речи на фоне шума:')
+rs = np.random.RandomState(7)
+FR = pv.Segmenter.FRAME
+
+
+def talk(sec, level):
+    return (rs.randn(int(sec * pv.SR)) * level).astype(np.float32)
+
+
+def cut_all(x):
+    sg, got = pv.Segmenter(), []
+    for i in range(0, len(x), 2048):
+        got += sg.push(x[i:i + 2048])
+    return got
+
+
+# 8 с «речи», заминка 0,25 с (фон), ещё 8 с, потом настоящая тишина
+stream = np.concatenate([talk(1, 0.001), talk(8, 0.08), talk(0.25, 0.012), talk(8, 0.08), talk(2, 0.001)])
+got = cut_all(stream)
+ok(len(got) == 2 and abs(got[0][1] - 9.15) < 0.2, 'после 6 с реплика закрывается на заминке (%s)' % ', '.join('%.1f–%.1f' % (g[0], g[1]) for g in got))
+ok(abs(sum(len(g[2]) for g in got) - int(16.25 * pv.SR)) < pv.SR * 0.8, 'звук между репликами не потерян')
+ok(abs(got[1][0] - got[0][1]) < 0.12, 'вторая реплика начинается там, где кончилась первая')
+# смычка согласной (60 мс тише) — не заминка: слово не режется
+got = cut_all(np.concatenate([talk(1, 0.001), talk(8, 0.08), talk(0.06, 0.012), talk(3, 0.08), talk(2, 0.001)]))
+ok(len(got) == 1, 'короткий провал внутри слова реплику не режет (%d)' % len(got))
+# заминок нет вовсе, но на 9-й секунде речь тише: жёсткий разрез приходится туда
+stream = np.concatenate([talk(1, 0.001), talk(9, 0.08), talk(0.3, 0.04), talk(9, 0.08), talk(2, 0.001)])
+got = cut_all(stream)
+ok(len(got) >= 2 and 9.6 < got[0][1] < 10.7 and got[0][1] - got[0][0] <= pv.Segmenter.MAX_LEN + 0.05,
+   'без заминок — разрез в самом тихом месте, не длиннее %.0f с (%.1f)' % (pv.Segmenter.MAX_LEN, got[0][1]))
+# короткая фраза и обычная пауза — как раньше
+got = cut_all(np.concatenate([talk(1, 0.001), talk(2, 0.08), talk(2, 0.001)]))
+ok(len(got) == 1 and abs((got[0][1] - got[0][0]) - 2.55) < 0.2, 'короткая фраза закрывается обычной паузой')
 
 # Тишина звука игры: одни нули дольше 60 с — «звук не доходит» (не тот
 # процесс, игра без звука). Тихий фон — не тревога.
@@ -334,6 +463,65 @@ ok(pv.gigaam_pieces(types.SimpleNamespace(text='Вы задержаны.', token
    'без токенов — весь текст одной репликой')
 ok(pv.model_mark('gigaam-v3') == 'v3_e2e_rnnt_encoder.int8.onnx' and pv.model_mark('small') == 'model.bin',
    'готовность модели — по своему файлу: у GigaAM кодировщик, у Whisper model.bin')
+
+print('склейка голосов:')
+# Один человек, поделённый на два «голоса» (запись 29.10: офицер — S1 и S6),
+# узнаётся по близости центров и склеивается; разные люди — нет. На придуманных
+# отпечатках: модель не нужна, проверяется сама раскладка.
+_thr = pv.Speakers.THR
+pv.Speakers.THR = pv.Speakers.BASE
+rng = np.random.default_rng(7)
+
+
+def _unit(v):
+    return (v / np.linalg.norm(v)).astype(np.float32)
+
+
+_a, _b = _unit(rng.normal(size=64)), _unit(rng.normal(size=64))
+
+
+def _near(base, k=0.25):
+    return _unit(base + k * _unit(rng.normal(size=64)))
+
+
+def _at(base, sim):
+    """Отпечаток с заданным сходством с base."""
+    o = rng.normal(size=64); o = _unit(o - (o @ base) * base)
+    return _unit(sim * base + (1 - sim * sim) ** 0.5 * o)
+
+
+sm = pv.Speakers(lambda m: None)
+sm.cent = [[_near(_a), 1], [_near(_a), 1], [_near(_b) + _near(_b) + _near(_b), 3]]
+ok(sm._merge(1) == 1 and sm.pop_merged() == [], 'два голоса по одной реплике не склеиваем — центры шумят')
+sm.cent[0] = [_near(_a) + _near(_a) + _near(_a), 3]
+got = sm._merge(1)
+ok(got == 0 and sm.cent[1] is None and sm.cent[0][1] == 4, 'осколок в одну реплику влит в зрелый голос того же человека: %s' % got)
+ok(sm.pop_merged() == [('S2', 'S1')] and sm.pop_merged() == [], 'о склейке сообщается один раз')
+ok(sm.root(1) == 0 and sm.cent[2] is not None and sm._merge(2) == 2, 'другой человек не склеен')
+j, sim = sm._match(_near(_a))
+ok(j == 0, 'новые реплики склеенного голоса идут в общий: %s' % j)
+j2, _ = sm._match(_near(_b), excl=1)
+ok(j2 == 2, 'влитый голос в сравнении не участвует: %s' % j2)
+
+print('пороги раскладки (14.11.2026):')
+st = pv.Speakers(lambda m: None)
+ok(st._thr(3.0, 9) > st._thr(1.5, 9) > st._thr(0.8, 9) > st._thr(0.8, 1), 'порог растёт с длиной реплики и со зрелостью голоса')
+st.cent = [[6 * _a, 6]]
+half = _at(_a, 0.50)
+ok(st._match(half, 0.8, upd=False)[0] == 0, 'сходство 0.50 при реплике 0.8 с — тот же человек')
+j3, _ = st._match(half, 3.0)
+ok(j3 == 1 and len(st.cent) == 2, 'то же сходство при реплике 3 с — новый человек, а не чужой голос (было: порог 0.40 на всё): %s' % j3)
+st2 = pv.Speakers(lambda m: None)
+st2.cent = [[_at(_a, 0.99), 1]]
+ok(st2._match(_at(_a, 0.42), 1.5, upd=False)[0] == 0, 'молодому голосу (одна реплика) порог ниже: 0.42 — он')
+st3 = pv.Speakers(lambda m: None)
+st3.cent = [[6 * _a, 6], [6 * _b, 6]]
+j4, _ = st3._match(_at(_a, 0.45), 3.0)
+ok(j4 == 0 and st3.cent[0][1] == 6 and len(st3.cent) == 2, 'до порога не дотянул, но зрелый голос заметно ближе второго — он, без пополнения центра')
+ok(st3._match(_at(_a, 0.30), 0.7)[0] is None and len(st3.cent) == 2, 'реплика короче секунды нового голоса не заводит')
+ok(abs(st._speech(np.concatenate([0.3 * np.sin(np.arange(16000) / 5).astype(np.float32), np.zeros(48000, np.float32)])) - 1.25) < 0.2,
+   'длина речи, а не куска: 1 с звука и 3 с тишины — около секунды')
+pv.Speakers.THR = _thr
 
 print('\n' + ('ПРОВАЛОВ: %d' % fails if fails else 'служба: всё в порядке'))
 sys.exit(1 if fails else 0)

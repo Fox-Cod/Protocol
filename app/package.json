@@ -1,23 +1,31 @@
 {
 	"name": "protokol",
-	"version": "4.3.2",
+	"version": "5.0.0",
 	"description": "Протокол — справочник по законам Majestic RP",
 	"main": "main.js",
 	"author": "Lee Meller",
 	"scripts": {
 		"start": "electron .",
-		"dist": "electron-builder --win --x64",
+		"dist": "electron-builder --win --x64 && node tools/build-portable.js",
 		"predist": "node tools/pack-data.js",
 		"pack-data": "node tools/pack-data.js",
-		"test": "node test/search_bench.js",
-		"test:ai": "node test/ai_pipeline_test.js",
+		"test": "node test/search_bench.js && node test/search_bench19.js",
+		"test:ai": "node test/ai_pipeline_test.js && node test/ai_stream_test.js",
 		"test:update": "node test/update_apply_test.js",
+		"test:updateflow": "electron test/update_flow_test.js",
 		"eval:ai": "node test/ai_eval.js",
+		"eval:voice-ai": "node test/voice_ai_eval.js",
 		"test:voice": "node test/voice_brain_test.js",
 		"test:overlay": "electron test/overlay_render.js",
 		"test:focus": "electron test/focus_test.js",
 		"test:focusback": "electron test/focus_back_test.js",
 		"test:install": "node test/bodycam_install_test.js",
+		"test:cleanup": "node test/portable_cleanup_test.js",
+		"test:portable": "node test/portable_wrapper_test.js",
+		"test:diag": "node test/diag_test.js",
+		"test:data": "node test/data_sets_test.js",
+		"test:known": "node test/voice_known_test.js",
+		"test:video": "node test/video_time_test.js",
 		"bodycam-manifest": "node tools/bodycam-manifest.js",
 		"test:service": "..\\voice-env\\Scripts\\python.exe test\\voice_service_test.py"
 	},
@@ -50,12 +58,13 @@
 				]
 			}
 		],
+		"electronLanguages": [
+			"ru",
+			"en-US"
+		],
 		"win": {
-			"target": "portable",
+			"target": "dir",
 			"icon": "icon.ico"
-		},
-		"portable": {
-			"artifactName": "Protocol.exe"
 		}
 	},
 	"devDependencies": {

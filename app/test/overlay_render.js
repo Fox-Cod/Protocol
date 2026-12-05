@@ -326,6 +326,57 @@ app.whenReady().then(() => {
 			o = JSON.parse(await w.webContents.executeJavaScript(OP));
 			ok(o.old[0].open, 'раскрытый остаётся раскрытым при обновлении окна');
 
+			// шапка при наведении (настройка в ⚙)
+			const HEAD = `JSON.stringify({ auto: document.body.classList.contains('autohead'), show: document.body.classList.contains('headshow'), pin: document.body.classList.contains('headpin'),
+				pos: getComputedStyle(document.getElementById('bar')).position, pe: getComputedStyle(document.getElementById('bar')).pointerEvents,
+				hot: document.getElementById('barHot').getBoundingClientRect().height, rec: document.getElementById('barHot').className,
+				saved: (JSON.parse(localStorage.getItem('lumenSceneLook') || '{}')).autoHead })`;
+			const head = async (js, ms) => { await w.webContents.executeJavaScript(js + '; 1'); await wait(ms || 50); return JSON.parse(await w.webContents.executeJavaScript(HEAD)); };
+			const fire = (id, ev) => "document.getElementById('" + id + "').dispatchEvent(new MouseEvent('" + ev + "'))";
+			let h = await head("document.getElementById('lookBtn').click(); document.getElementById('hHover').click()");
+			ok(h.auto && h.pin && h.saved === true && h.pos === 'relative' && h.pe === 'auto', 'шапка при наведении: настройка сохранена, при открытой ⚙ шапка на месте');
+			h = await head("document.getElementById('lookBtn').click(); document.body.classList.remove('headshow')");
+			ok(h.auto && !h.pin && h.pos === 'absolute' && h.pe === 'none' && h.hot === 10, 'панель закрыта: шапка убрана, место держит полоска 10 px');
+			ok(h.rec === (await w.webContents.executeJavaScript("document.getElementById('rec').className")), 'полоска показывает состояние записи');
+			h = await head(fire('barHot', 'mouseenter'));
+			ok(h.show && h.pe === 'auto', 'навели на полоску — шапка появилась и нажимается');
+			h = await head(fire('barHot', 'mouseleave') + ';' + fire('bar', 'mouseenter'), 450);
+			ok(h.show, 'мышь перешла на шапку — шапка не прячется');
+			h = await head(fire('bar', 'mouseleave'), 450);
+			ok(!h.show && h.pe === 'none', 'мышь ушла — шапка спряталась');
+			h = await head("document.getElementById('lookBtn').click(); document.getElementById('hAlways').click(); document.getElementById('lookBtn').click(); document.body.classList.remove('headshow')");
+			ok(!h.auto && h.saved === false && h.pos !== 'absolute' && h.pe === 'auto', '«Всегда» возвращает шапку на место');
+
+			// реплики в подвале: выкл…5, сохраняются, свежая остаётся последней
+			const SUBS = `JSON.stringify({ n: document.querySelectorAll('#subs .fl').length, v: document.getElementById('subsV').textContent, foot: document.getElementById('foot').className,
+				last: (document.querySelector('#subs .fl:last-child') || {}).textContent || '', minus: document.getElementById('sMinus').disabled, plus: document.getElementById('sPlus').disabled,
+				saved: (JSON.parse(localStorage.getItem('lumenSceneLook') || '{}')).subs })`;
+			const subsDo = async (js) => { await w.webContents.executeJavaScript(js + '; 1'); await wait(40); return JSON.parse(await w.webContents.executeJavaScript(SUBS)); };
+			const click = (id, k) => Array(k || 1).fill("document.getElementById('" + id + "').click()").join(';');
+			// к этому месту сцена теста — другая, всего с двумя репликами; возвращаем ту, где их 4
+			w.webContents.send('scene-data', scenePayload(200));
+			await wait(150);
+			let sb = await subsDo('0');
+			ok(sb.n === 3 && sb.v === '3', 'реплики: по умолчанию 3');
+			sb = await subsDo(click('sPlus', 5));
+			ok(sb.v === '5' && sb.plus && sb.saved === 5 && sb.n >= 3 && /подзащитного/.test(sb.last), 'реплики: больше 5 нельзя, сохранено, свежая последней (показано ' + sb.n + ')');
+			sb = await subsDo(click('sMinus', 6));
+			ok(sb.v === 'выкл' && sb.n === 0 && sb.foot === 'empty' && sb.minus && sb.saved === 0, 'реплики: «выкл» — подвал убран');
+			w.webContents.send('scene-data', scenePayload(200));
+			await wait(150);
+			sb = await subsDo('0');
+			ok(sb.n === 0 && sb.foot === 'empty' && sb.v === 'выкл', 'реплики: выключенные не возвращаются при обновлении сцены');
+			sb = await subsDo(click('sPlus', 3));
+			ok(sb.n === 3 && sb.v === '3' && sb.foot === '', 'реплики: вернули 3');
+			const gear = async () => JSON.parse(await w.webContents.executeJavaScript("JSON.stringify({ w: document.getElementById('lookBtn').style.width, on: document.body.classList.contains('autohead'), rule: [].some.call(document.styleSheets[0].cssRules, function (r) { return r.selectorText === 'body.autohead #lookBtn' && r.style.opacity === '1' }), matches: document.getElementById('lookBtn').matches('body.autohead #lookBtn') })"));
+			await w.webContents.executeJavaScript("document.getElementById('lookBtn').click(); document.getElementById('hHover').click(); document.getElementById('lookBtn').click(); 1");
+			await wait(50);
+			let gr = await gear();
+			ok(gr.on && gr.rule && gr.matches, 'шапка при наведении: ⚙ в ней видна всегда');
+			await w.webContents.executeJavaScript("document.getElementById('lookBtn').click(); document.getElementById('hAlways').click(); document.getElementById('lookBtn').click(); document.body.classList.remove('headshow'); 1");
+			gr = await gear();
+			ok(!gr.on && !gr.matches, 'шапка «Всегда»: ⚙ снова появляется только при наведении');
+
 			say(fails ? '\nПРОВАЛОВ: ' + fails : '\nокно показывает всё, что должно');
 		} catch (err) { fails++; say('  ПРОВАЛ  не смог прочитать окно: ' + err); }
 		finish();

@@ -12,13 +12,53 @@
   #bg{position:absolute;inset:0;border-radius:13px;background:#100f1a;opacity:.95;z-index:0}
   #bar{height:28px;flex-shrink:0;display:flex;align-items:center;gap:5px;padding:0 5px 0 10px;-webkit-app-region:drag;border-bottom:1px solid rgba(255,255,255,.08);position:relative;z-index:1}
   #title{-webkit-app-region:no-drag;flex:1;background:transparent;border:none;outline:none;color:#c4bdff;font-size:11.5px;font-weight:800;letter-spacing:.3px;font-family:inherit}
-  #title::placeholder{color:#6b6890}
+  #title{white-space:nowrap;overflow:hidden;line-height:28px;height:28px;cursor:text;-webkit-user-select:text;user-select:text}
+  #title.empty::before{content:attr(data-ph);color:#6b6890;pointer-events:none}
+  /* заголовок жирный сам по себе — кнопки «Жирный» для него нет; есть «По центру» */
+  #title.center{text-align:center}
+  #fmt.inline [data-blk],#fmt.inline [data-notitle]{display:none}
+  #fmt [data-tonly]{display:none}
+  #fmt.inline button[data-tonly]{display:flex}
+  #fmt.inline span[data-tonly]{display:block}
   .btn{-webkit-app-region:no-drag;width:22px;height:22px;border:none;border-radius:7px;cursor:pointer;font-size:11px;line-height:1;background:rgba(255,255,255,.07);color:#c9c6dc;display:flex;align-items:center;justify-content:center;flex-shrink:0}
   .btn:hover{background:rgba(124,116,255,.22);color:#fff}
+  /* Кнопки в шапке спрятаны, пока мышь не наведена на их место (07.11.2026):
+     заголовок занимает всю строку, а при наведении плавно уступает место.
+     Шапка — область перетаскивания окна, наведение она не ловит, поэтому
+     справа лежит своя зона #hot без перетаскивания. */
+  #title{min-width:0;transition:flex-basis .25s ease}
+  #tools{display:flex;gap:5px;max-width:0;opacity:0;overflow:hidden;margin-left:-5px;position:relative;z-index:3;transition:max-width .25s ease,opacity .2s ease,margin-left .25s ease}
+  #bar.tools #tools{max-width:80px;opacity:1;margin-left:0}
+  #hot{position:absolute;right:0;top:0;width:86px;height:100%;-webkit-app-region:no-drag;z-index:2}
   #close{background:rgba(224,85,78,.16);color:#f2a29d}
   #close:hover{background:#c0392b;color:#fff}
   #body{flex:1;overflow:auto;padding:9px 12px 11px;font-size:12.5px;line-height:1.55;-webkit-app-region:no-drag;position:relative;z-index:1;background:transparent;border:none;outline:none;resize:none;width:100%;color:#ecebf6;font-family:inherit;word-break:break-word}
-  #body::placeholder{color:#6b6890}
+  #body{cursor:text;white-space:pre-wrap;overflow-wrap:anywhere;-webkit-user-select:text;user-select:text}
+  #body.empty::before{content:attr(data-ph);color:#6b6890;pointer-events:none;position:absolute}
+  #body h3{font-size:1.22em;font-weight:800;line-height:1.3;margin:.15em 0 .2em}
+  #body ul,#body ol{margin:.15em 0;padding-left:1.35em}
+  #body li{margin:.05em 0}
+  #body b{font-weight:800}
+  /* панель оформления над выделенным */
+  #fmt{position:absolute;z-index:6;display:flex;align-items:center;gap:2px;padding:3px;border-radius:9px;background:#1d1b2c;border:1px solid rgba(124,116,255,.45);box-shadow:0 6px 18px rgba(0,0,0,.45);opacity:0;pointer-events:none;transform:translateY(4px);transition:opacity .14s ease,transform .14s ease;-webkit-app-region:no-drag}
+  #fmt.show{opacity:1;pointer-events:auto;transform:none}
+  #fmt button{width:24px;height:24px;border:none;border-radius:6px;background:transparent;color:#d7d4ec;font:600 12px/1 inherit;cursor:pointer;display:flex;align-items:center;justify-content:center;font-family:inherit}
+  #fmt button:hover{background:rgba(124,116,255,.22);color:#fff}
+  #fmt button.on{background:rgba(124,116,255,.35);color:#fff}
+  #fmt svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round}
+  #fmt .sep{width:1px;height:14px;background:rgba(255,255,255,.14);margin:0 2px}
+  @media (prefers-reduced-motion:reduce){#fmt{transition:none}}
+  /* полоска для переноса — на линии между заголовком и текстом (30.11.2026):
+     в покое тонкая, под мышью плавно шире и с ручкой; тянуть — переносит окно */
+  #grip{position:absolute;left:0;right:0;top:28px;height:6px;margin-top:-3px;z-index:4;cursor:grab;-webkit-app-region:no-drag;
+    background:transparent;transition:height .2s cubic-bezier(.22,.8,.24,1),margin-top .2s cubic-bezier(.22,.8,.24,1),background-color .2s ease}
+  #grip i{position:absolute;left:50%;top:50%;width:24px;height:3px;margin:-1.5px 0 0 -12px;border-radius:2px;background:rgba(196,189,255,0);
+    transition:background-color .2s ease,width .2s ease,margin-left .2s ease}
+  #grip:hover,#grip.drag{height:14px;margin-top:-7px;background:rgba(124,116,255,.16)}
+  #grip:hover i,#grip.drag i{width:36px;margin-left:-18px;background:rgba(196,189,255,.75)}
+  #grip.drag{cursor:grabbing}
+  #card.nofocus #grip{display:none}
+  @media (prefers-reduced-motion:reduce){#grip,#grip i{transition:none}}
   #panel{position:relative;z-index:1;display:none;flex-direction:column;gap:7px;padding:8px 11px;border-top:1px solid rgba(255,255,255,.08)}
   #panel.show{display:flex}
   .row{display:flex;align-items:center;gap:8px;-webkit-app-region:no-drag}
@@ -32,15 +72,36 @@
 </style>
 </head>
 <body>
+<script src="appear.js"></script>
+<script src="note_format.js"></script>
   <div id="card">
     <div id="bg"></div>
     <div id="bar">
-      <input id="title" placeholder="Заметка" />
-      <button class="btn" id="fav" title="В избранное">☆</button>
-      <button class="btn" id="settings" title="Прозрачность и цвет">⚙</button>
-      <button class="btn" id="close" title="Закрыть">✕</button>
+      <div id="title" contenteditable="true" spellcheck="false" data-ph="Заметка" role="textbox" aria-label="Заголовок заметки"></div>
+      <div id="tools">
+        <button class="btn" id="fav" title="В избранное">☆</button>
+        <button class="btn" id="settings" title="Прозрачность, цвет и размер шрифта">⚙</button>
+        <button class="btn" id="close" title="Закрыть">✕</button>
+      </div>
+      <div id="hot"></div>
     </div>
-    <textarea id="body" placeholder="Введите текст заметки..."></textarea>
+    <div id="grip" title="Потяните, чтобы передвинуть заметку"><i></i></div>
+    <div id="body" contenteditable="true" spellcheck="false" data-ph="Введите текст заметки..." role="textbox" aria-multiline="true"></div>
+    <!-- оформление: всплывает над выделенным текстом (30.11.2026) -->
+    <div id="fmt" role="toolbar" aria-label="Оформление текста">
+      <button data-notitle data-cmd="bold" title="Жирный (Ctrl+B)"><b>Ж</b></button>
+      <button data-cmd="italic" title="Курсив (Ctrl+I)"><i>К</i></button>
+      <button data-cmd="underline" title="Подчёркнутый (Ctrl+U)"><u>Ч</u></button>
+      <span class="sep" data-blk></span>
+      <button data-blk data-cmd="insertUnorderedList" title="Список с точками">•</button>
+      <button data-blk data-cmd="insertOrderedList" title="Нумерованный список">1.</button>
+      <button data-blk data-cmd="heading" title="Заголовок">H</button>
+      <span class="sep" data-blk></span>
+      <button data-blk data-cmd="justifyLeft" title="По левому краю"><svg viewBox="0 0 16 16"><path d="M2 3h12M2 6.5h8M2 10h12M2 13.5h8"/></svg></button>
+      <button data-blk data-cmd="justifyCenter" title="По центру"><svg viewBox="0 0 16 16"><path d="M2 3h12M4 6.5h8M2 10h12M4 13.5h8"/></svg></button>
+      <span class="sep" data-tonly></span>
+      <button data-tonly data-cmd="titleCenter" title="Заголовок по центру"><svg viewBox="0 0 16 16"><path d="M2 3h12M4 6.5h8M2 10h12M4 13.5h8"/></svg></button>
+    </div>
     <div id="panel">
       <div class="row">
         <label>Прозрачность</label>
@@ -86,17 +147,39 @@
       else { body.style.color='#e8e9f0'; title.style.color='#c4b5fd';
         white.classList.add('active'); black.classList.remove('active'); }
     }
+    // Текст заметки — с оформлением (note_format.js): html — оформленный и очищенный,
+    // text — обычный (копирование, поиск, превью в избранном, старые версии)
+    var NF = window.NoteFmt;
+    function getHtml(){ return NF.canon(body.innerHTML); }
+    function getText(){ return NF.toText(getHtml()); }
+    // заголовок — одна строка с жирным, курсивом и подчёркнутым (30.11.2026)
+    function getTitleHtml(){ return NF.canonInline(title.innerHTML); }
+    function getTitle(){ return NF.inlineText(title.innerHTML); }
+    function markTitleEmpty(){ title.classList.toggle('empty', !title.textContent.trim()); }
+    function setTitle(html, plain, align){
+      title.innerHTML = html ? NF.canonInline(html) : NF.esc(plain || '');   // только очищенное
+      title.classList.toggle('center', align === 'center');
+      markTitleEmpty();
+    }
+    function getTitleAlign(){ return title.classList.contains('center') ? 'center' : ''; }
+    function isEmpty(){ return !body.textContent.trim() && !body.querySelector('li'); }
+    function markEmpty(){ body.classList.toggle('empty', isEmpty()); }
+    function setContent(html, text){
+      body.innerHTML = html ? NF.canon(html) : NF.fromText(text || '');   // только очищенное
+      markEmpty();
+    }
     function pushUpdate(){
+      markEmpty();
       if (window.stickerAPI) window.stickerAPI.update({
-        text: body.value, title: title.value,
+        text: getText(), html: getHtml(), title: getTitle(), titleHtml: getTitleHtml(), titleAlign: getTitleAlign(),
         opacity: parseInt(opacityEl.value), dark: isDark, fontSize: fontSize });
     }
 
     // Приём начального состояния (текст, заголовок, прозрачность, цвет)
     if (window.stickerAPI) {
       window.stickerAPI.onInit(function(d){
-        body.value = d.text || '';
-        title.value = d.title || '';
+        setContent(d.html, d.text);
+        setTitle(d.titleHtml, d.title, d.titleAlign);
         if (typeof d.opacity === 'number') { opacityEl.value = d.opacity; bg.style.opacity = (d.opacity/100).toString(); }
         if (typeof d.dark === 'boolean') applyDark(d.dark);
         applyFont(typeof d.fontSize === 'number' ? d.fontSize : 13);
@@ -116,22 +199,186 @@
 
     // Сохраняем изменения текста и заголовка
     body.addEventListener('input', pushUpdate);
-    title.addEventListener('input', pushUpdate);
+    title.addEventListener('input', function(){ markTitleEmpty(); pushUpdate(); });
+    // заголовок — одна строка: Enter переводит в текст, вставка — одной строкой без оформления
+    title.addEventListener('keydown', function(e){
+      if (e.key === 'Enter') { e.preventDefault(); body.focus(); }
+      // заголовок и так жирный: Ctrl+B снял бы жирность — не даём
+      if ((e.ctrlKey || e.metaKey) && (e.key === 'b' || e.key === 'B' || e.key === 'и' || e.key === 'И')) e.preventDefault();
+    });
+    function titlePlain(e, t){
+      e.preventDefault();
+      if (t) document.execCommand('insertText', false, String(t).replace(/\s*[\r\n]+\s*/g, ' '));
+    }
+    title.addEventListener('paste', function(e){ titlePlain(e, e.clipboardData && e.clipboardData.getData('text/plain')); });
+    title.addEventListener('drop', function(e){ titlePlain(e, e.dataTransfer && e.dataTransfer.getData('text/plain')); });
 
-    // Кнопка «в избранное» — отправляем заголовок и текст заметки в приложение
+    // Кнопка «в избранное» (30.11.2026). Звёздочка показывает правду: жёлтая, если
+    // такая заметка (заголовок + текст) уже лежит в избранном — открыли её оттуда
+    // или уже добавили; поправили текст — снова серая. Избранное — в localStorage
+    // главного окна (у окон Protocol он общий), изменения приходят событием storage.
+    // Повторное нажатие на жёлтую ничего не дублирует (главное окно тоже проверяет).
+    // Сравнение — NoteFmt.key (тот же в lumen.html): заголовок + оформленный текст,
+    // поэтому изменённое оформление — уже другая заметка.
     var favBtn = document.getElementById('fav');
+    function inFavs() {
+      try {
+        var m = JSON.parse(localStorage.getItem('lumenFavs') || '{}'), k = NF.key(getTitle(), '', getHtml(), getTitleHtml(), getTitleAlign());
+        for (var id in m) { var f = m[id]; if (f && (f.type === 'note' || f.type === 'custom') && NF.key(f.title, f.text, f.html, f.titleHtml, f.titleAlign) === k) return true; }
+      } catch (e) {}
+      return false;
+    }
+    function paintFav() {
+      var on = inFavs(), empty = isEmpty() && !getTitle().trim();
+      favBtn.textContent = on ? '★' : '☆';
+      favBtn.style.color = on ? '#fbbf24' : '';
+      favBtn.classList.toggle('on', on);
+      favBtn.title = on ? 'Уже в избранном' : empty ? 'Пустую заметку в избранное не добавить' : 'В избранное';
+    }
     favBtn.onclick = function(){
-      if (window.stickerAPI && (body.value.trim() || title.value.trim())) {
-        window.stickerAPI.favorite({ title: title.value, text: body.value,
-          fontSize: fontSize, opacity: parseInt(opacityEl.value), dark: isDark });
-        favBtn.textContent = '★';
-        favBtn.style.color = '#fbbf24';
-        setTimeout(function(){ favBtn.textContent='☆'; favBtn.style.color=''; }, 1500);
-      }
+      if (!window.stickerAPI || (isEmpty() && !getTitle().trim())) return;
+      if (inFavs()) { paintFav(); return; }        // уже там — второй раз не добавляем
+      window.stickerAPI.favorite({ title: getTitle(), titleHtml: getTitleHtml(), titleAlign: getTitleAlign(), text: getText(), html: getHtml(),
+        fontSize: fontSize, opacity: parseInt(opacityEl.value), dark: isDark });
+      // сразу жёлтая; подтвердит (или вернёт серую) запись главного окна — событие storage
+      favBtn.textContent = '★'; favBtn.style.color = '#fbbf24'; favBtn.title = 'Уже в избранном';
+      setTimeout(paintFav, 1200);
     };
+    window.addEventListener('storage', function (e) { if (!e.key || e.key === 'lumenFavs') paintFav(); });
+    body.addEventListener('input', paintFav);
+    title.addEventListener('input', paintFav);
+    if (window.stickerAPI) window.stickerAPI.onInit(function(){ setTimeout(paintFav, 0); });
+    paintFav();
+
+    // ── Перенос за полоску (30.11.2026) ── сдвиг мыши → главный процесс двигает окно
+    var grip = document.getElementById('grip'), gdrag = null;
+    grip.addEventListener('pointerdown', function(e){
+      if (e.button !== 0 || !window.stickerAPI || !window.stickerAPI.move) return;
+      gdrag = { sx: e.screenX, sy: e.screenY, first: true };
+      grip.setPointerCapture(e.pointerId);
+      grip.classList.add('drag');
+      e.preventDefault();
+    });
+    grip.addEventListener('pointermove', function(e){
+      if (!gdrag) return;
+      if (!(e.buttons & 1)) { gripEnd(e); return; }   // отпускание потерялось — кнопка уже не зажата
+      window.stickerAPI.move(e.screenX - gdrag.sx, e.screenY - gdrag.sy, gdrag.first);
+      gdrag.first = false;
+    });
+    function gripEnd(e){
+      if (!gdrag) return;
+      gdrag = null;
+      grip.classList.remove('drag');
+      try { grip.releasePointerCapture(e.pointerId); } catch (err) {}
+    }
+    grip.addEventListener('pointerup', gripEnd);
+    grip.addEventListener('pointercancel', gripEnd);
+    grip.addEventListener('lostpointercapture', gripEnd);
+
+    // ── Оформление: панель над выделенным (30.11.2026) ──
+    // Выделили текст в заметке — над ним панель: Ж К Ч, списки, заголовок,
+    // выравнивание. Ctrl+B / I / U работают и без неё. Вставка и перетаскивание —
+    // только текстом: чужое оформление, картинки и ссылки в заметку не попадают.
+    var fmt = document.getElementById('fmt'), card = document.getElementById('card');
+    function blockOf(node){
+      while (node && node !== body) { if (node.nodeType === 1 && /^(H3|DIV|LI|P)$/.test(node.tagName)) return node; node = node.parentNode; }
+      return null;
+    }
+    var fmtEl = body;   // где выделение: текст или заголовок (в заголовке — только Ж К Ч)
+    function selInBody(){
+      var s = window.getSelection();
+      if (!s || !s.rangeCount) return null;
+      if (body.contains(s.anchorNode) && body.contains(s.focusNode)) { fmtEl = body; return s; }
+      if (title.contains(s.anchorNode) && title.contains(s.focusNode)) { fmtEl = title; return s; }
+      return null;
+    }
+    function paintFmt(){
+      var s = selInBody(), b = s ? blockOf(s.anchorNode) : null;
+      fmt.querySelectorAll('button').forEach(function(btn){
+        var c = btn.getAttribute('data-cmd'), on = false;
+        try {
+          if (c === 'heading') on = !!(b && b.tagName === 'H3');
+          else if (c === 'titleCenter') on = title.classList.contains('center');
+          else if (c === 'justifyLeft') on = false;
+          else on = document.queryCommandState(c);
+        } catch (e) {}
+        btn.classList.toggle('on', on);
+      });
+    }
+    function placeFmt(){
+      var s = selInBody();
+      if (!s || s.isCollapsed || !String(s).trim()) { fmt.classList.remove('show'); return; }
+      fmt.classList.toggle('inline', fmtEl === title);   // до замера: в заголовке панель уже
+      var r = s.getRangeAt(0).getBoundingClientRect(), cr = card.getBoundingClientRect();
+      var w = fmt.offsetWidth || 250, h = fmt.offsetHeight || 30;
+      var x = Math.max(4, Math.min(cr.width - w - 4, r.left - cr.left + r.width / 2 - w / 2));
+      var y = r.top - cr.top - h - 6;
+      if (y < 30) y = r.bottom - cr.top + 6;            // у самой шапки — под выделенным
+      fmt.style.left = x + 'px'; fmt.style.top = Math.min(y, cr.height - h - 4) + 'px';
+      paintFmt();
+      fmt.classList.add('show');
+    }
+    document.addEventListener('selectionchange', placeFmt);
+    body.addEventListener('scroll', placeFmt);
+    window.addEventListener('blur', function(){ fmt.classList.remove('show'); });
+    // кнопка не забирает выделение
+    fmt.addEventListener('mousedown', function(e){ e.preventDefault(); });
+    fmt.addEventListener('click', function(e){
+      var btn = e.target.closest('button'); if (!btn) return;
+      var c = btn.getAttribute('data-cmd');
+      if (fmtEl === title && (btn.hasAttribute('data-blk') || btn.hasAttribute('data-notitle'))) return;   // в заголовке — К, Ч и центр
+      if (c === 'titleCenter') { title.classList.toggle('center'); pushUpdate(); paintFav(); placeFmt(); return; }   // панель — за сдвинувшимся выделением
+      fmtEl.focus();
+      if (c === 'heading') {
+        var s = selInBody(), b = s ? blockOf(s.anchorNode) : null;
+        document.execCommand('formatBlock', false, b && b.tagName === 'H3' ? 'div' : 'h3');
+      } else document.execCommand(c, false, null);
+      pushUpdate(); paintFav(); placeFmt();
+    });
+    function insertPlain(t){
+      if (!t) return;
+      document.execCommand('insertText', false, String(t).replace(/\r\n?/g, '\n'));
+    }
+    body.addEventListener('paste', function(e){
+      e.preventDefault();
+      insertPlain(e.clipboardData && e.clipboardData.getData('text/plain'));
+    });
+    body.addEventListener('drop', function(e){
+      e.preventDefault();
+      insertPlain(e.dataTransfer && e.dataTransfer.getData('text/plain'));
+    });
+    // копирование — обычным текстом со строками и «• »: в игру и в чат вставляется ровно
+    body.addEventListener('copy', function(e){
+      var s = selInBody(); if (!s || s.isCollapsed) return;
+      var div = document.createElement('div'); div.appendChild(s.getRangeAt(0).cloneContents());
+      var t = NF.toText(div.innerHTML);
+      if (e.clipboardData && t) { e.clipboardData.setData('text/plain', t); e.preventDefault(); }
+    });
+    markEmpty(); markTitleEmpty();
+
+    // Кнопки шапки — по наведению на их место (см. #hot в стилях). Пока открыта
+    // панель настроек, кнопки не прячутся: ею же её и закрывают.
+    var bar = document.getElementById('bar'), tools = document.getElementById('tools'), hot = document.getElementById('hot');
+    var hideT = null;
+    function showTools(){ clearTimeout(hideT); bar.classList.add('tools'); }
+    function hideTools(){
+      clearTimeout(hideT);
+      hideT = setTimeout(function(){ if (!panel.classList.contains('show')) bar.classList.remove('tools'); }, 350);
+    }
+    [hot, tools].forEach(function(el){
+      el.addEventListener('mouseenter', showTools);
+      el.addEventListener('mouseleave', function(e){
+        if (e.relatedTarget && (hot.contains(e.relatedTarget) || tools.contains(e.relatedTarget))) return;
+        hideTools();
+      });
+    });
+    document.addEventListener('mouseleave', hideTools);
 
     // Настройки прозрачности/цвета
-    document.getElementById('settings').onclick = function(){ panel.classList.toggle('show'); };
+    document.getElementById('settings').onclick = function(){
+      panel.classList.toggle('show');
+      if (!panel.classList.contains('show')) hideTools();
+    };
     opacityEl.oninput = function(e){
       bg.style.opacity = (e.target.value/100).toString();
       pushUpdate();

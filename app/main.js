@@ -1,12 +1,44 @@
-const { app, BrowserWindow, Menu, ipcMain, globalShortcut, shell, screen } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, globalShortcut, shell, screen, session, desktopCapturer } = require('electron');
 const path = require('path');
 const fs = require('fs');
 // PROTOCOL_USER_DATA — отдельная папка настроек: проверка собранного .exe не
 // должна трогать настоящие заметки, избранное и счётчик пользователя.
 if (process.env.PROTOCOL_USER_DATA) app.setPath('userData', process.env.PROTOCOL_USER_DATA);
+// Один Protocol на папку данных (30.11.2026). Portable-версия запускается ~5 с, и
+// двойной щелчок по .exe давал две копии: у второй заняты все горячие клавиши, обе
+// восстанавливали одни и те же заметки (на экране дважды) и писали в одну папку.
+// Вторая копия выходит сразу, первая выходит вперёд. Блокировка — по userData, поэтому
+// проверки с PROTOCOL_USER_DATA работают рядом с настоящим Protocol.
+let summonMain = null;            // = bringToFrontForInput, когда окно создано
+const firstInstance = app.requestSingleInstanceLock();
+if (!firstInstance) { app.exit(0); }
+app.on('second-instance', () => { try { if (summonMain) summonMain(); } catch (e) {} });
 const privacyFile = () => path.join(app.getPath('userData'), 'privacy.json');
 let privacy = {};
 const https = require('https');
+const os = require('os');
+
+// ── Отчёт о проблеме (13.11.2026): журнал ошибок этого запуска ──
+// Обёртка над ipcMain.handle ставится до первого обработчика: любой ответ
+// {ok:false, error} (не отмена) и любой брошенный сбой попадают в журнал с
+// именем обработчика. Так видно всё — скачивание базы, обновление, установку
+// Bodycam, запуск записи, — без правки каждого обработчика. Текст чистится
+// от путей с именем пользователя и адресов (diag.js).
+const DIAG = require('./diag.js');
+const diagLog = DIAG.makeLog(40);
+const diagSvc = DIAG.makeLog(25);   // журнал службы Bodycam: «слушаю», «звук только GTA5»…
+let diagSvcErr = '';                // хвост stderr службы — трассировка, если она упала
+const _ipcHandle = ipcMain.handle.bind(ipcMain);
+ipcMain.handle = (channel, fn) => _ipcHandle(channel, async (...args) => {
+  try {
+    const r = await fn(...args);
+    if (r && r.ok === false && r.error && !r.cancelled && channel !== 'diag-report') diagLog.add(channel, r.error);
+    return r;
+  } catch (err) {
+    diagLog.add(channel, 'сбой: ' + ((err && err.message) || err));
+    throw err;
+  }
+});
 
 // Репозиторий для проверки обновлений
 const REPO = 'Fox-Cod/Protocol';
@@ -114,7 +146,10 @@ function checkForUpdate(manualEvent) {
     headers: { 'User-Agent': 'Protocol-App', 'Accept': 'application/vnd.github+json' },
     timeout: 8000,
   };
+  let replied = false;   // ошибка и обрыв могут прийти оба — ответ один
   const reply = (payload) => {
+    if (replied) return;
+    replied = true;
     if (manualEvent && manualEvent.sender && !manualEvent.sender.isDestroyed()) {
       manualEvent.sender.send('update-check-result', payload);
     }
@@ -124,6 +159,8 @@ function checkForUpdate(manualEvent) {
     // режет русскую букву на границе — в списке изменений выходило «�».
     const chunks = [];
     res.on('data', (c) => chunks.push(c));
+    res.on('error', () => reply({ status: 'error' }));
+    res.on('close', () => { if (!res.complete) reply({ status: 'error' }); });
     res.on('end', () => {
       const data = Buffer.concat(chunks).toString('utf8');
       try {
@@ -166,6 +203,36 @@ function checkForUpdate(manualEvent) {
 }
 
 let mainWindow;
+
+// ── Назначение горячей клавиши в настройках (12.11.2026) ──
+// Пока человек нажимает новую комбинацию, до окна она может не дойти:
+//  • Alt+буква окно гасит само (before-input-event ниже) — иначе Windows
+//    открывает системное меню и окно «замерзает»;
+//  • комбинацию, уже занятую Protocol (Alt+Q, Alt+V…), перехватывает
+//    глобальная клавиша раньше окна и выполняет своё действие.
+// Поэтому на время назначения главный процесс сам передаёт нажатое окну
+// ('hotkey-captured'), а глобальные клавиши не срабатывают.
+let hkCapturing = false;
+const gsRegister = globalShortcut.register.bind(globalShortcut);
+globalShortcut.register = (accel, fn) => gsRegister(accel, (...args) => {
+  if (hkCapturing && mainWindow && !mainWindow.isDestroyed()) { mainWindow.webContents.send('hotkey-captured', { accel }); return; }
+  return fn(...args);
+});
+ipcMain.on('hotkey-capture', (e, on) => { if (mainWindow && e.sender === mainWindow.webContents) hkCapturing = !!on; });
+// Обмен клавишами в настройках: «Избранное» берёт Alt+X, который «Статья с экрана»
+// отдаёт следующим сообщением. Пока не отдала — register() отказывает, и раньше
+// действие тут же возвращало себе старую клавишу, а второе потом не могло занять
+// её: оба оставались без клавиш до перезапуска. Вторая попытка через 350 мс.
+function registerSoon(accel, fn) {
+  let ok = false;
+  try { ok = globalShortcut.register(accel, fn); } catch (e) {}
+  if (ok) return Promise.resolve(true);
+  return new Promise((res) => setTimeout(() => {
+    let ok2 = false;
+    try { ok2 = globalShortcut.register(accel, fn); } catch (e) {}
+    res(ok2);
+  }, 350));
+}
 let latestUpdate = null;          // последний известный релиз (см. checkForUpdate)
 const stickers = new Set();
 
@@ -190,26 +257,62 @@ const updateDir = () => {
 };
 
 // Скачивание с поддержкой редиректов GitHub и отчётом о прогрессе.
+// Пишется в «.part» и переименовывается только целым (30.11.2026). Раньше ответ
+// шёл в файл через res.pipe без обработки ошибок ответа: оборванное посреди файла
+// соединение не завершало промис никогда — окно навсегда оставалось «загружается…».
+// stream.pipeline ловит обрыв и сети, и диска; таймаут — тишина в сокете 60 с.
+const { pipeline } = require('stream');
 function downloadFile(url, dest, onProgress, redirects) {
   return new Promise((resolve, reject) => {
     if ((redirects || 0) > 5) return reject(new Error('слишком много перенаправлений'));
-    const req = https.get(url, { headers: { 'User-Agent': 'Protocol-App' } }, (res) => {
-      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-        res.resume();
-        return resolve(downloadFile(res.headers.location, dest, onProgress, (redirects || 0) + 1));
-      }
-      if (res.statusCode !== 200) { res.resume(); return reject(new Error('HTTP ' + res.statusCode)); }
-      const total = parseInt(res.headers['content-length'] || '0', 10);
-      let got = 0;
-      const out = fs.createWriteStream(dest);
-      res.on('data', (c) => { got += c.length; if (onProgress) onProgress(got, total); });
-      res.pipe(out);
-      out.on('finish', () => out.close(() => resolve({ path: dest, size: got })));
-      out.on('error', reject);
-    });
+    let req;
+    try {
+      req = https.get(url, { headers: { 'User-Agent': 'Protocol-App' } }, (res) => {
+        if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+          res.resume();
+          let next;
+          try { next = new URL(res.headers.location, url).href; } catch (e) { return reject(new Error('неверное перенаправление')); }
+          return resolve(downloadFile(next, dest, onProgress, (redirects || 0) + 1));
+        }
+        if (res.statusCode !== 200) { res.resume(); return reject(new Error('HTTP ' + res.statusCode)); }
+        const total = parseInt(res.headers['content-length'] || '0', 10);
+        let got = 0;
+        const part = dest + '.part';
+        const out = fs.createWriteStream(part);
+        res.on('data', (c) => { got += c.length; if (onProgress) onProgress(got, total); });
+        pipeline(res, out, (err) => {
+          if (!err && total && got !== total) err = new Error('связь оборвалась — скачано ' + got + ' из ' + total + ' байт');
+          if (err && (err.message === 'aborted' || err.code === 'ECONNRESET' || err.code === 'ERR_STREAM_PREMATURE_CLOSE')) {
+            err = new Error('связь оборвалась посреди файла — попробуйте ещё раз');
+          }
+          if (err) { try { fs.unlinkSync(part); } catch (e) {} return reject(err); }
+          try { fs.renameSync(part, dest); } catch (e) { return reject(e); }
+          resolve({ path: dest, size: got });
+        });
+      });
+    } catch (e) { return reject(e); }   // не-https адрес и т. п. — https.get бросает сразу
     req.on('error', reject);
-    req.setTimeout(120000, () => { req.destroy(new Error('таймаут загрузки')); });
+    req.setTimeout(60000, () => { req.destroy(new Error('таймаут загрузки — нет данных 60 с')); });
   });
+}
+
+// Папка обновлений не копит старое (30.11.2026): скачали 4.8.1, не поставили, вышла
+// 4.8.2 — 105 МБ прежней версии лежали навсегда. Удаляются недокачанные «.part» и
+// версии не новее этой (уже стоят или устарели); keep — та, что качается/ждёт установки.
+function cleanupUpdateDir(keep) {
+  try {
+    const d = path.join(app.getPath('userData'), 'update');
+    if (!fs.existsSync(d)) return;
+    for (const f of fs.readdirSync(d)) {
+      const m = /^Protocol-(.+?)\.exe(\.part)?$/i.exec(f);
+      if (!m) continue;
+      const p = path.join(d, f);
+      if (keep && path.resolve(p) === path.resolve(keep)) continue;
+      const older = compareVersions(app.getVersion(), m[1]) !== 1;   // не новее текущей
+      const other = keep && !m[2];                                  // другая версия, чем качаем
+      if (m[2] || older || other) { try { fs.unlinkSync(p); } catch (e) {} }
+    }
+  } catch (e) {}
 }
 
 // Скачанный файл обновления — тот ли, что в релизе. Без суммы в релизе
@@ -220,10 +323,20 @@ async function updateFileOk(file) {
   catch (e) { return false; }
 }
 
-ipcMain.handle('update-download', async () => {
+// Одна загрузка за раз: автозагрузка в фоне и кнопка «Скачать» не тянут файл
+// дважды в одно и то же место — второй вызов получает ту же загрузку.
+let updDownloading = null;
+function ipcDownloadOnce() {
+  if (!updDownloading) updDownloading = updateDownload().finally(() => { updDownloading = null; });
+  return updDownloading;
+}
+ipcMain.handle('update-download', () => ipcDownloadOnce());
+async function updateDownload() {
   try {
     if (!latestUpdate || !latestUpdate.asset) return { ok: false, error: 'нет файла в релизе' };
+    if (!/^[0-9A-Za-z.\-]+$/.test(String(latestUpdate.version))) return { ok: false, error: 'странный номер версии в релизе' };
     const dest = path.join(updateDir(), 'Protocol-' + latestUpdate.version + '.exe');
+    cleanupUpdateDir(dest);
     // Уже скачан целиком — второй раз не тянем.
     if (fs.existsSync(dest) && latestUpdate.size && fs.statSync(dest).size === latestUpdate.size
         && await updateFileOk(dest)) {
@@ -247,9 +360,14 @@ ipcMain.handle('update-download', async () => {
   } catch (e) {
     return { ok: false, error: String((e && e.message) || e) };
   }
-});
+}
 
+// Установка — один раз: двойной щелчок по «Установить» запускал два скрипта
+// подмены, и тот, что проигрывал, по своей ветке «не вышло» запускал программу —
+// после обновления открывались два Protocol (30.11.2026).
+let updInstalling = false;
 ipcMain.handle('update-install', async (e, arg) => {
+  if (updInstalling) return { ok: true, already: true };
   try {
     const src = arg && arg.path;
     if (!src || !fs.existsSync(src)) return { ok: false, error: 'файл обновления не найден' };
@@ -270,6 +388,7 @@ ipcMain.handle('update-install', async (e, arg) => {
     if (!UA.canWriteDir(path.dirname(cur))) {
       return { ok: false, error: 'нет прав на запись в папку «' + path.dirname(cur) + '». Скачайте новую версию со страницы релизов и замените файл вручную' };
     }
+    updInstalling = true;
     const cmd = path.join(updateDir(), 'apply-update.cmd');
     const job = { src, dst: cur, log: path.join(updateDir(), 'update.log') };
     fs.writeFileSync(cmd, UA.applyScript(job), 'utf8');
@@ -281,6 +400,7 @@ ipcMain.handle('update-install', async (e, arg) => {
     setTimeout(() => { try { app.quit(); } catch (err) {} }, 400);
     return { ok: true };
   } catch (e) {
+    updInstalling = false;   // скрипт не запустился — можно попробовать снова
     return { ok: false, error: String((e && e.message) || e) };
   }
 });
@@ -295,19 +415,22 @@ function saveStickerData(data) {
   try { fs.writeFileSync(stickersFile(), JSON.stringify(data)); } catch {}
 }
 function persistStickers() {
-  const data = {};
+  // заметки прошлого запуска, не выведенные на экран (настройка «Открывать последние
+  // заметки» выключена): не стираются, пока не включат снова
+  const data = Object.assign({}, dormantStickers);
   for (const s of stickers) {
     if (s.isDestroyed()) continue;
     const id = s._stickerId;
     if (!id) continue;
     const [x, y] = s.getPosition();
     const [w, h] = s.getSize();
-    data[id] = { x, y, w, h, text: s._stickerText || '', title: s._stickerTitle || '',
+    data[id] = { x, y, w, h, text: s._stickerText || '', html: s._stickerHtml || '', title: s._stickerTitle || '', titleHtml: s._stickerTitleHtml || '', titleAlign: s._stickerTitleAlign || '',
       opacity: s._stickerOpacity, dark: s._stickerDark, fontSize: s._stickerFontSize };
   }
   saveStickerData(data);
 }
 let noFocusMode = false;   // режим «не красть фокус у игры»
+let dormantStickers = {};  // заметки прошлого запуска, которые не вывели (см. restoreNotes)
 let isQuitting = false;    // приложение закрывается — не трогаем файл стикеров из обработчиков
 let userAlwaysTop = false; // пользователь сам включил «поверх других окон» кнопкой ⇧
 
@@ -319,11 +442,20 @@ function writeWinState() {
   _wsTimer = setTimeout(() => { try { if (mainWindow && !mainWindow.isDestroyed()) fs.writeFileSync(winStateFile(), JSON.stringify(mainWindow.getBounds())); } catch (e) {} }, 300);
 }
 
+// Размер окна по умолчанию (13.11.2026: 820×680 → 1040×720): в 820 строки Bodycam
+// («Сцена на двоих», пульт записи) переносились. Не больше рабочей области
+// экрана — на ноутбуке 1366×768 окно не вылезает. Им же — «Сброс» в настройках.
+function defaultWinSize() {
+  const wa = screen.getPrimaryDisplay().workAreaSize;
+  return { width: Math.min(1040, wa.width - 40), height: Math.min(720, wa.height - 40) };
+}
+
 function createWindow() {
   const _ws = readWinState() || {};
+  const _def = defaultWinSize();      // сохранённый размер главнее
   mainWindow = new BrowserWindow({
-    width: _ws.width || 820,
-    height: _ws.height || 680,
+    width: _ws.width || _def.width,
+    height: _ws.height || _def.height,
     x: (typeof _ws.x === 'number' ? _ws.x : undefined),
     y: (typeof _ws.y === 'number' ? _ws.y : undefined),
     minWidth: 480,
@@ -350,10 +482,14 @@ function createWindow() {
 
   // Блокируем системное меню по Alt (Alt+F и т.п. больше не «замораживают» окно).
   mainWindow.webContents.on('before-input-event', (event, input) => {
-    if (input.type === 'keyDown' && input.alt && !input.control && !input.meta && !input.shift) {
+    if (input.type === 'keyDown' && input.alt && !input.control && !input.meta) {
       // одиночный Alt или Alt+одна буква/цифра — гасим (это триггеры системного меню)
-      if (input.key === 'Alt' || (input.key && input.key.length === 1)) {
-        event.preventDefault();
+      if (input.key === 'Alt' || (input.key && input.key.length === 1) || hkCapturing) {
+        if (input.key === 'Alt' || !input.shift || hkCapturing) event.preventDefault();
+        // назначают клавишу — погашенное нажатие отдаём полю (см. hkCapturing)
+        if (hkCapturing && input.key !== 'Alt') {
+          mainWindow.webContents.send('hotkey-captured', { key: input.key, code: input.code, alt: true, ctrl: false, shift: !!input.shift, meta: false });
+        }
       }
     }
   });
@@ -399,7 +535,12 @@ ipcMain.on('open-devtools', () => {
 
 ipcMain.on('reset-app-state', () => {
   try { if (fs.existsSync(winStateFile())) fs.unlinkSync(winStateFile()); } catch (e) {}
-  try { if (mainWindow && !mainWindow.isDestroyed()) { mainWindow.setSize(820, 680); mainWindow.center(); } } catch (e) {}
+  // «Сбросить всё» забывает и знакомые голоса Bodycam — отпечатки не должны пережить полный сброс
+  try { fs.unlinkSync(path.join(app.getPath('userData'), 'bodycam_voices.json')); } catch (e) {}
+  // и места заметок: ключи там — заголовки и тексты заметок
+  stickerPlaces = {}; clearTimeout(placesT);
+  try { fs.unlinkSync(placesFile()); } catch (e) {}
+  try { if (mainWindow && !mainWindow.isDestroyed()) { const d = defaultWinSize(); mainWindow.setSize(d.width, d.height); mainWindow.center(); } } catch (e) {}
 });
 
 // Режим «не красть фокус у игры»: окно не активируется при клике,
@@ -530,8 +671,61 @@ ipcMain.on('open-external', (e, url) => { const u = safeWebUrl(url); try { if (u
 // Папка данных (настройки → «О программе»): к сообщению об ошибке прикладывают
 // её содержимое. Путь только свой — окно ничего не передаёт.
 ipcMain.on('open-user-data', () => { try { shell.openPath(app.getPath('userData')); } catch (err) {} });
+// Папка скачанной базы (окно «База данных»). Папки ещё может не быть — userDataDir создаст.
+ipcMain.on('open-data-dir', () => { try { shell.openPath(userDataDir()); } catch (err) {} });
 ipcMain.on('check-update', (e) => checkForUpdate(e));
-ipcMain.on('set-privacy', (e, obj) => { privacy = Object.assign({}, privacy, obj || {}); try { fs.writeFileSync(privacyFile(), JSON.stringify(privacy)); } catch (err) {} });
+ipcMain.on('set-privacy', (e, obj) => {
+  privacy = Object.assign({}, privacy, obj || {});
+  try { fs.writeFileSync(privacyFile(), JSON.stringify(privacy)); } catch (err) {}
+  if (obj && 'hideCapture' in obj) applyCaptureHide();
+});
+
+// «Быстрый запуск» (04.12.2026). Обёртка Protocol.exe (tools/portable.nsi) распаковывает
+// приложение один раз на сборку в %TEMP%\Protocol\<версия-отпечаток> и дальше запускает
+// готовое: 0,25 с вместо ~5 с. Выключено — после выхода папка стирается (файл «.drop»,
+// стирает обёртка: свои файлы, пока работаем, нам не удалить), и каждый запуск — с
+// распаковкой, как в 4.9.0 и раньше (быстрый запуск — с 5.0.0). Только при запуске из этого кэша; из исходников и из старой
+// обёртки — нет (fastCache = null, окно настройку не показывает).
+const PC = require('./portable_cleanup.js');
+let fastCache = null;
+function fastStartInfo() {
+  if (!fastCache) return { active: false };
+  return { active: true, enabled: privacy.fastStart !== false, pending: PC.hasDrop(fastCache),
+    size: PC.dirSize(fastCache.root), current: PC.dirSize(fastCache.dir) };
+}
+function fastRm() {
+  let ofs = null;
+  try { ofs = require('original-fs'); } catch (e) {}
+  return ofs ? (p) => ofs.rmSync(p, { recursive: true, force: true }) : undefined;
+}
+ipcMain.handle('fast-start-info', () => fastStartInfo());
+ipcMain.handle('fast-start-set', (e, on) => {
+  privacy = Object.assign({}, privacy, { fastStart: !!on });
+  try { fs.writeFileSync(privacyFile(), JSON.stringify(privacy)); } catch (err) {}
+  PC.setDrop(fastCache, !on);
+  return fastStartInfo();
+});
+// «Очистить»: другие версии — сразу, своя — после закрытия (следующий запуск распакует заново)
+ipcMain.handle('fast-start-clear', () => {
+  if (!fastCache) return { active: false };
+  // просит сам человек — хватит минуты защиты (вдруг другую версию только что распаковали)
+  try { PC.cleanupCache({ root: fastCache.root, current: fastCache.dir, rm: fastRm(), minAge: 60000 }); } catch (err) {}
+  PC.setDrop(fastCache, true);
+  return fastStartInfo();
+});
+
+// «Скрывать от записи и трансляций» (03.12.2026, по умолчанию выключено).
+// setContentProtection = SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE): OBS, Discord,
+// Xbox Game Bar, «Ножницы» видят вместо окон то, что под ними. NVIDIA (ShadowPlay /
+// NVIDIA App) такое окно считает защищённым содержимым и не пишет НИЧЕГО — ни игру, ни
+// рабочий стол (проверил автор 08.11.2026; поэтому функция тогда была убрана). Обойти
+// это нельзя: прятать окно от захвата Windows умеет только этим флагом. Отсюда — только
+// по желанию, с предупреждением в настройках. Действует на все окна, и на новые.
+function applyCaptureHide() {
+  const on = privacy.hideCapture === true;
+  BrowserWindow.getAllWindows().forEach((w) => { try { if (!w.isDestroyed()) w.setContentProtection(on); } catch (err) {} });
+}
+app.on('browser-window-created', (e, w) => { if (privacy.hideCapture === true) { try { w.setContentProtection(true); } catch (err) {} } });
 
 ipcMain.on('win-top', (e, val) => {
   userAlwaysTop = !!val;
@@ -551,8 +745,60 @@ function setStickerClickThrough(win, on) {
   } catch (err) {}
 }
 
+// ── Место и размер заметки — по её содержимому (30.11.2026) ──
+// Открытые заметки и так встают на место после перезапуска (stickers.json). Но
+// закрытая и снова выведенная «На экран» (из избранного, статьи) появлялась в
+// стандартном месте 280×200. Теперь место и размер помнятся по заголовку и тексту:
+// та же заметка встаёт туда же. Не больше 200 мест; невидимое (сменили монитор,
+// разрешение) не используется — заметка не уедет за экран.
+const placesFile = () => path.join(app.getPath('userData'), 'sticker_places.json');
+let stickerPlaces = null, placesT = null;
+function stickerPlacesMap() {
+  if (!stickerPlaces) { try { stickerPlaces = JSON.parse(fs.readFileSync(placesFile(), 'utf8')) || {}; } catch (e) { stickerPlaces = {}; } }
+  return stickerPlaces;
+}
+function placeKey(title, text) { return (String(title || '').trim() || 'Заметка') + '\u0001' + String(text || '').trim(); }
+function savePlacesNow() {
+  clearTimeout(placesT); placesT = null;
+  if (!stickerPlaces) return;
+  try { fs.writeFileSync(placesFile() + '.part', JSON.stringify(stickerPlaces)); fs.renameSync(placesFile() + '.part', placesFile()); } catch (e) {}
+}
+function rememberPlace(s) {
+  try {
+    if (!s || s.isDestroyed() || s.isMinimized()) return;
+    const b = s.getBounds(), m = stickerPlacesMap();
+    m[placeKey(s._stickerTitle, s._stickerText)] = { x: b.x, y: b.y, w: b.width, h: b.height, t: Date.now() };
+    const keys = Object.keys(m);
+    if (keys.length > 200) keys.sort((a, c) => (m[a].t || 0) - (m[c].t || 0)).slice(0, keys.length - 200).forEach((k) => { delete m[k]; });
+    clearTimeout(placesT); placesT = setTimeout(savePlacesNow, 500);
+  } catch (e) {}
+}
+// место, если оно видно на одном из экранов (хотя бы шапка заметки)
+function placeFor(title, text) {
+  const b = stickerPlacesMap()[placeKey(title, text)];
+  if (!b || !(b.w > 0 && b.h > 0)) return null;
+  const seen = screen.getAllDisplays().some((d) => {
+    const a = d.workArea;
+    return b.x < a.x + a.width - 40 && b.x + b.w > a.x + 40 && b.y >= a.y - 10 && b.y < a.y + a.height - 30;
+  });
+  if (!seen) return null;
+  // другая открытая заметка стоит ровно там — сдвинуть, чтобы не легла поверх
+  let x = b.x, y = b.y;
+  for (let i = 0; i < 10; i++) {
+    const busy = [...stickers].some((o) => { if (o.isDestroyed()) return false; const p = o.getPosition(); return Math.abs(p[0] - x) < 6 && Math.abs(p[1] - y) < 6; });
+    if (!busy) break;
+    x += 24; y += 24;
+  }
+  return { x, y, w: b.w, h: b.h };
+}
+
 // Создать отдельное окно-стикер поверх всего
 function spawnSticker(opts = {}) {
+  // без своего места (новая из избранного, статьи, «Создать заметку») — место этой заметки
+  if (typeof opts.x !== 'number' || typeof opts.y !== 'number') {
+    const pl = placeFor(opts.title, opts.text);
+    if (pl) opts = Object.assign({}, opts, { x: pl.x, y: pl.y, w: opts.w || pl.w, h: opts.h || pl.h });
+  }
   const s = new BrowserWindow({
     width: opts.w || 280,
     height: opts.h || 200,
@@ -575,7 +821,10 @@ function spawnSticker(opts = {}) {
   });
   s._stickerId = opts.id || ('s_' + Date.now() + '_' + Math.floor(Math.random()*1000));
   s._stickerText = opts.text || '';
+  s._stickerHtml = opts.html || '';   // оформленный текст (note_format.js); пусто — заметка из обычного
   s._stickerTitle = opts.title || '';
+  s._stickerTitleHtml = opts.titleHtml || '';   // заголовок с оформлением (курсив, подчёркнутый)
+  s._stickerTitleAlign = opts.titleAlign === 'center' ? 'center' : '';   // заголовок по центру
   s._stickerOpacity = opts.opacity;
   s._stickerDark = opts.dark;
   s._stickerFontSize = opts.fontSize;
@@ -585,7 +834,7 @@ function spawnSticker(opts = {}) {
   s.loadFile('sticker.html');
   s.webContents.once('did-finish-load', () => {
     s.webContents.send('sticker-init', {
-      text: s._stickerText, title: s._stickerTitle,
+      text: s._stickerText, html: s._stickerHtml, title: s._stickerTitle, titleHtml: s._stickerTitleHtml, titleAlign: s._stickerTitleAlign,
       opacity: s._stickerOpacity, dark: s._stickerDark, fontSize: s._stickerFontSize,
     });
     if (noFocusMode) s.webContents.send('sticker-nofocus', true);
@@ -596,6 +845,11 @@ function spawnSticker(opts = {}) {
   stickers.add(s);
   // Пока приложение закрывается, не пересохраняем — иначе затрём файл
   // на редеющем списке окон и потеряем позиции при следующем запуске.
+  // место этой заметки — при перемещении, изменении размера и закрытии
+  const place = () => { s._placeT && clearTimeout(s._placeT); s._placeT = setTimeout(() => rememberPlace(s), 400); };
+  s.on('move', place);
+  s.on('resize', place);
+  s.on('close', () => { clearTimeout(s._placeT); rememberPlace(s); });
   s.on('closed', () => { stickers.delete(s); if (!isQuitting) persistStickers(); });
   return s;
 }
@@ -617,7 +871,9 @@ function saveAiOverlayPos() {
   } catch (e) {}
 }
 
-function createAiOverlay() {
+// quiet — открыть, не забирая фокус у игры (голосовой вопрос: говорить можно,
+// не выходя из игры, и звук игры не глохнет)
+function createAiOverlay(quiet) {
   const pos = loadAiOverlayPos() || {};
   // Прозрачное окно без системной тени: скругление и рамку рисует сама
   // страница (раньше квадратное тёмное окно торчало углами из-за панели).
@@ -646,6 +902,7 @@ function createAiOverlay() {
   // Показываем окно ТОЛЬКО когда контент готов — иначе прозрачное окно
   // может отрисоваться пустым/невидимым до загрузки ai-overlay.html.
   aiOverlayWin.once('ready-to-show', () => {
+    if (quiet) { aiOverlayWin.showInactive(); try { aiOverlayWin.setOpacity(0.95); } catch (e) {} return; }
     aiOverlayWin.show();
     aiOverlayWin.focus();
     try { aiOverlayWin.setOpacity(0.95); } catch (e) {} // лёгкая прозрачность по умолчанию
@@ -658,6 +915,7 @@ function createAiOverlay() {
 }
 
 let aiOverlayKey = 'Alt+Q';   // клавиша быстрого ИИ, какая реально назначена (подсказка в окне)
+let aiOverlayAsked = false;   // в открытом окне уже задан вопрос — Alt+Q закрывает
 // Окно Alt+Q снова принимает ввод: после вопроса оно было нефокусируемым
 // (фокус ушёл обратно в игру, см. ai-overlay-return-focus)
 function aiOverlayTakeFocus() {
@@ -665,25 +923,29 @@ function aiOverlayTakeFocus() {
   aiOverlayWin.setFocusable(true);
   aiOverlayWin.show();
   aiOverlayWin.focus();
-  aiOverlayWin.webContents.send('ai-overlay-focus');
+  aiOverlayAsked = false;   // окно очищается под новый вопрос (resetForInput)
+  aiOverlayWin.webContents.send('ai-overlay-voicekey', voiceAskAccel);
+  aiOverlayWin.webContents.send('ai-overlay-focus', aiOverlayKey);
 }
 
 function toggleAiOverlay() {
   if (aiOverlayWin && !aiOverlayWin.isDestroyed()) {
-    // Видно и в фокусе — спрятать. Видно с ответом, а фокус в игре —
-    // новый вопрос: иначе после ответа Alt+Q прятал бы окно, и чтобы
-    // спросить ещё, жать пришлось бы дважды.
-    if (aiOverlayWin.isVisible() && aiOverlayWin.isFocused()) aiOverlayWin.hide();
+    // Видно и в фокусе — спрятать. Вопрос уже задан (ответ на экране или
+    // ещё идёт) — тоже спрятать, даже если фокус в игре: так просил автор
+    // 07.11.2026 («Alt+Q — закрыть»); новый вопрос — следующим Alt+Q.
+    // Видно без вопроса, а фокус ушёл — вернуть фокус в поле.
+    if (aiOverlayWin.isVisible() && (aiOverlayWin.isFocused() || aiOverlayAsked)) { aiOverlayAsked = false; aiOverlayWin.hide(); }
     else aiOverlayTakeFocus();
     return;
   }
   createAiOverlay();
   aiOverlayWin.webContents.once('did-finish-load', () => {
-    aiOverlayWin.webContents.send('ai-overlay-focus');
+    aiOverlayWin.webContents.send('ai-overlay-voicekey', voiceAskAccel);
+    aiOverlayWin.webContents.send('ai-overlay-focus', aiOverlayKey);
   });
 }
 
-ipcMain.on('ai-overlay-hide', () => { if (aiOverlayWin && !aiOverlayWin.isDestroyed()) aiOverlayWin.hide(); });
+ipcMain.on('ai-overlay-hide', () => { aiOverlayAsked = false; if (aiOverlayWin && !aiOverlayWin.isDestroyed()) aiOverlayWin.hide(); });
 // Вопрос отправлен — фокус обратно в игру, ответ остаётся на экране (звук
 // игры возвращается, пока ИИ думает). Просит только само окно Alt+Q.
 ipcMain.on('ai-overlay-return-focus', (e) => {
@@ -707,6 +969,263 @@ ipcMain.on('ai-overlay-fit', (e, h) => {
   const nh = Math.max(110, Math.min(680, Math.round(Number(h) || 0)));
   if (Math.abs(nh - b.height) > 1) aiOverlayWin.setBounds({ x: b.x, y: b.y, width: b.width, height: nh });
 });
+// ═══ Голосовой вопрос в Быстром ИИ (11.11.2026) ═══
+// Своя клавиша: окно Alt+Q открывается, не забирая фокус у игры, и слушает
+// одну фразу — микрофон закрывается сам после паузы (или вторым нажатием).
+// Пишет звук само окно (Chromium) — Windows показывает значок микрофона ровно
+// на это время; распознаёт GigaAM в службе Bodycam, звук нигде не хранится.
+// Выключено — клавиша не занята, а доступ к микрофону запрещён всем окнам.
+let voiceAskAccel = '';
+let voiceAskListening = false;
+function voiceAskPress() {
+  if (!voiceAskAccel) return;
+  if (aiOverlayWin && !aiOverlayWin.isDestroyed()) {
+    if (voiceAskListening) { aiOverlayWin.webContents.send('ai-overlay-listen-stop'); return; }
+    if (!aiOverlayWin.isVisible()) aiOverlayWin.showInactive();
+    aiOverlayAsked = false;
+    aiOverlayWin.webContents.send('ai-overlay-listen', voiceAskAccel);
+    return;
+  }
+  createAiOverlay(true);
+  aiOverlayWin.webContents.once('did-finish-load', () => {
+    aiOverlayWin.webContents.send('ai-overlay-voicekey', voiceAskAccel);
+    aiOverlayWin.webContents.send('ai-overlay-focus', aiOverlayKey);
+    aiOverlayWin.webContents.send('ai-overlay-listen', voiceAskAccel);
+  });
+}
+// null — выключить. Ответ: встала ли клавиша (false — занята другой программой)
+ipcMain.handle('set-voiceask-hotkey', async (e, accel) => {
+  if (voiceAskAccel) { try { globalShortcut.unregister(voiceAskAccel); } catch (err) {} }
+  voiceAskAccel = '';
+  if (!accel || typeof accel !== 'string') {
+    if (aiOverlayWin && !aiOverlayWin.isDestroyed()) aiOverlayWin.webContents.send('ai-overlay-voicekey', '');
+    return { ok: true, off: true };
+  }
+  const ok = await registerSoon(accel, voiceAskPress);
+  if (ok) voiceAskAccel = accel;
+  if (aiOverlayWin && !aiOverlayWin.isDestroyed()) aiOverlayWin.webContents.send('ai-overlay-voicekey', voiceAskAccel);
+  return { ok };
+});
+ipcMain.on('ai-overlay-listening', (e, on) => {
+  if (aiOverlayWin && !aiOverlayWin.isDestroyed() && e.sender === aiOverlayWin.webContents) voiceAskListening = !!on;
+});
+// Что нужно для голосового вопроса: служба Bodycam и скачанная GigaAM
+function voiceAskReady() {
+  const av = voiceAvailable();
+  if (!av.ok) return { ok: false, error: 'Голосовой вопрос работает через Bodycam — установите его во вкладке Bodycam.' };
+  if (!voiceModelReady('gigaam-v3')) return { ok: false, error: 'Нужна модель GigaAM (0,23 ГБ) — скачайте её во вкладке Bodycam.' };
+  return { ok: true };
+}
+// Пока человек говорит — служба поднимается и грузит модель
+ipcMain.handle('voice-dictate-warm', async (e) => {
+  if (!aiOverlayWin || e.sender !== aiOverlayWin.webContents || !voiceAskAccel) return { ok: false };
+  const r = voiceAskReady();
+  if (!r.ok) return r;
+  const h = await ensureVoiceProc();
+  if (!h) return { ok: false, error: 'служба распознавания не запустилась' };
+  await voiceReq('POST', '/dictate-warm', {});
+  return { ok: true };
+});
+ipcMain.handle('voice-dictate', async (e, pcm) => {
+  if (!aiOverlayWin || e.sender !== aiOverlayWin.webContents || !voiceAskAccel) return { ok: false, error: 'голосовой вопрос выключен' };
+  if (typeof pcm !== 'string' || pcm.length > 1000000) return { ok: false, error: 'слишком длинная фраза' };
+  const r = voiceAskReady();
+  if (!r.ok) return r;
+  const h = await ensureVoiceProc();
+  if (!h) return { ok: false, error: 'служба распознавания не запустилась' };
+  const res = await voiceReq('POST', '/dictate', { pcm });
+  return res || { ok: false, error: 'служба не ответила' };
+});
+// Микрофон — только окну Alt+Q и только при включённом голосовом вопросе.
+// Остальные разрешения — как было (Electron по умолчанию их даёт).
+function micAllowed(wc) {
+  return !!(voiceAskAccel && aiOverlayWin && !aiOverlayWin.isDestroyed() && wc === aiOverlayWin.webContents);
+}
+function setupMicPermission() {
+  const ses = session.defaultSession;
+  ses.setPermissionRequestHandler((wc, perm, cb, details) => {
+    if (perm === 'media') {
+      const types = (details && details.mediaTypes) || [];
+      return cb(micAllowed(wc) && types.indexOf('video') < 0);
+    }
+    cb(true);
+  });
+  ses.setPermissionCheckHandler((wc, perm) => perm === 'media' ? micAllowed(wc) : true);
+}
+
+// ═══ Сцена на двоих (13.11.2026) ═══
+// Два офицера в одной сцене Bodycam: соединение с комнатой на воркере
+// (worker-duo/) по коду из 6 знаков. Отсюда — только соединение и
+// переподключение; что слать и что принимать, решает окно (VoiceBrain.duo).
+// Через комнату идут только факты сцены — этапы, сроки, режим, пункты прав;
+// реплик и звука нет. Обрыв — переподключение (1–15 с), окно затем досылает
+// своё целиком и получает чужое.
+const DUO_URL = process.env.PROTOCOL_DUO_URL || ''   /* сервер автора убран из открытой версии — поднимите свой, см. app/README.md */;
+const DUO_CODE_RE = /^[A-HJ-NP-Z2-9]{6}$/;
+let duo = null;     // { code, server, create, ws, tries, timer, ping, fatal }
+function duoEmit(ev) { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('duo-event', ev); }
+function duoOpen() {
+  const d = duo;
+  if (!d) return;
+  let ws;
+  try {
+    ws = new WebSocket(DUO_URL + '/room/' + d.code + '?create=' + (d.create ? 1 : 0) + '&server=' + encodeURIComponent(d.server) + '&v=1');
+  } catch (e) { duoRetry(); return; }
+  d.ws = ws;
+  ws.onopen = () => {
+    if (duo !== d) { try { ws.close(1000); } catch (e) {} return; }
+    d.tries = 0;
+    duoEmit({ t: 'link', on: true });
+    clearInterval(d.ping);
+    d.ping = setInterval(() => { try { if (ws.readyState === 1) ws.send('{"t":"ping"}'); } catch (e) {} }, 25000);
+  };
+  ws.onmessage = (m) => {
+    if (duo !== d) return;
+    let x;
+    try { x = JSON.parse(String(m.data)); } catch (e) { return; }
+    if (!x || x.t === 'pong') return;
+    if (x.t === 'welcome') d.create = false;      // переподключение — уже не «создать»
+    if (x.t === 'error') d.fatal = x.why;
+    duoEmit(x);
+  };
+  ws.onclose = () => {
+    clearInterval(d.ping);
+    if (duo !== d) return;
+    duoEmit({ t: 'link', on: false });
+    if (d.fatal) { duo = null; return; }
+    duoRetry();
+  };
+  ws.onerror = () => {};
+}
+function duoRetry() {
+  const d = duo;
+  if (!d) return;
+  d.tries += 1;
+  clearTimeout(d.timer);
+  d.timer = setTimeout(() => { if (duo === d) duoOpen(); }, [1000, 2000, 4000, 8000, 15000][Math.min(d.tries - 1, 4)]);
+}
+function duoLeave() {
+  const d = duo;
+  duo = null;
+  if (!d) return;
+  clearTimeout(d.timer);
+  clearInterval(d.ping);
+  try { if (d.ws) d.ws.close(1000); } catch (e) {}
+}
+ipcMain.handle('duo-join', (e, o) => {
+  if (!mainWindow || e.sender !== mainWindow.webContents) return { ok: false };
+  const code = String((o && o.code) || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (!DUO_CODE_RE.test(code)) return { ok: false, error: 'Код — 6 знаков: буквы и цифры' };
+  if (!DUO_URL) return { ok: false, error: 'Сцена на двоих не настроена: нет своего сервера комнат (servers/README.md)' };
+  duoLeave();
+  duo = { code, server: String((o && o.server) || '').slice(0, 40), create: !!(o && o.create), tries: 0 };
+  duoOpen();
+  return { ok: true, code };
+});
+ipcMain.on('duo-leave', (e) => { if (mainWindow && e.sender === mainWindow.webContents) duoLeave(); });
+ipcMain.on('duo-send', (e, msg) => {
+  if (!mainWindow || e.sender !== mainWindow.webContents || !duo || !duo.ws || duo.ws.readyState !== 1 || !msg) return;
+  try { duo.ws.send(JSON.stringify(msg)); } catch (err) {}
+});
+
+// ═══ Статья с экрана (12.11.2026) ═══
+// Клавиша: снимок экрана под курсором → окно во весь экран с этим снимком →
+// выделить мышью текст (Enter — весь экран) → распознавание Windows на этом ПК
+// → главное окно находит статьи (номера и по смыслу) → карточки рядом с
+// выделением. Снимок живёт только в памяти, на диск — лишь вырезка на время
+// распознавания (удаляется сразу), в сеть ничего не уходит.
+const OCR = require('./screen_ocr.js');
+let pickWin = null, pickImg = null, pickAccel = '', pickSeq = 0;
+const pickWait = new Map();     // номер запроса → resolve ответа главного окна
+async function screenPickPress() {
+  if (pickWin && !pickWin.isDestroyed()) { pickWin.close(); return; }
+  const disp = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  const sf = disp.scaleFactor || 1;
+  let src = null;
+  try {
+    const list = await desktopCapturer.getSources({ types: ['screen'],
+      thumbnailSize: { width: Math.round(disp.size.width * sf), height: Math.round(disp.size.height * sf) } });
+    src = list.find((x) => String(x.display_id) === String(disp.id)) || list[0];
+  } catch (e) {}
+  if (!src || !src.thumbnail || src.thumbnail.isEmpty()) return;
+  pickImg = src.thumbnail;
+  const b = disp.bounds;
+  pickWin = new BrowserWindow({
+    x: b.x, y: b.y, width: b.width, height: b.height,
+    frame: false, show: false, resizable: false, movable: false, minimizable: false, maximizable: false,
+    fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, backgroundColor: '#000000', hasShadow: false,
+    webPreferences: { contextIsolation: true, nodeIntegration: false, preload: path.join(__dirname, 'preload.js') },
+  });
+  pickWin.setAlwaysOnTop(true, 'screen-saver');
+  pickWin.loadFile(path.join(__dirname, 'screen-pick.html'));
+  const img = pickImg;
+  pickWin.webContents.once('did-finish-load', () => {
+    if (!pickWin || pickWin.isDestroyed()) return;
+    // JPEG вместо PNG: снимок 4K в PNG — десятки мегабайт строкой через IPC
+    pickWin.webContents.send('pick-image', { src: 'data:image/jpeg;base64,' + img.toJPEG(88).toString('base64'), key: pickAccel });
+  });
+  pickWin.once('ready-to-show', () => { if (pickWin && !pickWin.isDestroyed()) { pickWin.show(); pickWin.focus(); } });
+  pickWin.on('closed', () => { pickWin = null; pickImg = null; });
+}
+ipcMain.handle('set-screenpick-hotkey', async (e, accel) => {
+  if (pickAccel) { try { globalShortcut.unregister(pickAccel); } catch (err) {} }
+  pickAccel = '';
+  if (!accel || typeof accel !== 'string') return { ok: true, off: true };
+  const ok = await registerSoon(accel, () => { screenPickPress(); });
+  if (ok) pickAccel = accel;
+  return { ok };
+});
+// Выделение (в пикселях окна; пусто — весь экран) → текст → статьи
+ipcMain.handle('pick-ocr', async (e, r) => {
+  if (!pickWin || e.sender !== pickWin.webContents || !pickImg) return { error: 'окно закрыто' };
+  const full = pickImg.getSize();
+  const k = full.width / Math.max(1, pickWin.getBounds().width);
+  let img = pickImg;
+  if (r && r.w >= 6 && r.h >= 6) {
+    const x = Math.max(0, Math.round(r.x * k)), y = Math.max(0, Math.round(r.y * k));
+    img = pickImg.crop({ x, y, width: Math.min(full.width - x, Math.round(r.w * k)), height: Math.min(full.height - y, Math.round(r.h * k)) });
+  }
+  // мелкий текст игрового чата распознаётся заметно лучше, если его увеличить
+  const sz = img.getSize();
+  if (sz.height < 700 && sz.width < 2400) img = img.resize({ width: sz.width * 2, quality: 'best' });
+  const file = path.join(app.getPath('temp'), 'protocol_ocr_' + process.pid + '_' + Date.now() + '.png');
+  let res;
+  try {
+    fs.writeFileSync(file, img.toPNG());
+    res = await OCR.ocrFile(file);
+  } finally {
+    try { fs.unlinkSync(file); } catch (err) {}
+  }
+  if (res.error) return res.error === 'nolang' ? { error: 'nolang' } : { error: 'Не получилось распознать: ' + res.error };
+  const text = res.lines.join('\n');
+  if (!text.trim()) return { lines: [], found: [] };
+  if (!mainWindow || mainWindow.isDestroyed()) return { lines: res.lines, found: [], error: 'Главное окно Protocol закрыто — статьи искать негде.' };
+  const id = ++pickSeq;
+  const found = await new Promise((resolve) => {
+    pickWait.set(id, resolve);
+    mainWindow.webContents.send('screen-text', { id, text });
+    setTimeout(() => { if (pickWait.has(id)) { pickWait.delete(id); resolve(null); } }, 8000);
+  });
+  return { lines: res.lines, found: (found && found.items) || [], error: found ? '' : 'Protocol не ответил' };
+});
+ipcMain.on('screen-text-result', (e, r) => {
+  if (!mainWindow || e.sender !== mainWindow.webContents || !r) return;
+  const done = pickWait.get(r.id);
+  if (done) { pickWait.delete(r.id); done(r); }
+});
+// Карточка статьи или «искать в Protocol» — открыть в главном окне, окно выделения закрыть
+ipcMain.on('pick-open', (e, ref) => {
+  if (!pickWin || e.sender !== pickWin.webContents || typeof ref !== 'string' || ref.length > 200) return;
+  pickWin.close();
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('scene-action', { type: 'ref', ref });
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+  }
+});
+ipcMain.on('pick-close', (e) => { if (pickWin && e.sender === pickWin.webContents) pickWin.close(); });
+
 // Щелчок по статье в ответе — Protocol открывает её (тот же путь, что ссылки Bodycam)
 ipcMain.on('ai-overlay-ref', (e, ref) => {
   if (mainWindow && !mainWindow.isDestroyed() && typeof ref === 'string' && ref.length < 40) {
@@ -729,12 +1248,14 @@ function userDataDir() {
 }
 
 // Скачать один файл (manifest.json или {server}.json) с воркера базы.
-function fetchDataFile(file) {
+function fetchDataFile(file, v) {
   return new Promise((resolve, reject) => {
     // Пустой адрес — сборка из открытых исходников без своего сервера базы:
     // встроенная база работает, обновлять её неоткуда (см. app/README.md)
     if (!DATA_WORKER_URL) { reject(new Error('сервер базы не настроен — встроенная база работает, обновлений не будет')); return; }
-    const url = DATA_WORKER_URL + '/?file=' + encodeURIComponent(file);
+    // v — отпечаток набора из манифеста: воркер держит копию по нему, и старая копия
+    // не подменит новую (worker-data/worker.js, 29.11.2026)
+    const url = DATA_WORKER_URL + '/?file=' + encodeURIComponent(file) + (v ? '&v=' + encodeURIComponent(v) : '');
     const req = https.get(url, { headers: { 'x-app-secret': DATA_APP_SECRET } }, (res) => {
       if (res.statusCode !== 200) { reject(new Error('HTTP ' + res.statusCode)); res.resume(); return; }
       // Байтами, текст — в конце. До 4.2.0 здесь было «data += c»: каждый
@@ -746,44 +1267,89 @@ function fetchDataFile(file) {
       const chunks = [];
       res.on('data', (c) => chunks.push(c));
       res.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+      // обрыв посреди ответа: без этого промис не завершался, а скачивания базы
+      // идут по очереди — зависший держал бы и все следующие (30.11.2026)
+      res.on('error', reject);
+      res.on('close', () => { if (!res.complete) reject(new Error('связь оборвалась')); });
     });
     req.on('error', reject);
     req.setTimeout(20000, () => { req.destroy(new Error('timeout')); });
   });
 }
 
-// Проверить, есть ли обновление: сравнить дату манифеста на воркере и локальную.
+// ── Какие наборы устарели (29.11.2026) — логика в data_sets.js ──
+const DS = require('./data_sets.js');
+function readJsonSafe(p) { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch (e) { return null; } }
+function bundledManifest() {
+  try {
+    const br = path.join(__dirname, 'data', 'manifest.json.br');
+    if (fs.existsSync(br)) return JSON.parse(zlib.brotliDecompressSync(fs.readFileSync(br)).toString('utf8'));
+  } catch (e) {}
+  return readJsonSafe(path.join(__dirname, 'data', 'manifest.json'));   // npm start до pack-data
+}
+function localManifest() { return readJsonSafe(path.join(userDataDir(), 'manifest.json')); }
+function haveDownloaded(s) { return fs.existsSync(path.join(userDataDir(), s + '.json')); }
+const staleServers = (remote, local, bundled) => DS.staleServers(remote, local, bundled, haveDownloaded);
+const effectiveDate = (servers, local, bundled) => DS.effectiveDate(servers, local, bundled, haveDownloaded);
+
+// При запуске: скачанный набор, который старше встроенного в этой версии
+// приложения, убирается — берётся встроенный (он свежее).
+function retireOlderDownloads() {
+  try {
+    const b = bundledManifest();
+    if (!b || !b.updated) return;
+    const dir = userDataDir();
+    const local = localManifest();
+    if (!local) return;
+    const downloaded = fs.readdirSync(dir).filter((f) => /\.json$/i.test(f) && f !== 'manifest.json')
+      .map((f) => f.replace(/\.json$/i, ''));
+    const gone = [];
+    DS.olderThanBundled(downloaded, local, b).forEach((s) => {
+      try { fs.unlinkSync(path.join(dir, s + '.json')); gone.push(s); } catch (e) {}
+    });
+    if (!gone.length) return;
+    gone.forEach((s) => { if (local.fetched) delete local.fetched[s]; if (local.fetchedSha) delete local.fetchedSha[s]; });
+    const all = Object.keys(Object.assign({}, local.servers || {}, b.servers || {}));
+    local.updated = effectiveDate(all, local, b);
+    local.date = String(local.updated || '').slice(0, 10);
+    fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(local));
+    console.log('база: скачанные наборы старше встроенных убраны — ' + gone.join(', '));
+  } catch (e) {}
+}
+
+// Проверить, есть ли обновление.
 ipcMain.handle('data-check-update', async () => {
   try {
     const remote = JSON.parse(await fetchDataFile('manifest.json'));
-    const remoteDate = remote.updated || '';
-    let localDate = '';
-    let localMani = null;
-    try {
-      localMani = JSON.parse(fs.readFileSync(path.join(userDataDir(), 'manifest.json'), 'utf8'));
-      localDate = localMani.updated || '';
-    } catch (e) {}
-    // короткие даты (день) для показа пользователю
-    const remoteDay = remote.date || String(remoteDate).slice(0, 10);
-    const localDay = (localMani && localMani.date) || String(localDate).slice(0, 10);
+    const local = localManifest();
+    const bundled = bundledManifest();
+    const remoteServers = remote.servers || {};
     // Манифест без наборов обновлением не считаем — качать всё равно нечего,
     // а зелёная кнопка «база устарела» увела бы в тупик (см. data-download).
-    const remoteServers = remote.servers || {};
     const usable = Object.keys(remoteServers).length > 0;
-    // Какие наборы отстали: скачанные с прошлой датой + вовсе не скачанные.
-    // Нужно, чтобы после частичной загрузки было видно, что осталось.
-    const fetched = (localMani && localMani.fetched) || {};
-    const stale = Object.keys(remoteServers).filter((s) => fetched[s] !== remoteDate);
+    const stale = usable ? staleServers(remote, local, bundled) : [];
+    const remoteDay = remote.date || String(remote.updated || '').slice(0, 10);
+    const localDay = String(effectiveDate(Object.keys(remoteServers), local, bundled) || '').slice(0, 10)
+      || (local && local.date) || '';
     return { ok: true, remoteDate: remoteDay, localDate: localDay,
-             hasUpdate: usable && remoteDate > localDate, servers: remoteServers,
+             hasUpdate: stale.length > 0, servers: remoteServers,
              stale: stale, staleCount: stale.length };
   } catch (e) {
     return { ok: false, error: String((e && e.message) || e) };
   }
 });
 
-// Скачать базу: один сервер или все. Сохраняет в userData/data/.
-ipcMain.handle('data-download', async (e, opts) => {
+// Скачать базу: только устаревшие наборы (по умолчанию), все (opts.all), один
+// сервер или выбранные. Сохраняет в userData/data/.
+// По очереди (30.11.2026): фоновое скачивание и кнопка не качают одно и то же
+// дважды — второй вызов ждёт первого и находит, что устаревших уже нет.
+let dataDlQueue = Promise.resolve();
+ipcMain.handle('data-download', (e, opts) => {
+  const run = dataDlQueue.then(() => dataDownload(opts));
+  dataDlQueue = run.catch(() => {});
+  return run;
+});
+async function dataDownload(opts) {
   opts = opts || {};
   try {
     const remote = JSON.parse(await fetchDataFile('manifest.json'));
@@ -794,23 +1360,31 @@ ipcMain.handle('data-download', async (e, opts) => {
     if (!remote.servers || !Object.keys(remote.servers).length) {
       return { ok: false, error: 'на сервере пустой манифест — база не обновлена' };
     }
+    const bundled = bundledManifest();
     let servers;
     if (Array.isArray(opts.servers) && opts.servers.length) servers = opts.servers; // выбранные
-    else if (opts.server) servers = [opts.server];         // только текущий
-    else servers = Object.keys(remote.servers);            // все
+    else if (opts.server) servers = [opts.server];                                // только текущий
+    else if (opts.all) servers = Object.keys(remote.servers);                     // все, даже свежие
+    else servers = staleServers(remote, localManifest(), bundled);                // только устаревшие
+    if (!servers.length) return { ok: true, downloaded: 0, total: 0, upToDate: true };
     let done = 0;
     const fetched = [];
     for (const srv of servers) {
       try {
         // имя набора — только буквы, цифры и «_-»: оно идёт в путь файла
         if (typeof srv !== 'string' || !/^[a-z0-9_-]+$/i.test(srv)) continue;
-        const content = await fetchDataFile(srv + '.json');
+        const want = ((remote.servers[srv] || {}).sha) || '';
+        const content = await fetchDataFile(srv + '.json', want);
+        // Отпечаток скачанного должен совпасть с манифестом: иначе кэш (GitHub,
+        // Cloudflare) отдал старую копию при новом манифесте, и набор записался бы
+        // «свежим» со старым текстом — до следующей правки закона (29.11.2026).
+        if (want && DS.fingerprint(content) !== want) throw new Error('набор ' + srv + ': отпечаток не совпал — попробуем позже');
         // Скачанный файл важнее встроенного, поэтому мусор (обрезанный ответ,
         // страница ошибки) оставил бы сервер без законов до следующей удачной
         // загрузки. Пишем только разобранный JSON с непустыми наборами, и через
         // временный файл: оборванная запись не заменит рабочий.
         const doc = JSON.parse(content);
-        if (!doc || typeof doc !== 'object' || !Object.keys(doc).length || content.indexOf('\ufffd') !== -1) {
+        if (!doc || typeof doc !== 'object' || !Object.keys(doc).length || content.indexOf('�') !== -1) {
           throw new Error('набор ' + srv + ' пришёл повреждённым');
         }
         const dst = path.join(userDataDir(), srv + '.json');
@@ -828,36 +1402,37 @@ ipcMain.handle('data-download', async (e, opts) => {
     // Манифест сохраняем ТОЛЬКО после удачной загрузки: иначе локальная дата
     // догонит удалённую при сорванном скачивании и обновление «потеряется».
     if (done) {
-      const maniPath = path.join(userDataDir(), 'manifest.json');
-      let local = {};
-      try { local = JSON.parse(fs.readFileSync(maniPath, 'utf8')) || {}; } catch (err) {}
-
-      // Отметка «когда этот набор скачан» — по ней видно, что свежее, а что нет.
+      const local = localManifest() || {};
+      // Отметка «когда и какой этот набор скачан» — по ней видно, что свежее.
       const have = Object.assign({}, local.fetched || {});
-      fetched.forEach((srv) => { have[srv] = remote.updated || ''; });
-
-      // Дату базы поднимаем до удалённой, ТОЛЬКО когда скачаны все наборы.
-      // Раньше сюда писался полный манифест после любой загрузки: качаешь один
-      // сервер — локальная дата догоняет удалённую, hasUpdate становится false,
-      // и остальные 19 серверов остаются старыми навсегда, без единого намёка.
-      const complete = Object.keys(remote.servers).every((s) => have[s] === (remote.updated || ''));
-
-      // servers берём удалённый целиком: это список ДОСТУПНОСТИ, а не свежести.
-      // Урезать его нельзя — иначе не скачанные серверы пропадут из интерфейса,
-      // хотя их данные лежат встроенными в самом приложении.
+      const haveSha = Object.assign({}, local.fetchedSha || {});
+      fetched.forEach((srv) => {
+        have[srv] = remote.updated || '';
+        haveSha[srv] = ((remote.servers[srv] || {}).sha) || '';
+      });
       const merged = {
-        updated: complete ? (remote.updated || '') : (local.updated || ''),
-        date: complete ? (remote.date || String(remote.updated || '').slice(0, 10)) : (local.date || ''),
+        updated: local.updated || '', date: local.date || '',
+        // servers берём удалённый целиком: это список ДОСТУПНОСТИ, а не свежести.
+        // Урезать его нельзя — иначе не скачанные серверы пропадут из интерфейса,
+        // хотя их данные лежат встроенными в самом приложении.
         servers: remote.servers,
-        fetched: have,
+        fetched: have, fetchedSha: haveSha,
       };
-      fs.writeFileSync(maniPath, JSON.stringify(merged));
+      // Дату базы поднимаем до удалённой, ТОЛЬКО когда устаревших не осталось.
+      // Раньше сюда писался полный манифест после любой загрузки: качаешь один
+      // сервер — локальная дата догоняет удалённую, и остальные остаются старыми
+      // навсегда, без единого намёка.
+      if (!staleServers(remote, merged, bundled).length) {
+        merged.updated = remote.updated || '';
+        merged.date = remote.date || String(remote.updated || '').slice(0, 10);
+      }
+      fs.writeFileSync(path.join(userDataDir(), 'manifest.json'), JSON.stringify(merged));
     }
     return { ok: done > 0, downloaded: done, total: servers.length };
   } catch (e) {
     return { ok: false, error: String((e && e.message) || e) };
   }
-});
+}
 
 // Прочитать локальный (скачанный) файл базы из userData/data/. Вернёт текст или null.
 ipcMain.handle('data-read-local', async (e, file) => {
@@ -891,11 +1466,31 @@ ipcMain.handle('data-read-bundled', async (e, file) => {
 });
 
 ipcMain.on('overlay-ask', (e, question) => {
+  if (aiOverlayWin && !aiOverlayWin.isDestroyed() && e.sender === aiOverlayWin.webContents) aiOverlayAsked = true;
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('ai-overlay-query', question);
   } else if (aiOverlayWin && !aiOverlayWin.isDestroyed()) {
     aiOverlayWin.webContents.send('overlay-ask-result', { error: 'Главное окно закрыто. Открой Protocol.' });
   }
+});
+// Мгновенный поиск в окне Alt+Q (13.11.2026): окно спрашивает, главное окно
+// ищет по базе (тот же поиск, что у ИИ, но без ИИ) и отвечает списком статей
+ipcMain.on('overlay-search', (e, q) => {
+  if (!aiOverlayWin || aiOverlayWin.isDestroyed() || e.sender !== aiOverlayWin.webContents) return;
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('ai-overlay-search', q);
+  else aiOverlayWin.webContents.send('overlay-search-result', { id: q && q.id, items: [], error: 'Главное окно закрыто. Откройте Protocol.' });
+});
+ipcMain.on('overlay-search-answer', (e, r) => {
+  if (aiOverlayWin && !aiOverlayWin.isDestroyed() && mainWindow && e.sender === mainWindow.webContents) aiOverlayWin.webContents.send('overlay-search-result', r || {});
+});
+// «Плохой ответ» в окне Alt+Q: просьба — в главное окно, итог — обратно (01.12.2026)
+ipcMain.on('overlay-feedback', (e) => {
+  if (!aiOverlayWin || aiOverlayWin.isDestroyed() || e.sender !== aiOverlayWin.webContents) return;
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('ai-overlay-feedback');
+});
+ipcMain.on('overlay-feedback-done', (e, r) => {
+  if (!mainWindow || e.sender !== mainWindow.webContents) return;
+  if (aiOverlayWin && !aiOverlayWin.isDestroyed()) aiOverlayWin.webContents.send('overlay-feedback-done', r || {});
 });
 ipcMain.on('overlay-ask-answer', (e, result) => {
   if (aiOverlayWin && !aiOverlayWin.isDestroyed()) {
@@ -918,7 +1513,8 @@ ipcMain.on('create-sticker', (e, payload) => {
 // Создать заметку с сохранёнными настройками (из избранного)
 ipcMain.on('create-sticker-with', (e, arg) => {
   const o = arg || {};
-  spawnSticker({ text: o.text || '', title: o.title || '', fontSize: o.fontSize,
+  spawnSticker({ text: o.text || '', html: typeof o.html === 'string' ? o.html : '', title: o.title || '',
+    titleHtml: typeof o.titleHtml === 'string' ? o.titleHtml : '', titleAlign: o.titleAlign, fontSize: o.fontSize,
     opacity: (o.opacity != null ? o.opacity : 95), dark: o.dark });
   persistStickers();
 });
@@ -927,12 +1523,28 @@ ipcMain.on('sticker-update', (e, patch) => {
   const w = BrowserWindow.fromWebContents(e.sender);
   if (!w) return;
   if (patch.text !== undefined) w._stickerText = patch.text;
+  if (typeof patch.html === 'string') w._stickerHtml = patch.html;
   if (patch.title !== undefined) w._stickerTitle = patch.title;
+  if (typeof patch.titleHtml === 'string') w._stickerTitleHtml = patch.titleHtml;
+  if (patch.titleAlign !== undefined) w._stickerTitleAlign = patch.titleAlign === 'center' ? 'center' : '';
   if (patch.opacity !== undefined) w._stickerOpacity = patch.opacity;
   if (patch.dark !== undefined) w._stickerDark = patch.dark;
   if (patch.fontSize !== undefined) w._stickerFontSize = patch.fontSize;
   w._saveT && clearTimeout(w._saveT);
   w._saveT = setTimeout(persistStickers, 400);
+});
+
+// Перенос заметки за полоску между заголовком и текстом (30.11.2026). Своими руками,
+// как у окна Bodycam: над системной областью перетаскивания Windows не присылает
+// окну движения мыши, и полоска не могла бы расширяться при наведении. Окно шлёт
+// сдвиг от начала жеста, начальное место берётся у самого окна.
+ipcMain.on('sticker-move', (e, p) => {
+  const w = BrowserWindow.fromWebContents(e.sender);
+  if (!w || w.isDestroyed() || !stickers.has(w) || !p) return;
+  const dx = Math.round(Number(p.dx)), dy = Math.round(Number(p.dy));
+  if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
+  if (p.begin || !w._dragStart) w._dragStart = w.getPosition();
+  w.setPosition(w._dragStart[0] + dx, w._dragStart[1] + dy);
 });
 
 // Стикер просит добавить свой текст в избранное приложения
@@ -1085,11 +1697,24 @@ async function ensureVoiceProc() {
       HF_HOME: path.join(root, 'hf'),
     }) : process.env;
     const p = spawn(av.python, [av.script, '--port', String(VOICE_PORT)],
-      { cwd: voiceDir(), windowsHide: true, stdio: 'ignore', env });
+      { cwd: voiceDir(), windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'], env });
     voiceProc = p;
+    // stderr — только хвост, для отчёта о проблеме: упавшая служба оставляет
+    // трассировку Python, а без неё «Bodycam не запускается» не понять.
+    // Читать обязательно: заполненная труба остановила бы службу.
+    if (p.stderr) p.stderr.on('data', (c) => { diagSvcErr = (diagSvcErr + String(c)).slice(-3000); });
+    // Приоритет ниже обычного (07.11.2026): когда процессор нужен и игре, и
+    // распознаванию, первой его получает игра — FPS не проседает, реплика
+    // распознаётся на долю секунды позже. В простое разницы нет никакой.
+    // Потоки распознавания (GigaAM, голоса) наследуют приоритет процесса.
+    try { require('os').setPriority(p.pid, require('os').constants.priority.PRIORITY_BELOW_NORMAL); } catch (e) {}
     // ссылку обнуляет только СВОЙ выход: процесс, убитый отменой запуска,
     // может завершиться уже после того, как поднят новый
-    p.on('exit', () => { exited = true; if (voiceProc === p) voiceProc = null; });
+    p.on('exit', (code) => {
+      exited = true; if (voiceProc === p) voiceProc = null;
+      // своё закрытие — код 0 (/quit) или без кода (kill); иное — служба упала
+      if (typeof code === 'number' && code !== 0) diagLog.add('служба Bodycam', 'завершилась с кодом ' + code);
+    });
   } catch (e) {
     return null;
   }
@@ -1128,6 +1753,13 @@ function voicePumpStart() {
       if (res.seq) voiceSeq = res.seq;
       if (mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.webContents.send('voice-event', { items: res.items || [], running: !!res.running });
+      }
+      // в отчёт о проблеме — служебные сообщения и сбои, реплики (utt) — никогда
+      for (const it of res.items || []) {
+        if (!it) continue;
+        if (it.kind === 'note') diagSvc.add('служба', it.text);
+        else if (it.kind === 'fault') diagLog.add('Bodycam: ' + (it.source || 'сбой'), it.text);
+        else if (it.kind === 'warn' && it.on) diagLog.add('Bodycam: не слышу (' + (it.track || '') + ')', it.text);
       }
       if (!res.running && !(res.items || []).length) break;
     }
@@ -1358,10 +1990,21 @@ function bodycamSelfCheck() {
       { cwd: voiceDir(), windowsHide: true, timeout: 120000 }, (err, out, errOut) => {
         // последняя непустая строка — сама ошибка («No module named …»), без стрелочек трассировки
         if (err) return resolve({ ok: false, error: (String(errOut || err.message).split(/\r?\n/).map((l) => l.trim()).filter(Boolean).pop() || 'ошибка').slice(0, 300) });
-        try { resolve(Object.assign({ ok: true }, JSON.parse(String(out).trim().split('\n').pop()))); } catch (e) { resolve({ ok: false, error: 'непонятный ответ проверки' }); }
+        let r;
+        try { r = JSON.parse(String(out).trim().split('\n').pop()); } catch (e) { return resolve({ ok: false, error: 'непонятный ответ проверки' }); }
+        // get_cuda_device_count() видит драйвер и видеокарту, но не библиотеки
+        // ускорения: без скачанных cuBLAS/cuDNN он тоже отвечает «1», и окно
+        // писало «ускорение NVIDIA работает» тому, кто его не ставил (07.11.2026).
+        // Работает — только если видеокарта есть И ускорение поставлено.
+        let withCuda = false;
+        try { withCuda = !!BI.status(bodycamRoot(), bodycamManifest()).cuda; } catch (e) {}
+        resolve({ ok: true, gpu: r.cuda > 0, cuda: r.cuda > 0 && withCuda, mics: r.mics });
       });
   });
 }
+
+// Файл Bodycam взят с копии Protocol (исходный адрес отказал) — в журнал «Отчёта о проблеме»
+function bodycamNote(t) { try { diagLog.add('bodycam-install', String(t)); } catch (e) {} console.log('bodycam: ' + t); }
 
 ipcMain.handle('bodycam-install', async (e, opts) => {
   const m = bodycamManifest();
@@ -1375,7 +2018,7 @@ ipcMain.handle('bodycam-install', async (e, opts) => {
     // служба из старой установки держит файлы Python — закрываем
     if (voiceProc) { await voiceReq('POST', '/quit'); const p = voiceProc; voiceProc = null; try { p.kill(); } catch (err) {} }
     await BI.install(bodycamRoot(), m, { cuda: !!(opts && opts.cuda), models: [model], signal: ac.signal,
-      onProgress: (p) => bodycamSend(Object.assign({ kind: 'install' }, p)) });
+      onNote: bodycamNote, onProgress: (p) => bodycamSend(Object.assign({ kind: 'install' }, p)) });
     bodycamSend({ kind: 'install', phase: 'check', done: 1, total: 1 });
     const check = await bodycamSelfCheck();
     return { ok: true, check };
@@ -1392,7 +2035,7 @@ ipcMain.handle('bodycam-cancel', () => { if (bodycamJob) bodycamJob.ac.abort(); 
 // Докачать модель речи к установленному Bodycam — нашим загрузчиком, с докачкой.
 async function bodycamAddModel(id, kind, signal) {
   const m = bodycamManifest();
-  await BI.addModel(bodycamRoot(), m, id, { signal, onProgress: (p) => bodycamSend(Object.assign({ kind, model: id }, p)) });
+  await BI.addModel(bodycamRoot(), m, id, { signal, onNote: bodycamNote, onProgress: (p) => bodycamSend(Object.assign({ kind, model: id }, p)) });
 }
 ipcMain.handle('bodycam-add-model', async (e, id) => {
   const m = bodycamManifest();
@@ -1443,6 +2086,41 @@ ipcMain.handle('bodycam-choose-dir', async (e, reset) => {
   return { ok: true, root, free: BI.freeSpace(root) };
 });
 
+// Тайм-коды Bodycam: файл видео, чтобы перевести время сцены во время видео.
+// Читается только заголовок (длительность) и время изменения; путь окну не
+// отдаётся — ему нужно имя, длительность и время. Разбор — video_time.js.
+const VT = require('./video_time.js');
+ipcMain.handle('bodycam-video-pick', async () => {
+  const { dialog } = require('electron');
+  let dir;
+  try { dir = app.getPath('videos'); } catch (err) {}
+  const r = await dialog.showOpenDialog(mainWindow, {
+    title: 'Видео этой сцены', defaultPath: dir, properties: ['openFile'],
+    filters: [{ name: 'Видео', extensions: ['mp4', 'mkv', 'mov', 'webm', 'm4v'] }, { name: 'Все файлы', extensions: ['*'] }]
+  });
+  if (r.canceled || !r.filePaths.length) return { ok: false, cancelled: true };
+  const file = r.filePaths[0];
+  let fd = null;
+  try {
+    const stat = fs.statSync(file);
+    fd = fs.openSync(file, 'r');
+    const readAt = (pos, len) => {
+      len = Math.max(0, Math.min(len, stat.size - pos));
+      const b = Buffer.alloc(len);
+      const n = fs.readSync(fd, b, 0, len, pos);
+      return b.subarray(0, n);
+    };
+    const head = readAt(0, 1024 * 1024);
+    let duration = VT.mkvDuration(head);
+    if (duration == null) duration = VT.mp4Duration(readAt, stat.size);
+    return { ok: true, name: path.basename(file), size: stat.size, mtimeMs: stat.mtimeMs, duration };
+  } catch (err) {
+    return { ok: false, error: 'не удалось прочитать файл: ' + (err.code || err.message) };
+  } finally {
+    if (fd != null) try { fs.closeSync(fd); } catch (err) {}
+  }
+});
+
 // Идущий запуск. «Стоп» во время него — отмена, и немедленная: модель может
 // скачиваться и грузиться минутами, а человек передумал сейчас.
 let voiceStarting = null;
@@ -1464,7 +2142,7 @@ ipcMain.handle('voice-start', async (e, opts) => {
       me.ac = new AbortController();
       const send = (p) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('voice-download', p); };
       try {
-        await BI.addModel(bodycamRoot(), bodycamManifest(), model, { signal: me.ac.signal,
+        await BI.addModel(bodycamRoot(), bodycamManifest(), model, { signal: me.ac.signal, onNote: bodycamNote,
           onProgress: (p) => send({ model, bytes: p.done, done: false, resumable: true }) });
         send({ model, bytes: 0, done: true, resumable: true });
       } catch (err) {
@@ -1477,7 +2155,10 @@ ipcMain.handle('voice-start', async (e, opts) => {
     const health = await ensureVoiceProc();
     if (me.cancelled) return { ok: false, cancelled: true };
     if (!health) return { ok: false, error: 'служба распознавания не запустилась' };
-    const r = await voiceReq('POST', '/start', { vocab: (opts && opts.vocab) || '', mode, model, split: voiceSplitMode(opts && opts.split) });
+    // знакомые напарники из прошлых сцен — служба узнает их с первой реплики
+    // (настройка «Учиться на поправках»; выключена — ничего не передаём)
+    const known = opts && opts.learn === false ? [] : VK.seeds(VK.load(voiceKnownFile()));
+    const r = await voiceReq('POST', '/start', { vocab: (opts && opts.vocab) || '', mode, model, split: voiceSplitMode(opts && opts.split), known });
     if (me.cancelled || (r && r.cancelled)) {
       // отмена пришла, когда служба уже успела начать, — останавливаем
       if (r && r.ok) await voiceReq('POST', '/stop');
@@ -1513,37 +2194,72 @@ function voiceDownloadWatch(model) {
 
 function voiceStarted(r, mode) {
   if (!r || !r.ok) return { ok: false, error: (r && r.error) || 'не удалось начать слушать' };
+  voiceKnownNow = (r.known && typeof r.known === 'object') ? r.known : {};
   // Читаем журнал службы с начала ЭТОЙ сцены. С нуля сюда приезжали реплики
   // и «остановлено» прошлой сцены: разбор засорялся старым, а кнопка гасла.
   voiceSeq = Number(r.since) || 0;
   voicePumpStart();
-  return { ok: true, device: r.device || '', mode: r.mode || mode };
+  return { ok: true, device: r.device || '', mode: r.mode || mode, known: voiceKnownNow };
 }
+
+// ── Знакомые голоса (24.11.2026, «Bodycam учится на поправках») ──
+// Напарник, которого офицер отметил сам, запоминается отпечатком голоса (числа, не
+// звук) в userData/bodycam_voices.json — только на этом ПК. Подробно — voice_known.js.
+const VK = require('./voice_known');
+const voiceKnownFile = () => path.join(app.getPath('userData'), 'bodycam_voices.json');
+let voiceKnownNow = {};      // голоса этой сцены, узнанные как знакомые: {'S1': 'k…'}
+// окно присылает голоса сцены, которые надо запомнить: [{spk, id}] (id — если голос
+// был узнан как знакомый: его и уточняем). Центр берётся у службы — после остановки
+// записи она его помнит, пока не начата новая сцена.
+ipcMain.handle('voice-learn', async (e, list) => {
+  if (!mainWindow || e.sender !== mainWindow.webContents || !Array.isArray(list)) return { ok: false };
+  const st = VK.load(voiceKnownFile());
+  const now = Date.now(), saved = [];
+  for (const it of list.slice(0, 8)) {
+    const spk = String((it && it.spk) || '');
+    if (!/^S\d{1,3}$/.test(spk)) continue;
+    const got = await voiceReq('GET', '/voice?spk=' + spk);
+    if (!got || !got.ok) continue;
+    const id = VK.remember(st, got, it.id ? String(it.id) : null, now);
+    if (id) saved.push({ spk, id });
+  }
+  if (saved.length) {
+    try { VK.save(voiceKnownFile(), st); } catch (err) { return { ok: false, error: 'не удалось сохранить: ' + err.message }; }
+  }
+  return { ok: true, saved };
+});
+ipcMain.handle('voice-known-list', () => ({ ok: true, voices: VK.list(VK.load(voiceKnownFile())) }));
+ipcMain.handle('voice-known-forget', (e, id) => {
+  if (!mainWindow || e.sender !== mainWindow.webContents) return { ok: false };
+  const st = VK.forget(VK.load(voiceKnownFile()), id === 'all' ? 'all' : String(id || ''));
+  try {
+    if (!st.voices.length) { try { fs.unlinkSync(voiceKnownFile()); } catch (err) {} }
+    else VK.save(voiceKnownFile(), st);
+  } catch (err) { return { ok: false, error: err.message }; }
+  return { ok: true, voices: VK.list(st) };
+});
 
 // Клавиша этапа: «сделано то, что в „Сейчас“» и её отмена. Глобальная —
 // нажимают её из игры, окно Protocol в этот момент не в фокусе. Ставится,
 // только если приложение её прислало, а прислать может лишь окно, где служба
 // распознавания есть: у остальных пользователей клавиша у игры не отнимается.
 let stageAccels = [];
-ipcMain.handle('set-stage-hotkeys', (e, map) => {
+ipcMain.handle('set-stage-hotkeys', async (e, map) => {
   stageAccels.forEach((a) => { try { globalShortcut.unregister(a); } catch (err) {} });
   stageAccels = [];
   const res = {};
   // stop — остановка записи из игры. В «Фокусе игры» окно Bodycam пропускает
   // мышь насквозь, и до его кнопки «Стоп» не дотянуться; клавиша работает всегда
   // (и во время запуска — отменяет его).
-  [['stage', 'scene-stage', 1], ['back', 'scene-stage', -1], ['stop', 'scene-stop', 0]].forEach(([k, channel, dir]) => {
+  for (const [k, channel, dir] of [['stage', 'scene-stage', 1], ['back', 'scene-stage', -1], ['stop', 'scene-stop', 0]]) {
     const accel = map && map[k];
-    if (!accel) return;
-    let ok = false;
-    try {
-      ok = globalShortcut.register(accel, () => {
-        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, dir);
-      });
-    } catch (err) {}
+    if (!accel) continue;
+    const ok = await registerSoon(accel, () => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, dir);
+    });
     if (ok) stageAccels.push(accel);
     res[k] = ok;   // false — сочетание занято другой программой
-  });
+  }
   return res;
 });
 
@@ -1643,7 +2359,9 @@ function createSceneOverlay() {
   sceneWin.loadFile(path.join(__dirname, 'scene-overlay.html'));
   sceneWin.once('ready-to-show', () => {
     sceneWin.showInactive();
-    try { sceneWin.setOpacity(0.95); } catch (e) {}
+    // Прозрачность — только фона, её задаёт само окно (настройка ⚙, 07.11.2026);
+    // всё окно не просвечивает, иначе бледнел бы и текст
+    try { sceneWin.setOpacity(1); } catch (e) {}
     applySceneFocus();
     if (sceneLast) sceneWin.webContents.send('scene-data', sceneLast);
   });
@@ -1668,7 +2386,14 @@ function closeSceneOverlay() {
 }
 
 ipcMain.on('scene-open', () => openSceneOverlay());
-ipcMain.on('scene-close', () => closeSceneOverlay());
+// Крестик самого окна Bodycam во время записи останавливает её (30.11.2026, решение
+// автора): иначе микрофон оставался включённым без окна, которое об этом говорит.
+// Закрытие из главного окна (запуск не удался) запись не трогает — её и нет.
+ipcMain.on('scene-close', (e) => {
+  const byUser = !!(sceneWin && !sceneWin.isDestroyed() && e.sender === sceneWin.webContents);
+  closeSceneOverlay();
+  if (byUser && mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('scene-action', { type: 'closed' });
+});
 ipcMain.on('scene-push', (e, data) => {
   sceneLast = data || null;
   if (sceneWin && !sceneWin.isDestroyed()) sceneWin.webContents.send('scene-data', sceneLast);
@@ -1766,11 +2491,83 @@ function repairDownloadedData() {
   } catch (e) {}
 }
 
+// ── Отчёт о проблеме (13.11.2026) ──
+// Сведения о ПК, Bodycam и ошибки этого запуска одним текстом. Сам ничего не
+// отправляет: окно показывает отчёт целиком, человек копирует или сохраняет
+// файлом. Номер установки счётчика, адреса, пути с именем — не входят.
+ipcMain.handle('diag-report', async (e, ui) => {
+  if (!mainWindow || e.sender !== mainWindow.webContents) return { ok: false };
+  const sys = await DIAG.sysInfo().catch(() => ({}));
+  Object.assign(sys, {
+    release: os.release(), arch: process.arch,
+    cpu: ((os.cpus()[0] || {}).model || '').replace(/\s+/g, ' ').trim(), threads: os.cpus().length,
+    mem: os.totalmem(), memFree: os.freemem(),
+  });
+  let screens = [];
+  try {
+    const prim = screen.getPrimaryDisplay().id;
+    screens = screen.getAllDisplays().map((d) => ({ w: Math.round(d.size.width * d.scaleFactor), h: Math.round(d.size.height * d.scaleFactor), scale: d.scaleFactor, primary: d.id === prim }));
+  } catch (err) {}
+  let bodycam = null;
+  try {
+    const m = bodycamManifest();
+    const root = bodycamRoot();
+    const installed = bodycamReady();
+    const st = installed ? BI.status(root, m) : { version: 0, cuda: false, models: [], bytes: 0 };
+    let free = null;
+    try { free = BI.freeSpace(root); } catch (err) {}
+    bodycam = {
+      supported: fs.existsSync(path.join(voiceDir(), 'protocol_voice.py')) && !!m, installed,
+      custom: root !== bodycamDefaultRoot(), version: st.version, manifestVersion: m ? m.version : 0,
+      cuda: st.cuda, models: st.models, bytes: st.bytes, free,
+    };
+  } catch (err) { diagLog.add('отчёт', 'Bodycam: ' + err.message); }
+  // служба: только спросить, если она уже поднята (ради отчёта не запускать)
+  const health = voiceProc || voicePoll ? await voiceReq('GET', '/health') : null;
+  let updateLog = '';
+  try { updateLog = fs.readFileSync(path.join(updateDir(), 'update.log'), 'utf8').split(/\r?\n/).filter(Boolean).slice(-12).join('\n'); } catch (err) {}
+  let win = '';
+  try { const bnd = mainWindow.getBounds(); win = bnd.width + '×' + bnd.height; } catch (err) {}
+  const text = DIAG.format({
+    app: { version: app.getVersion(), packed: app.isPackaged, electron: process.versions.electron, chrome: process.versions.chrome, uptime: process.uptime() },
+    sys, screens, bodycam, service: health && health.ok ? health : null,
+    ui: Object.assign({ 'Окно': win }, ui && typeof ui === 'object' ? ui : {}),
+    errors: diagLog.list(), serviceLog: diagSvc.list(), serviceErr: diagSvcErr, updateLog,
+  });
+  return { ok: true, text };
+});
+// Сохранить отчёт файлом — для Discord и GitHub, где длинный текст неудобен
+ipcMain.handle('diag-save', async (e, text) => {
+  if (!mainWindow || e.sender !== mainWindow.webContents) return { ok: false };
+  const { dialog } = require('electron');
+  const d = new Date();
+  const name = 'Protocol-отчёт-' + d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') + '.txt';
+  const r = await dialog.showSaveDialog(mainWindow, { title: 'Сохранить отчёт о проблеме', defaultPath: path.join(app.getPath('desktop'), name), filters: [{ name: 'Текст', extensions: ['txt'] }] });
+  if (r.canceled || !r.filePath) return { ok: false, cancelled: true };
+  try { fs.writeFileSync(r.filePath, String(text || ''), 'utf8'); return { ok: true }; } catch (err) { return { ok: false, error: 'не удалось сохранить: ' + err.message }; }
+});
+// падения окон и процессов Chromium (GPU, звук) — тоже в журнал
+app.on('render-process-gone', (e, wc, d) => {
+  let page = '';
+  try { page = path.basename(String(wc.getURL()).split('?')[0]); } catch (err) {}
+  diagLog.add('окно ' + (page || '?') + ' упало', (d && d.reason) + (d && d.exitCode != null ? ', код ' + d.exitCode : ''));
+});
+app.on('child-process-gone', (e, d) => {
+  if (!d || d.reason === 'clean-exit') return;
+  diagLog.add('процесс ' + (d.type || '?') + (d.name ? ' (' + d.name + ')' : ''), d.reason + (d.exitCode != null ? ', код ' + d.exitCode : ''));
+});
+
 // Окна приложения не уходят со своей страницы. По умолчанию Electron, если
 // бросить на окно файл или ссылку, ПЕРЕХОДИТ на него — интерфейс подменялся
 // содержимым файла. Ссылки на сайты — в системный браузер.
 app.on('web-contents-created', (e, wc) => {
   wc.on('will-navigate', (ev, url) => { if (url !== wc.getURL()) ev.preventDefault(); });
+  // ошибки скриптов окон — в отчёт о проблеме (Electron 35+: поля события).
+  // Только ошибки, не предупреждения и не console.log.
+  wc.on('console-message', (ev) => {
+    if (!ev || ev.level !== 'error') return;
+    diagLog.add('ошибка в ' + (path.basename(String(ev.sourceId || '').split('?')[0]) || 'окне') + (ev.lineNumber ? ':' + ev.lineNumber : ''), ev.message);
+  });
   wc.setWindowOpenHandler(({ url }) => {
     const u = safeWebUrl(url);
     if (u) { try { shell.openExternal(u); } catch (err) {} }
@@ -1779,19 +2576,42 @@ app.on('web-contents-created', (e, wc) => {
 });
 
 app.whenReady().then(() => {
+  if (!firstInstance) return;   // вторая копия: окна и заметки не создаём, она уже выходит
   try { privacy = JSON.parse(fs.readFileSync(privacyFile(), 'utf8')); } catch (e) { privacy = {}; }
+  cleanupUpdateDir();
   repairDownloadedData();
+  retireOlderDownloads();
+  setupMicPermission();
   createWindow();
 
   // Проверить обновления через несколько секунд после запуска (если не отключено в настройках)
   setTimeout(() => { if (privacy.autoUpdate !== false) checkForUpdate(); }, 4000);
   setTimeout(pingStats, 12000);
+  // Брошенные распаковки portable-версии (~330 МБ каждая) — после падения или
+  // выключения ПК они остаются в %TEMP% навсегда. Через минуту после запуска,
+  // только в собранной portable-версии; правила — в portable_cleanup.js.
+  // С 5.0.0 — ещё и кэш распаковки: «Быстрый запуск» выключен — «.drop» (стереть после
+  // выхода), включён — снять; через минуту убрать другие версии кэша и брошенные «.part».
+  if (app.isPackaged && process.env.PORTABLE_EXECUTABLE_FILE) {
+    fastCache = PC.cacheOf(path.dirname(process.execPath), app.getPath('temp'));
+    if (fastCache) PC.setDrop(fastCache, privacy.fastStart === false);
+    setTimeout(() => {
+      try {
+        PC.cleanupStale({ tmp: app.getPath('temp'), current: path.dirname(process.execPath), rm: fastRm() });
+        if (fastCache) PC.cleanupCache({ root: fastCache.root, current: fastCache.dir, rm: fastRm() });
+      } catch (e) {}
+    }, 60000);
+  }
 
-  // Восстановить сохранённые стикеры на их местах
+  // Восстановить сохранённые стикеры на их местах — только если включено в настройках
+  // («Открывать последние заметки вместе с Protocol», по умолчанию выключено — решение
+  // автора 30.11.2026). Выключено — заметки не выводятся, но и не теряются: ждут в
+  // stickers.json (dormantStickers), включили — вернутся со следующего запуска.
   const saved = loadStickerData();
-  for (const id of Object.keys(saved)) {
+  if (privacy.restoreNotes !== true) dormantStickers = saved;
+  else for (const id of Object.keys(saved)) {
     const d = saved[id];
-    spawnSticker({ id, x: d.x, y: d.y, w: d.w, h: d.h, text: d.text,
+    spawnSticker({ id, x: d.x, y: d.y, w: d.w, h: d.h, text: d.text, html: d.html, titleHtml: d.titleHtml, titleAlign: d.titleAlign,
       title: d.title, opacity: d.opacity, dark: d.dark, fontSize: d.fontSize });
   }
 
@@ -1824,6 +2644,7 @@ app.whenReady().then(() => {
   // открывает окно о нём — из игры его иначе не увидеть
   ipcMain.removeAllListeners('win-summon');
   ipcMain.on('win-summon', bringToFrontForInput);
+  summonMain = bringToFrontForInput;   // второй запуск .exe выводит это окно вперёд
 
   const tryReg = (accel, channel) => {
     try { return globalShortcut.register(accel, () => send(channel)); }
@@ -1867,26 +2688,27 @@ app.whenReady().then(() => {
     focus:  ['CommandOrControl+D', 'CommandOrControl+Shift+D', 'Alt+D'],
     fav:    ['CommandOrControl+B', 'CommandOrControl+Shift+B', 'Alt+B'],
     class:  ['CommandOrControl+F', 'CommandOrControl+Shift+F', 'Alt+F'],
-    summon: ['CommandOrControl+Shift+P'],
+    summon: ['CommandOrControl+Shift+P', 'Alt+P'],   // Alt+P — запасной аварийного вызова: убрали клавишу — освободить и его
   };
-  ipcMain.on('set-hotkeys', (e, map) => {
+  ipcMain.on('set-hotkeys', async (e, map) => {
     if (!map || typeof map !== 'object') return;
-    Object.keys(HK_ACTIONS).forEach((action) => {
+    for (const action of Object.keys(HK_ACTIONS)) {
       const accel = map[action];
-      if (!accel) return;
+      if (accel == null) continue;
       // снять прежние комбинации этого действия
       (userHotkeyAccels[action] || []).forEach((a) => { try { globalShortcut.unregister(a); } catch (err) {} });
+      // '' — клавиша убрана в настройках: действие без клавиши, сочетание свободно (13.11.2026)
+      if (accel === '') { userHotkeyAccels[action] = []; continue; }
       // поставить новую
       const cfg = HK_ACTIONS[action];
       const fn = cfg.run || (() => { if (cfg.before) cfg.before(); send(cfg.channel); });
       // register() на занятой комбинации не бросает, а возвращает false: раньше
       // прежняя клавиша уже была снята, новая не встала — у действия не
       // оставалось клавиши, а настройки показывали её назначенной
-      let okR = false;
-      try { okR = globalShortcut.register(accel, fn); } catch (err) {}
+      const okR = await registerSoon(accel, fn);
       if (okR) userHotkeyAccels[action] = [accel];
       else (userHotkeyAccels[action] || []).forEach((a) => { try { globalShortcut.register(a, fn); } catch (err) {} });
-    });
+    }
   });
   // Ctrl+Q (по умолчанию) — быстрый ИИ-оверлей. Хоткей настраиваемый из приложения.
   let overlayAccel = 'Alt+Q';
@@ -1908,7 +2730,19 @@ app.whenReady().then(() => {
     return overlayAccel;
   }
   registerOverlayHotkey(overlayAccel);
-  ipcMain.on('set-overlay-hotkey', (e, accel) => { if (accel) registerOverlayHotkey(accel); });
+  ipcMain.on('set-overlay-hotkey', async (e, accel) => {
+    // '' — клавиша Быстрого ИИ убрана: никакую, даже запасную, не занимаем
+    if (accel === '') {
+      try { if (overlayAccel) globalShortcut.unregister(overlayAccel); } catch (err) {}
+      overlayAccel = ''; aiOverlayKey = '';
+      return;
+    }
+    if (!accel) return;
+    // своя клавиша — с повторной попыткой (обмен в настройках), и только потом запасные
+    try { if (overlayAccel) globalShortcut.unregister(overlayAccel); } catch (err) {}
+    if (await registerSoon(accel, toggleAiOverlay)) { overlayAccel = accel; aiOverlayKey = accel; }
+    else registerOverlayHotkey(accel);
+  });
   // Приложение может спросить, какой хоткей реально активен
   ipcMain.handle && ipcMain.handle('get-overlay-hotkey', () => overlayAccel);
 
@@ -1935,6 +2769,8 @@ app.on('before-quit', () => {
   // Подстраховка на случай выхода не через кнопку окна (таскбар, Alt+F4):
   // фиксируем позиции заметок до того, как окна начнут закрываться.
   if (!isQuitting) { isQuitting = true; persistStickers(); }
+  for (const s of stickers) rememberPlace(s);
+  savePlacesNow();
   if (aiOverlayWin && !aiOverlayWin.isDestroyed()) aiOverlayWin.destroy(); // гарантированно убираем оверлей
   // Служба распознавания держит микрофон. Оставить её работать после выхода
   // значит оставить включённый микрофон без окна, которое об этом сообщает.
@@ -1945,4 +2781,6 @@ app.on('window-all-closed', () => {
 });
 
 // для проверки на настоящем main.js (test/focus_test.js): путь клавиши из игры
-module.exports = { toggleFocusMode, toggleAiOverlay };   // toggleAiOverlay — для проверки окна быстрого ИИ
+module.exports = { toggleFocusMode, toggleAiOverlay,   // toggleAiOverlay — для проверки окна быстрого ИИ
+  // для test/update_flow_test.js: скачивание обновления без GitHub
+  _upd: { setLatest: (u) => { latestUpdate = u; }, download: () => ipcDownloadOnce(), cleanup: cleanupUpdateDir, dir: () => updateDir() } };

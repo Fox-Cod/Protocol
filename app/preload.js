@@ -27,8 +27,26 @@ contextBridge.exposeInMainWorld('winAPI', {
   voiceStart: (opts) => ipcRenderer.invoke('voice-start', opts || {}),
   voiceStop: () => ipcRenderer.invoke('voice-stop'),
   voiceSplit: (v) => ipcRenderer.invoke('voice-split', v),
+  // знакомые голоса напарников: запомнить после сцены, список, забыть
+  voiceLearn: (list) => ipcRenderer.invoke('voice-learn', list || []),
+  voiceKnownList: () => ipcRenderer.invoke('voice-known-list'),
+  voiceKnownForget: (id) => ipcRenderer.invoke('voice-known-forget', id),
   onVoiceEvent: (cb) => ipcRenderer.on('voice-event', (e, p) => cb(p || {})),
   setStageHotkeys: (map) => ipcRenderer.invoke('set-stage-hotkeys', map || {}),
+  // голосовой вопрос в Быстром ИИ: клавиша или null — выключить (микрофон закрыт всем окнам)
+  setVoiceAskHotkey: (accel) => ipcRenderer.invoke('set-voiceask-hotkey', accel || null),
+  // «Статья с экрана»: клавиша; распознанный текст приходит сюда за поиском статей
+  setScreenPickHotkey: (accel) => ipcRenderer.invoke('set-screenpick-hotkey', accel || null),
+  // назначение горячей клавиши: Alt+буква и занятые Protocol сочетания приходят отсюда
+  hotkeyCapture: (on) => ipcRenderer.send('hotkey-capture', !!on),
+  // Сцена на двоих: комната по коду; через неё — только факты сцены (этапы, сроки, режим)
+  duoJoin: (o) => ipcRenderer.invoke('duo-join', o || {}),
+  duoLeave: () => ipcRenderer.send('duo-leave'),
+  duoSend: (msg) => ipcRenderer.send('duo-send', msg),
+  onDuoEvent: (cb) => ipcRenderer.on('duo-event', (e, x) => cb(x || {})),
+  onHotkeyCaptured: (cb) => ipcRenderer.on('hotkey-captured', (e, d) => cb(d || {})),
+  onScreenText: (cb) => ipcRenderer.on('screen-text', (e, q) => cb(q || {})),
+  screenTextResult: (r) => ipcRenderer.send('screen-text-result', r),
   voiceInfo: () => ipcRenderer.invoke('voice-info'),
   voiceModels: () => ipcRenderer.invoke('voice-models'),
   onVoiceDownload: (cb) => ipcRenderer.on('voice-download', (e, p) => cb(p || null)),
@@ -39,6 +57,7 @@ contextBridge.exposeInMainWorld('winAPI', {
   bodycamAddModel: (id) => ipcRenderer.invoke('bodycam-add-model', id),
   bodycamRemove: () => ipcRenderer.invoke('bodycam-remove'),
   bodycamChooseDir: (reset) => ipcRenderer.invoke('bodycam-choose-dir', !!reset),
+  bodycamVideoPick: () => ipcRenderer.invoke('bodycam-video-pick'),
   onBodycamProgress: (cb) => ipcRenderer.on('bodycam-progress', (e, p) => cb(p || null)),
   voiceModelDelete: (what) => ipcRenderer.invoke('voice-model-delete', what),
   onSceneStage: (cb) => ipcRenderer.on('scene-stage', (e, dir) => cb(dir)),
@@ -51,6 +70,14 @@ contextBridge.exposeInMainWorld('winAPI', {
   createSticker: (text) => ipcRenderer.send('create-sticker', text),
   openExternal: (url) => ipcRenderer.send('open-external', url),
   openUserData: () => ipcRenderer.send('open-user-data'),
+  // «Быстрый запуск» (кэш распаковки Protocol.exe): {active, enabled, pending, size, current}
+  fastStartInfo: () => ipcRenderer.invoke('fast-start-info'),
+  fastStartSet: (on) => ipcRenderer.invoke('fast-start-set', !!on),
+  fastStartClear: () => ipcRenderer.invoke('fast-start-clear'),
+  // «Отчёт о проблеме»: текст собирает main.js, окно только показывает
+  diagReport: (ui) => ipcRenderer.invoke('diag-report', ui || {}),
+  diagSave: (text) => ipcRenderer.invoke('diag-save', String(text || '')),
+  openDataDir: () => ipcRenderer.send('open-data-dir'),
   setFocusBack: (on) => ipcRenderer.send('set-focus-back', !!on),
   createStickerWith: (text, opts) => ipcRenderer.send('create-sticker-with', { text, ...(opts || {}) }),
   onAddFavoriteNote: (cb) => ipcRenderer.on('add-favorite-note', (e, data) => cb(data || {})),
@@ -75,22 +102,48 @@ contextBridge.exposeInMainWorld('winAPI', {
 
 // API быстрого ИИ-оверлея
 contextBridge.exposeInMainWorld('overlayAPI', {
-  onFocus: (cb) => ipcRenderer.on('ai-overlay-focus', () => cb()),
+  onFocus: (cb) => ipcRenderer.on('ai-overlay-focus', (e, key) => cb(key || '')),
   hide:  () => ipcRenderer.send('ai-overlay-hide'),
   close: () => ipcRenderer.send('ai-overlay-close'),
   setOpacity: (v) => ipcRenderer.send('ai-overlay-opacity', v),
   ask: (question) => ipcRenderer.send('overlay-ask', question),
+  // мгновенный поиск по базе — без ИИ
+  search: (q) => ipcRenderer.send('overlay-search', q),
+  onSearchResult: (cb) => ipcRenderer.on('overlay-search-result', (e, r) => cb(r || {})),
   onAskResult: (cb) => ipcRenderer.on('overlay-ask-result', (e, r) => cb(r || {})),
   fit: (h) => ipcRenderer.send('ai-overlay-fit', h),
   openRef: (ref) => ipcRenderer.send('ai-overlay-ref', ref),
   returnFocus: () => ipcRenderer.send('ai-overlay-return-focus'),
   wantFocus: () => ipcRenderer.send('ai-overlay-want-focus'),
   onAway: (cb) => ipcRenderer.on('ai-overlay-away', (e, key) => cb(key || '')),
+  // голосовой вопрос: клавиша из игры → слушать одну фразу; распознаёт служба Bodycam
+  onListen: (cb) => ipcRenderer.on('ai-overlay-listen', (e, key) => cb(key || '')),
+  onListenStop: (cb) => ipcRenderer.on('ai-overlay-listen-stop', () => cb()),
+  onVoiceKey: (cb) => ipcRenderer.on('ai-overlay-voicekey', (e, key) => cb(key || '')),
+  listening: (on) => ipcRenderer.send('ai-overlay-listening', !!on),
+  dictateWarm: () => ipcRenderer.invoke('voice-dictate-warm'),
+  dictate: (pcm) => ipcRenderer.invoke('voice-dictate', pcm),
+  // «Плохой ответ» (01.12.2026): отправить автору последний вопрос и ответ — отправляет
+  // главное окно (оно помнит вопрос, ответ и тип), сюда приходит итог
+  feedback: () => ipcRenderer.send('overlay-feedback'),
+  onFeedbackDone: (cb) => ipcRenderer.on('overlay-feedback-done', (e, r) => cb(r || {})),
 });
 // Мост в главном окне: принять запрос от оверлея и вернуть ответ ИИ
 contextBridge.exposeInMainWorld('overlayBridge', {
   onQuery: (cb) => ipcRenderer.on('ai-overlay-query', (e, q) => cb(q)),
   answer: (result) => ipcRenderer.send('overlay-ask-answer', result),
+  onSearch: (cb) => ipcRenderer.on('ai-overlay-search', (e, q) => cb(q || {})),
+  searchAnswer: (r) => ipcRenderer.send('overlay-search-answer', r),
+  onFeedback: (cb) => ipcRenderer.on('ai-overlay-feedback', () => cb()),
+  feedbackDone: (r) => ipcRenderer.send('overlay-feedback-done', r),
+});
+
+// API окна «Статья с экрана» (screen-pick.html)
+contextBridge.exposeInMainWorld('pickAPI', {
+  onImage: (cb) => ipcRenderer.on('pick-image', (e, d) => cb(d || {})),
+  ocr: (rect) => ipcRenderer.invoke('pick-ocr', rect || null),
+  open: (ref) => ipcRenderer.send('pick-open', String(ref || '')),
+  close: () => ipcRenderer.send('pick-close'),
 });
 
 // API окна разбора сцены (scene-overlay.html)
@@ -116,5 +169,7 @@ contextBridge.exposeInMainWorld('stickerAPI', {
   onText: (cb) => ipcRenderer.on('sticker-init', (e, data) => cb((data && data.text) || '')),
   update: (patch) => ipcRenderer.send('sticker-update', patch),
   favorite: (payload) => ipcRenderer.send('sticker-favorite', payload),
+  // перенос за полоску между заголовком и текстом: сдвиг мыши от начала жеста
+  move: (dx, dy, begin) => ipcRenderer.send('sticker-move', { dx, dy, begin: !!begin }),
   close:  () => ipcRenderer.send('sticker-close'),
 });

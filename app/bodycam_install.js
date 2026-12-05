@@ -79,7 +79,7 @@ function freeSpace(dir) {
 function plan(m, opts) {
   const o = opts || {};
   const items = [];
-  const add = (kind, name, f, dest) => items.push({ kind, name, version: f.version, url: f.url, size: f.size, sha256: f.sha256, dest });
+  const add = (kind, name, f, dest) => items.push({ kind, name, version: f.version, url: f.url, mirror: f.mirror, size: f.size, sha256: f.sha256, alt: f.alt, dest });
   add('python', 'Python ' + m.python.version, m.python, ['downloads', m.python.file]);
   add('pip', 'pip', m.pip, ['downloads', m.pip.file]);
   for (const w of m.wheels.base) add('wheel', w.name, w, ['downloads', w.file]);
@@ -139,22 +139,58 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
  * Скачать один файл с докачкой и проверкой суммы. onBytes(n) — прирост.
  * Уже скачанный и верный файл не качается заново.
  */
-async function fetchFile(item, dest, onBytes, signal) {
-  if (fs.existsSync(dest) && fs.statSync(dest).size === item.size && await sha256File(dest) === item.sha256) {
-    onBytes(item.size);
+// Допустимые варианты файла: основной + alt — та же модель в другой упаковке.
+// Файл с GitHub-релиза можно заменить по тому же адресу: 28.11.2026 модель голосов
+// sherpa-onnx перезалили (на байт длиннее, отпечатки голоса те же до последнего
+// знака), и установка Bodycam у всех версий 4.0–4.8.0 падала на контрольной сумме.
+function variants(item) {
+  return [{ size: item.size, sha256: item.sha256 }].concat(Array.isArray(item.alt) ? item.alt : []);
+}
+async function matches(file, item) {
+  const v = variants(item);
+  const size = fs.statSync(file).size;
+  if (!v.some((x) => x.size === size)) return false;
+  const sum = await sha256File(file);
+  return v.some((x) => x.size === size && x.sha256 === sum);
+}
+
+// Копия файла в выпуске Protocol (29.11.2026). 28.11 sherpa-onnx перезалил модель
+// голосов по тому же адресу, и установка Bodycam упала у всех на контрольной сумме.
+// Теперь: исходный адрес не дал нужного файла (404, чужая сумма, сеть до конца попыток) —
+// тот же файл берётся с копии (item.mirror) и проверяется той же суммой. Подменить
+// файл копия не может: сумма в списке установки, а он едет в .exe.
+async function fetchFile(item, dest, onBytes, signal, onNote) {
+  try {
+    return await fetchFrom(item, item.url, dest, onBytes, signal);
+  } catch (e) {
+    if (e.cancelled || !item.mirror || item.mirror === item.url) throw e;
+    if (onNote) { try { onNote(item.name + ': исходный адрес не дал файла (' + (e.message || e) + ') — беру копию Protocol'); } catch (er) {} }
+    try {
+      return await fetchFrom(item, item.mirror, dest, onBytes, signal);
+    } catch (e2) {
+      if (e2.cancelled) throw e2;
+      throw Object.assign(new Error((e.message || e) + '; копия Protocol: ' + (e2.message || e2)), { bad: e.bad && e2.bad, http: e2.http });
+    }
+  }
+}
+
+async function fetchFrom(item, url, dest, onBytes, signal) {
+  if (fs.existsSync(dest) && await matches(dest, item)) {
+    onBytes(fs.statSync(dest).size);
     return;
   }
+  const maxSize = Math.max.apply(null, variants(item).map((x) => x.size));
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   const part = dest + '.part';
   let tries = 0;
   for (;;) {
     let have = 0;
     try { have = fs.statSync(part).size; } catch (e) {}
-    if (have > item.size) { fs.rmSync(part, { force: true }); have = 0; }
+    if (have > maxSize) { fs.rmSync(part, { force: true }); have = 0; }
     if (have) onBytes(have);
     try {
-      if (have < item.size) {
-        const r = await fetch(item.url, {
+      if (have < maxSize && !(have && await matches(part, item))) {
+        const r = await fetch(url, {
           headers: Object.assign({ 'User-Agent': 'Protocol-Bodycam' }, have ? { Range: 'bytes=' + have + '-' } : {}),
           signal, redirect: 'follow',
         });
@@ -167,11 +203,10 @@ async function fetchFile(item, dest, onBytes, signal) {
         const out = fs.createWriteStream(part, { flags: have ? 'a' : 'w' });
         // счётчик — звеном цепочки: байт засчитан, только когда ушёл в файл
         const count = new Transform({ transform(c, enc, cb) { onBytes(c.length); cb(null, c); } });
-        await pipeline(Readable.fromWeb(r.body), count, out, { signal });
+        await pipeline(Readable.fromWeb(r.body), count, out, signal ? { signal } : {});
       }
       const size = fs.statSync(part).size;
-      const sum = await sha256File(part);
-      if (size !== item.size || sum !== item.sha256) {
+      if (!(await matches(part, item))) {
         fs.rmSync(part, { force: true });
         onBytes(-size);
         throw Object.assign(new Error(item.name + ': файл не совпал с ожидаемым (контрольная сумма) — удалён'), { bad: true });
@@ -243,7 +278,7 @@ async function install(root, m, opts) {
     await fetchFile(it, path.join(root, ...it.dest), (n) => {
       done += n;
       onProgress({ phase: 'download', name: it.name, done, total: p.bytes });
-    }, signal);
+    }, signal, o.onNote || ((t) => console.log('bodycam: ' + t)));
   }
 
   // Python — с чистого листа: старые пакеты другой версии не должны мешаться
@@ -297,10 +332,10 @@ async function addModel(root, m, id, opts) {
   const total = mm.files.reduce((s, f) => s + f.size, 0);
   let done = 0;
   for (const f of mm.files) {
-    await fetchFile({ name: id, url: f.url, size: f.size, sha256: f.sha256 }, path.join(modelDir(root, id), f.path), (n) => {
+    await fetchFile({ name: id, url: f.url, mirror: f.mirror, size: f.size, sha256: f.sha256 }, path.join(modelDir(root, id), f.path), (n) => {
       done += n;
       (o.onProgress || (() => {}))({ phase: 'download', name: id, done, total });
-    }, o.signal);
+    }, o.signal, o.onNote || ((t) => console.log('bodycam: ' + t)));
   }
   const mark = readMark(root);
   if (mark) {

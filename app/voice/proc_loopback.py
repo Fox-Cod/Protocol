@@ -18,6 +18,11 @@ Python нет, поэтому COM здесь вручную, через ctypes: 
 таблицам методов. Формат просим сразу 16 кГц моно 16 бит
 (AUTOCONVERTPCM) — пересэмплировать не нужно.
 
+Обратный режим (exclude=True) — весь звук ПК, КРОМЕ процесса и его дочерних:
+так из «всего звука» вырезается Spotify (05.12.2026, просьба автора), когда
+игра не найдена или выбран режим «Видео на ПК». Исключить можно одно дерево
+процессов на поток — поэтому одно приложение, а не список.
+
 Требует Windows 10 2104+ / Windows 11. Поток, который вызывает capture(),
 должен инициализировать COM (MTA) — это делает служба.
 """
@@ -62,6 +67,7 @@ IID_IAudioCaptureClient = _guid('{C8ADBD64-E71E-48A0-A4DE-185C395CD317}')
 VIRTUAL_PROCESS_LOOPBACK = 'VAD\\Process_Loopback'
 ACTIVATION_PROCESS_LOOPBACK = 1
 LOOPBACK_INCLUDE_TREE = 0
+LOOPBACK_EXCLUDE_TREE = 1
 VT_BLOB = 65
 
 AUDCLNT_SHAREMODE_SHARED = 0
@@ -179,10 +185,64 @@ def find_pid(names=('GTA5.exe', 'GTA5_Enhanced.exe')):
     return None
 
 
-def capture(pid, stop, on_chunk, block_ms=100):
+class _PROCESSENTRY32W(ctypes.Structure):
+    _fields_ = [('dwSize', wt.DWORD), ('cntUsage', wt.DWORD), ('th32ProcessID', wt.DWORD),
+                ('th32DefaultHeapID', ctypes.c_size_t), ('th32ModuleID', wt.DWORD),
+                ('cntThreads', wt.DWORD), ('th32ParentProcessID', wt.DWORD),
+                ('pcPriClassBase', ctypes.c_long), ('dwFlags', wt.DWORD),
+                ('szExeFile', ctypes.c_wchar * 260)]
+
+
+def _processes():
+    """[(pid, pid родителя, имя exe)] — снимок процессов Windows."""
+    k = _kernel32
+    k.CreateToolhelp32Snapshot.restype = ctypes.c_void_p
+    k.CreateToolhelp32Snapshot.argtypes = [wt.DWORD, wt.DWORD]
+    k.Process32FirstW.argtypes = k.Process32NextW.argtypes = [ctypes.c_void_p, ctypes.POINTER(_PROCESSENTRY32W)]
+    k.CloseHandle.argtypes = [ctypes.c_void_p]
+    snap = k.CreateToolhelp32Snapshot(2, 0)          # TH32CS_SNAPPROCESS
+    if not snap or snap == ctypes.c_void_p(-1).value:
+        return []
+    out = []
+    try:
+        e = _PROCESSENTRY32W()
+        e.dwSize = ctypes.sizeof(e)
+        ok = k.Process32FirstW(snap, ctypes.byref(e))
+        while ok:
+            out.append((e.th32ProcessID, e.th32ParentProcessID, e.szExeFile))
+            ok = k.Process32NextW(snap, ctypes.byref(e))
+    finally:
+        k.CloseHandle(snap)
+    return out
+
+
+# Что вырезать из «всего звука ПК». Одно дерево на поток — берётся первое запущенное.
+SKIP_APPS = ('Spotify.exe',)
+
+
+def find_skip(names=None):
+    """(pid корня, имя) первого запущенного приложения из SKIP_APPS, или (None, None).
+
+    Корень — процесс с таким именем, чей родитель не такой же: у Spotify звук может
+    играть дочерний процесс, а исключение дерева берёт процесс и всех его потомков.
+    PROTOCOL_SKIP_EXE — другие имена через запятую, раньше списка."""
+    import os
+    extra = [x.strip() for x in os.environ.get('PROTOCOL_SKIP_EXE', '').split(',') if x.strip()]
+    procs = _processes()
+    for name in extra + list(names or SKIP_APPS):
+        mine = {p for p, pp, n in procs if n.lower() == name.lower()}
+        roots = [p for p, pp, n in procs if p in mine and pp not in mine]
+        if roots:
+            return min(roots), name
+    return None, None
+
+
+def capture(pid, stop, on_chunk, block_ms=100, exclude=False):
     """Слушает звук процесса pid (с дочерними), отдаёт float32 16 кГц моно,
-    пока не взведён stop. Бросает OSError, если звук открыть не удалось."""
-    params = ACTIVATION_PARAMS(ACTIVATION_PROCESS_LOOPBACK, pid, LOOPBACK_INCLUDE_TREE)
+    пока не взведён stop. exclude=True — наоборот: весь звук ПК, кроме pid и
+    его дочерних. Бросает OSError, если звук открыть не удалось."""
+    params = ACTIVATION_PARAMS(ACTIVATION_PROCESS_LOOPBACK, pid,
+                               LOOPBACK_EXCLUDE_TREE if exclude else LOOPBACK_INCLUDE_TREE)
     pv = PROPVARIANT()
     pv.vt = VT_BLOB
     pv.blob.cbSize = ctypes.sizeof(params)

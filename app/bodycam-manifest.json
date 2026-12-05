@@ -6,7 +6,8 @@
   "file": "python-3.14.7-embed-amd64.zip",
   "url": "https://www.python.org/ftp/python/3.14.7/python-3.14.7-embed-amd64.zip",
   "size": 12673227,
-  "sha256": "d297e5ff019966817ad8502465176139f2d3d840fa4ed84b13bed399a6ab1f15"
+  "sha256": "d297e5ff019966817ad8502465176139f2d3d840fa4ed84b13bed399a6ab1f15",
+  "mirror": "https://github.com/Fox-Cod/Protocol/releases/download/bodycam-files/python-3.14.7-embed-amd64.zip"
  },
  "pip": {
   "name": "pip",
@@ -305,8 +306,15 @@
  "speaker": {
   "file": "3dspeaker_speech_eres2net_base_200k_sv_zh-cn_16k-common.onnx",
   "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_eres2net_base_200k_sv_zh-cn_16k-common.onnx",
-  "size": 39593765,
-  "sha256": "e2d2048292e055f7b61cdec3db010503f35369b245bf0b3bbad021c9a91e4053"
+  "size": 39593766,
+  "sha256": "78d4730ad5a6dc1ed86914e2d76c796c6bfc6852f558dd1cbb9b16abd3c3f672",
+  "alt": [
+   {
+    "size": 39593765,
+    "sha256": "e2d2048292e055f7b61cdec3db010503f35369b245bf0b3bbad021c9a91e4053"
+   }
+  ],
+  "mirror": "https://github.com/Fox-Cod/Protocol/releases/download/bodycam-files/3dspeaker_speech_eres2net_base_200k_sv_zh-cn_16k-common.onnx"
  },
  "models": {
   "large-v3": {
@@ -449,37 +457,43 @@
      "path": "config.json",
      "url": "https://huggingface.co/istupakov/gigaam-v3-onnx/resolve/322c3b29492673eb7d0b434bfa9dfb8653e34d02/config.json",
      "size": 135,
-     "sha256": "0641fcf73f4af791c73f05083e38a658ff5dcbee3534a0c61396c10f4b97f0fe"
+     "sha256": "0641fcf73f4af791c73f05083e38a658ff5dcbee3534a0c61396c10f4b97f0fe",
+     "mirror": "https://github.com/Fox-Cod/Protocol/releases/download/bodycam-files/gigaam-v3__config.json"
     },
     {
      "path": "v3_e2e_rnnt.yaml",
      "url": "https://huggingface.co/istupakov/gigaam-v3-onnx/resolve/322c3b29492673eb7d0b434bfa9dfb8653e34d02/v3_e2e_rnnt.yaml",
      "size": 1041,
-     "sha256": "d23270a1f327e365ebc4554b7ceee69ac12898e21092c18085151516aa58f91b"
+     "sha256": "d23270a1f327e365ebc4554b7ceee69ac12898e21092c18085151516aa58f91b",
+     "mirror": "https://github.com/Fox-Cod/Protocol/releases/download/bodycam-files/gigaam-v3__v3_e2e_rnnt.yaml"
     },
     {
      "path": "v3_e2e_rnnt_vocab.txt",
      "url": "https://huggingface.co/istupakov/gigaam-v3-onnx/resolve/322c3b29492673eb7d0b434bfa9dfb8653e34d02/v3_e2e_rnnt_vocab.txt",
      "size": 13354,
-     "sha256": "39abae20e692998290c574e606f11a9edef2902a1995463fcff63d1490cf22b7"
+     "sha256": "39abae20e692998290c574e606f11a9edef2902a1995463fcff63d1490cf22b7",
+     "mirror": "https://github.com/Fox-Cod/Protocol/releases/download/bodycam-files/gigaam-v3__v3_e2e_rnnt_vocab.txt"
     },
     {
      "path": "v3_e2e_rnnt_decoder.int8.onnx",
      "url": "https://huggingface.co/istupakov/gigaam-v3-onnx/resolve/322c3b29492673eb7d0b434bfa9dfb8653e34d02/v3_e2e_rnnt_decoder.int8.onnx",
      "size": 1159170,
-     "sha256": "89014e134865615b91e037157e46e389b1271e6072460efc010ea08e61e23146"
+     "sha256": "89014e134865615b91e037157e46e389b1271e6072460efc010ea08e61e23146",
+     "mirror": "https://github.com/Fox-Cod/Protocol/releases/download/bodycam-files/gigaam-v3__v3_e2e_rnnt_decoder.int8.onnx"
     },
     {
      "path": "v3_e2e_rnnt_joint.int8.onnx",
      "url": "https://huggingface.co/istupakov/gigaam-v3-onnx/resolve/322c3b29492673eb7d0b434bfa9dfb8653e34d02/v3_e2e_rnnt_joint.int8.onnx",
      "size": 687791,
-     "sha256": "ade116563dbf66e503b0994efab6b5861412743e52bf31c39fc3fffa3783d5d1"
+     "sha256": "ade116563dbf66e503b0994efab6b5861412743e52bf31c39fc3fffa3783d5d1",
+     "mirror": "https://github.com/Fox-Cod/Protocol/releases/download/bodycam-files/gigaam-v3__v3_e2e_rnnt_joint.int8.onnx"
     },
     {
      "path": "v3_e2e_rnnt_encoder.int8.onnx",
      "url": "https://huggingface.co/istupakov/gigaam-v3-onnx/resolve/322c3b29492673eb7d0b434bfa9dfb8653e34d02/v3_e2e_rnnt_encoder.int8.onnx",
      "size": 224570477,
-     "sha256": "4e0e076a6076cd110277e529b8ac8f32cd5297f7fbebad5341ae8ddb7d00817b"
+     "sha256": "4e0e076a6076cd110277e529b8ac8f32cd5297f7fbebad5341ae8ddb7d00817b",
+     "mirror": "https://github.com/Fox-Cod/Protocol/releases/download/bodycam-files/gigaam-v3__v3_e2e_rnnt_encoder.int8.onnx"
     }
    ]
   }

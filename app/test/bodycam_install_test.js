@@ -95,9 +95,42 @@ const server = http.createServer((q, r) => {
   ok(err && /контрольная сумма/.test(err.message) && !fs.existsSync(dest) && !fs.existsSync(dest + '.part') && hits.length === 1,
     'подменённый файл отвергнут и удалён, без повторов: «' + (err && err.message) + '»');
 
+  // Файл перезалили по тому же адресу (модель голосов sherpa-onnx, 28.11.2026):
+  // вариант из alt принимается, а чужой по-прежнему отвергается.
+  const alt = path.join(tmp, 'dl', 'alt.bin');
+  err = null;
+  try { await BI.fetchFile(Object.assign(item('/bad/a.bin', sha(Buffer.from('старая упаковка'))), { alt: [{ size: OTHER.length, sha256: sha(OTHER) }] }), alt, () => {}); } catch (e) { err = e; }
+  ok(!err && sha(fs.readFileSync(alt)) === sha(OTHER), 'перезалитый файл из списка вариантов (alt) — принят');
+  hits = [];
+  await BI.fetchFile(Object.assign(item('/a.bin'), { alt: [{ size: OTHER.length, sha256: sha(OTHER) }] }), alt, () => {});
+  ok(hits.length === 0 && sha(fs.readFileSync(alt)) === sha(OTHER), 'уже скачанный вариант не качается заново');
+  err = null;
+  try { await BI.fetchFile(Object.assign(item('/bad/a.bin'), { alt: [{ size: 5, sha256: sha('x') }] }), path.join(tmp, 'dl', 'alt2.bin'), () => {}); } catch (e) { err = e; }
+  ok(err && /контрольная сумма/.test(err.message), 'файл не из списка вариантов — по-прежнему отвергнут');
+
   err = null; hits = [];
   try { await BI.fetchFile(Object.assign(item('/404'), { name: 'x' }), path.join(tmp, 'x'), () => {}); } catch (e) { err = e; }
   ok(err && /404/.test(err.message) && hits.length === 1, '404 — сразу ошибка, без бесконечных повторов');
+
+  // Копия Protocol (29.11.2026): исходный адрес не дал нужного файла — тот же файл с копии
+  const notes = [];
+  const note = (t) => notes.push(t);
+  hits = [];
+  const m1 = path.join(tmp, 'dl', 'm1.bin');
+  await BI.fetchFile(Object.assign(item('/404'), { mirror: base + '/a.bin' }), m1, () => {}, null, note);
+  ok(sha(fs.readFileSync(m1)) === sha(DATA) && hits.map((h) => h.url).join(' ') === '/404 /a.bin' && /копию Protocol/.test(notes[0] || ''),
+    'исходник 404 — файл взят с копии, в журнале отмечено');
+  hits = [];
+  const m2 = path.join(tmp, 'dl', 'm2.bin');
+  await BI.fetchFile(Object.assign(item('/bad/a.bin'), { mirror: base + '/a.bin' }), m2, () => {}, null, note);
+  ok(sha(fs.readFileSync(m2)) === sha(DATA) && hits.length === 2, 'исходник перезалит (чужая сумма, как 28.11) — файл с копии, сумма та же');
+  err = null;
+  try { await BI.fetchFile(Object.assign(item('/404'), { mirror: base + '/bad/a.bin' }), path.join(tmp, 'dl', 'm3.bin'), () => {}, null, note); } catch (e) { err = e; }
+  ok(err && /404/.test(err.message) && /копия Protocol/.test(err.message) && /контрольная сумма/.test(err.message),
+    'копия с чужой суммой не принимается: ошибка называет оба адреса');
+  hits = [];
+  await BI.fetchFile(Object.assign(item('/a.bin'), { mirror: base + '/404' }), path.join(tmp, 'dl', 'm4.bin'), () => {}, null, note);
+  ok(hits.length === 1 && hits[0].url === '/a.bin', 'исходник жив — копия не трогается');
 
   console.log('план и состояние:');
   const M = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'bodycam-manifest.json'), 'utf8'));

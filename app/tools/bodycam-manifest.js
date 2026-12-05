@@ -132,13 +132,41 @@ async function python(ver) {
   return res;
 }
 
+// Известные упаковки той же модели голосов. sherpa-onnx перезалил файл по тому же
+// адресу (28.11.2026): на байт длиннее, другая сумма, отпечатки голоса те же до
+// последнего знака (проверено onnxruntime на одинаковом входе). Обе упаковки
+// принимаются установщиком (alt), иначе установка падала у всех на сумме.
+// Копия файлов, чей исходник может уйти (29.11.2026): пре-релиз `bodycam-files` в
+// Fox-Cod/Protocol. Установщик берёт её, только если исходный адрес не дал нужного файла;
+// сумма та же. Whisper не копируется: файл до 3 ГБ, а предел GitHub — 2 ГБ на файл, и на
+// Hugging Face модели привязаны к коммиту. Пакеты PyPI заменить нельзя.
+const MIRROR = 'https://github.com/Fox-Cod/Protocol/releases/download/bodycam-files/';
+const MIRRORED_MODELS = ['gigaam-v3'];
+function mirrorName(kind, f) { return kind === 'model' ? f.model + '__' + f.path : f.file; }
+function withMirrors(m) {
+  m.python.mirror = MIRROR + mirrorName('file', m.python);
+  m.speaker.mirror = MIRROR + mirrorName('file', m.speaker);
+  for (const id of MIRRORED_MODELS) {
+    if (!m.models[id]) continue;
+    for (const f of m.models[id].files) f.mirror = MIRROR + mirrorName('model', { model: id, path: f.path });
+  }
+  return m;
+}
+
+const SPEAKER_KNOWN = [
+  { size: 39593766, sha256: '78d4730ad5a6dc1ed86914e2d76c796c6bfc6852f558dd1cbb9b16abd3c3f672' },  // 28.11.2026
+  { size: 39593765, sha256: 'e2d2048292e055f7b61cdec3db010503f35369b245bf0b3bbad021c9a91e4053' },  // до 28.11.2026
+];
+
 function speaker() {
   const src = fs.readFileSync(path.join(APP, 'voice', 'protocol_voice.py'), 'utf8');
   const url = (src.match(/SPK_URL = \(([\s\S]*?)\)/) || [])[1].replace(/['\s]/g, '');
   const file = url.split('/').pop();
   const local = path.join(APP, 'voice', 'models', file);
   if (!fs.existsSync(local)) throw new Error('нет модели голосов ' + local + ' — скачайте её (app/CLAUDE.md)');
-  return { file, url, size: fs.statSync(local).size, sha256: sha256File(local) };
+  const own = { size: fs.statSync(local).size, sha256: sha256File(local) };
+  const alt = SPEAKER_KNOWN.filter((k) => k.sha256 !== own.sha256);
+  return Object.assign({ file, url }, own, alt.length ? { alt } : {});
 }
 
 function hubDir() {
@@ -213,10 +241,15 @@ async function pinned(id) {
     }
   }
   for (const id of Object.keys(HF_PINNED)) manifest.models[id] = await pinned(id);
+  withMirrors(manifest);
   // номер среды не сбрасываем: если состав не изменился, оставляем прежний,
   // если изменился — поднимаем на единицу
   if (old) {
-    const same = (o) => JSON.stringify([o.python, o.pip, o.wheels, o.speaker]);
+    // модель голосов — по файлу и адресу: другая упаковка той же модели (alt) не
+    // меняет среду, иначе у всех установленных всплыло бы ложное «обновление Bodycam»
+    // адрес копии (mirror) среду не меняет — иначе у всех всплыло бы ложное «обновление Bodycam»
+    const same = (o) => JSON.stringify([o.python, o.pip, o.wheels, o.speaker && [o.speaker.file, o.speaker.url]],
+      (k, v) => (k === 'mirror' ? undefined : v));
     manifest.version = same(old) === same(manifest) ? old.version : old.version + 1;
   }
   fs.writeFileSync(OUT, JSON.stringify(manifest, null, 1) + '\n');

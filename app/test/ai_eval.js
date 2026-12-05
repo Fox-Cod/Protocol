@@ -42,6 +42,10 @@ const CFG = global.window.AI_CONFIG || {}, PA = global.window.ProtocolAI, SYS = 
 // Предел запросов на прогон (AI_EVAL_MAX, по умолчанию 450): запросы тратят
 // общий баланс всех пользователей — 03.11.2026 замеры без предела съели его целиком.
 const MAX_CALLS = Number(process.env.AI_EVAL_MAX) || 450;
+// Модель замера — AI_EVAL_MODEL (сравнение моделей без правки ai_config.js; воркер
+// пускает только разрешённые). Ответила какая — из ответа воркера (поле model).
+const EVAL_MODEL = process.env.AI_EVAL_MODEL || CFG.MODEL || 'gpt-4o-mini';
+const answeredBy = {};
 let calls = 0;
 async function llm(system, user) {
   if (++calls > MAX_CALLS) { console.log('\nпредел ' + MAX_CALLS + ' запросов — замер остановлен'); process.exit(1); }
@@ -51,11 +55,13 @@ async function llm(system, user) {
       const r = await fetch(CFG.PROXY_URL, {
         method: 'POST', signal: ac.signal,
         headers: { 'Content-Type': 'application/json', 'x-app-secret': CFG.APP_SECRET || '' },
-        body: JSON.stringify({ system, user, model: CFG.MODEL || 'gpt-4o-mini' }),
+        body: JSON.stringify({ system, user, model: EVAL_MODEL }),
       });
       if (r.status === 429) { await new Promise((ok) => setTimeout(ok, 5000 * (attempt + 1))); continue; }
       if (!r.ok) throw new Error('HTTP ' + r.status);
-      return (await r.json()).text || '';
+      const j = await r.json();
+      if (j.model) answeredBy[j.model] = (answeredBy[j.model] || 0) + 1;
+      return j.text || '';
     } finally { clearTimeout(t); }
   }
   throw new Error('HTTP 429 — лимит провайдера, замер прерван');
@@ -117,7 +123,8 @@ const match = (d, code, re) => d && re && (code === RULE ? RULE.test(d.code_id) 
       for (const m of modes) jobs.push({ sv, idx, cache, q, kind, code, re, overlay: m === 'overlay' });
     }
   }
-  console.log('ответов: ' + jobs.length + ', модель ' + (CFG.MODEL || 'gpt-4o-mini'));
+  console.log('ответов: ' + jobs.length + ', модель ' + EVAL_MODEL);
+  process.on('exit', function () { if (Object.keys(answeredBy).length) console.log('отвечала модель: ' + JSON.stringify(answeredBy)); });
   let i = 0;
   // три потока: больше — быстрее упираемся в лимит провайдера
   await Promise.all([0, 1, 2].map(async () => {

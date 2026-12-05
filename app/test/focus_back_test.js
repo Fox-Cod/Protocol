@@ -68,7 +68,7 @@ app.whenReady().then(async () => {
     f.v = false; log.length = 0; away.length = 0;
     M.toggleAiOverlay();
     await wait(150);
-    ok(log.includes('focusable:true') && log.includes('focus') && !log.includes('hide') && away.includes('ai-overlay-focus:'),
+    ok(log.includes('focusable:true') && log.includes('focus') && !log.includes('hide') && away.some((x) => x.indexOf('ai-overlay-focus:') === 0),
       'клавиша при ответе на экране — снова поле ввода, а не «спрятать»: ' + log.join(','));
     // клавиша, когда окно в фокусе, — спрятать, как раньше
     f.v = true; log.length = 0;
@@ -91,8 +91,21 @@ app.whenReady().then(async () => {
     await ov.webContents.executeJavaScript("localStorage.setItem('lumenFocusBack','1'); var q=document.getElementById('q'); q.value='что за статья 12.8'; q.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true})); 1");
     await wait(300);
     ok(log.join(',') === 'focusable:false,hide,showInactive', 'Enter в окне — фокус уходит сам: ' + log.join(','));
-    const hint = await ov.webContents.executeJavaScript("document.getElementById('hintAsk').textContent");
-    ok(/новый вопрос/.test(hint), 'внизу подсказка, как спросить снова: «' + hint + '»');
+    const hint = await ov.webContents.executeJavaScript("document.getElementById('hintKey').textContent");
+    // клавиша — та, что реально назначена (Alt+Q занят запущенным Protocol — запасная)
+    ok(/^(Alt|Ctrl)\+[A-Za-z+]+\s*закрыть$/.test(hint.trim()) && !/CommandOrControl/.test(hint),
+      'внизу одна подсказка — «<клавиша> закрыть»: «' + hint + '»');
+    // вопрос задан, окно на экране, фокус в игре — клавиша закрывает (07.11.2026)
+    f.v = false; log.length = 0;
+    M.toggleAiOverlay();
+    await wait(150);
+    ok(log.join(',') === 'hide', 'вопрос задан — клавиша закрывает окно, даже если фокус в игре: ' + log.join(','));
+    // следующее нажатие — снова поле ввода под новый вопрос
+    f.v = false; log.length = 0; away.length = 0;
+    ov.hide(); log.length = 0;
+    M.toggleAiOverlay();
+    await wait(150);
+    ok(log.includes('focus') && away.some((x) => x.indexOf('ai-overlay-focus:') === 0), 'после закрытия клавиша открывает пустое поле: ' + log.join(','));
 
     console.log('настройка выключена:');
     ipcMain.emit('set-focus-back', {}, false);
