@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Protocol">
+<title>Protocol</title>
+<defs>
+  <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#34407f"/><stop offset="1" stop-color="#252d60"/>
+  </linearGradient>
+  <radialGradient id="glow" cx="50%" cy="38%" r="55%">
+    <stop offset="0" stop-color="#7d86ff" stop-opacity=".38"/><stop offset="1" stop-color="#7d86ff" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="stone" gradientUnits="userSpaceOnUse" x1="0" y1="100" x2="0" y2="430">
+    <stop offset="0" stop-color="#d9d0c2"/><stop offset="1" stop-color="#ada393"/>
+  </linearGradient>
+  <linearGradient id="shine" x1="0" y1="0" x2="1" y2="0">
+    <stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".85"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+  </linearGradient>
+  <filter id="sh" x="-20%" y="-20%" width="140%" height="140%">
+    <feDropShadow dx="0" dy="6" stdDeviation="7" flood-color="#0b0f2e" flood-opacity=".55"/>
+  </filter>
+  <clipPath id="cut"><path d="M0 0 H512 V74.3 L0 570.9 Z"/></clipPath>
+  <clipPath id="card"><rect width="512" height="512" rx="104"/></clipPath>
+  <mask id="m">
+    <g fill="none" stroke="#fff" stroke-linecap="round" stroke-width="21">
+      <path d="M185.5 232 L185.5 195 C185.5 170.2 163.3 150 136 150 C109 150 87 169.7 87 194 C87 214.4 102.7 231 122 231 C135.3 231 146 220.3 146 207 C146 198 141.5 191 134 191 C130 191 127 192 125.5 194"/><path d="M326.5 232 L326.5 195 C326.5 170.2 348.7 150 376 150 C403 150 425 169.7 425 194 C425 214.4 409.3 231 390 231 C376.7 231 366 220.3 366 207 C366 198 370.5 191 378 191 C382 191 385 192 386.5 194"/>
+      <path d="M189 122 H323"/><path d="M222.5 161.5 H289.5"/>
+      <g clip-path="url(#cut)" stroke-linecap="butt"><path d="M185.5 232 V430"/><path d="M232.5 203 V430" stroke-linecap="round"/><path d="M279.5 203 V430" stroke-linecap="round"/><path d="M326.5 232 V430"/></g>
+    </g>
+    <circle cx="125.5" cy="194" r="10.5" fill="#fff"/><circle cx="386.5" cy="194" r="10.5" fill="#fff"/>
+  </mask>
+</defs>
+<style>
+  .card{transform-origin:256px 256px;animation:pop .7s cubic-bezier(.2,.9,.25,1.15) both}
+  .glow{opacity:.55;animation:breathe 4.8s ease-in-out 1.8s infinite both}
+  .d{stroke-dasharray:1 2;stroke-dashoffset:1.02;animation:draw var(--t,.8s) cubic-bezier(.55,.05,.25,1) var(--d,0s) forwards}
+  .bx{transform-box:fill-box;transform-origin:50% 50%;transform:scaleX(0);animation:open var(--t) cubic-bezier(.3,.8,.2,1) var(--d) forwards}
+  @keyframes open{to{transform:scaleX(1)}}
+  .fl{transform-box:fill-box;transform-origin:50% 0;transform:scaleY(0);animation:grow .6s cubic-bezier(.3,.7,.2,1) var(--d) forwards}
+  .dot{transform-box:fill-box;transform-origin:center;transform:scale(0);animation:dot .35s cubic-bezier(.3,1.6,.5,1) var(--d) forwards}
+  .sweep{transform:translateX(-360px) skewX(-20deg);animation:sweep 5.2s ease-in-out 2.1s infinite}
+  @keyframes pop{0%{opacity:0;transform:scale(.82)}100%{opacity:1;transform:none}}
+  @keyframes breathe{0%,100%{opacity:.55}50%{opacity:1}}
+  @keyframes draw{to{stroke-dashoffset:0}}
+  @keyframes grow{to{transform:scaleY(1)}}
+  @keyframes dot{to{transform:scale(1)}}
+  @keyframes sweep{0%{transform:translateX(-360px) skewX(-20deg)}38%,100%{transform:translateX(560px) skewX(-20deg)}}
+  @media (prefers-reduced-motion:reduce){.card,.glow,.d,.bx,.fl,.dot,.sweep{animation:none}.d{stroke-dashoffset:0}.bx,.fl,.dot{transform:none}.sweep{display:none}}
+</style>
+<g clip-path="url(#card)">
+  <g class="card">
+    <rect width="512" height="512" fill="url(#bg)"/>
+    <rect class="glow" width="512" height="512" fill="url(#glow)"/>
+    <g filter="url(#sh)">
+      <g fill="none" stroke="url(#stone)" stroke-linecap="round" stroke-width="21">
+        <path class="bx" style="--d:.25s;--t:.55s" d="M189 122 H323"/>
+        <path class="bx" style="--d:.45s;--t:.45s" d="M222.5 161.5 H289.5"/>
+        <path class="d" pathLength="1" style="--d:.6s;--t:1.25s" d="M185.5 232 L185.5 195 C185.5 170.2 163.3 150 136 150 C109 150 87 169.7 87 194 C87 214.4 102.7 231 122 231 C135.3 231 146 220.3 146 207 C146 198 141.5 191 134 191 C130 191 127 192 125.5 194"/>
+        <path class="d" pathLength="1" style="--d:.6s;--t:1.25s" d="M326.5 232 L326.5 195 C326.5 170.2 348.7 150 376 150 C403 150 425 169.7 425 194 C425 214.4 409.3 231 390 231 C376.7 231 366 220.3 366 207 C366 198 370.5 191 378 191 C382 191 385 192 386.5 194"/>
+        <g clip-path="url(#cut)" stroke-linecap="butt">
+          <path class="fl" style="--d:0.75s" d="M185.5 232 V430"/>
+          <path class="fl" style="--d:0.84s" d="M232.5 203 V430" stroke-linecap="round"/>
+          <path class="fl" style="--d:0.93s" d="M279.5 203 V430" stroke-linecap="round"/>
+          <path class="fl" style="--d:1.02s" d="M326.5 232 V430"/>
+        </g>
+      </g>
+      <circle class="dot" style="--d:1.75s" cx="125.5" cy="194" r="10.5" fill="url(#stone)"/>
+      <circle class="dot" style="--d:1.75s" cx="386.5" cy="194" r="10.5" fill="url(#stone)"/>
+    </g>
+    <g mask="url(#m)" style="mix-blend-mode:screen"><rect class="sweep" x="0" y="60" width="140" height="400" fill="url(#shine)" opacity=".95"/></g>
+  </g>
+</g>
+</svg>

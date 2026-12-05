@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="screenshots/logo.png" width="130" alt="Protocol"/>
+<img src="screenshots/logo.svg" width="130" alt="Protocol"/>
 
 # Protocol
 
@@ -13,10 +13,13 @@
 [![Скачать](https://img.shields.io/badge/⬇_Скачать-Protocol.exe-a78bfa?style=for-the-badge)](../../releases/latest)
 [![Версия](https://img.shields.io/github/v/release/Fox-Cod/Protocol?style=for-the-badge&label=версия&color=2d2d38)](../../releases/latest)
 [![Windows](https://img.shields.io/badge/Windows-10%20|%2011-2d2d38?style=for-the-badge&logo=windows&logoColor=white)](../../releases/latest)
+<br/>
+[![Лицензия GPL-3.0](https://img.shields.io/badge/GPL--3.0-открытый_код-2d2d38?style=for-the-badge&logo=github&logoColor=white)](LICENSE)
+[![Проверка VirusTotal](https://img.shields.io/badge/VirusTotal-проверить_Protocol.exe-2d2d38?style=for-the-badge&logo=virustotal&logoColor=white)](https://www.virustotal.com/gui/file/aec5e4aa0c6d1e1bda4154c60d0c1ad742198e519cb38985002cff5b745692e9)
 
 <br/>
 
-<img src="screenshots/main.png" width="92%" alt="Главный экран Protocol"/>
+<img src="screenshots/demo.webp" width="92%" alt="Protocol в работе: поиск «угнал машину» находит статью УК, статья открывается, быстрый ИИ поверх игры отвечает на «сунул деньги копу» статьёй о даче взятки"/>
 
 </div>
 
@@ -126,7 +129,8 @@ Bodycam слушает задержание и подсказывает в ма�
 
 <div align="center">
 <img src="screenshots/bodycam.png" width="86%" alt="Вкладка Bodycam"/>
-<img src="screenshots/bodycam-game.png" width="86%" alt="Окно Bodycam поверх игры"/>
+<img src="screenshots/bodycam-rec.png" width="86%" alt="Вкладка Bodycam во время записи"/>
+<img src="screenshots/bodycam-rec-overlay.png" width="86%" alt="Оконое окно Bodycam во время записи"/>
 </div>
 
 **Звук не покидает ваш ПК.** Речь распознаётся на вашем компьютере и нигде не сохраняется: закрыли Protocol — сцены больше нет. ИИ, если он включён, получает только сухие факты сцены, без расшифровки чужой речи.
