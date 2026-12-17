@@ -15,7 +15,7 @@
 [![Windows](https://img.shields.io/badge/Windows-10%20|%2011-2d2d38?style=for-the-badge&logo=windows&logoColor=white)](../../releases/latest)
 <br/>
 [![Лицензия GPL-3.0](https://img.shields.io/badge/GPL--3.0-открытый_код-2d2d38?style=for-the-badge&logo=github&logoColor=white)](LICENSE)
-[![Проверка VirusTotal](https://img.shields.io/badge/VirusTotal-проверить_Protocol.exe-2d2d38?style=for-the-badge&logo=virustotal&logoColor=white)](https://www.virustotal.com/gui/file/aec5e4aa0c6d1e1bda4154c60d0c1ad742198e519cb38985002cff5b745692e9)
+[![Проверка VirusTotal](https://img.shields.io/badge/VirusTotal-проверить_Protocol.exe-2d2d38?style=for-the-badge&logo=virustotal&logoColor=white)](https://www.virustotal.com/gui/file/dae84e7688dc6d662d747d5acc17a8d6490f44c9d4b4d522afa16f7c69cbc05c)
 
 <br/>
 
@@ -191,7 +191,7 @@ Bodycam ставится отдельно, по кнопке во вкладке
 
 **Стикеры** — любую статью или свою запись из избранного можно кнопкой **«Показать на экране»** закрепить полупрозрачной заметкой прямо поверх GTA: двигается, меняет размер, прозрачность и цвет, переживает перезапуск.
 
-**Фокус игры** (`Ctrl + D`) — окна Protocol висят поверх игры, **не забирая фокус**: управление и звук остаются в игре, мышь проходит сквозь заметки. Включили клавишей из другой программы — активной станет игра. Тонкая синяя рамка показывает, что режим включён.
+**Фокус игры** (`Ctrl + D`) — окна Protocol висят поверх игры, **не забирая фокус**: управление и звук остаются в игре, мышь проходит сквозь заметки. Включили клавишей из другой программы — активной станет игра. Что режим включён, видно по синей чёрточке внизу окна и полоске у верхнего края экрана.
 
 <div align="center">
 <img src="screenshots/stickers.png" width="86%" alt="Избранное: «Показать на экране» делает из записи стикер поверх игры"/>
