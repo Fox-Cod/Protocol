@@ -129,6 +129,48 @@ try:
                and not any(w in parts[0][2].split() and w in parts[1][2].split() for w in words),
                'строка разрезана по целым словам на две реплики: ' + ' | '.join(p[2] for p in (parts or [])))
 
+        # Субтитры (12.12.2026): короткий чужой ответ, прилипший к концу строки
+        tn = pv.Turns(print)
+        ok(tn.net is not None, 'сеть «кто когда говорит» лежит рядом со службой и грузится')
+        x1, x2 = load('i1.wav')[:int(pv.SR * 2.4)], load('z1.wav')[int(pv.SR * 0.1):int(pv.SR * 1.1)]
+
+        def line(snd):
+            n = max(2, int(len(snd) / pv.SR / 0.3))
+            tk = [(k * len(snd) / pv.SR / n, ' слово%d' % k, -0.1) for k in range(n)]
+            return (0.0, len(snd) / pv.SR, ''.join(t[1] for t in tk).strip(), -0.1, tk)
+        sp5 = pv.Speakers(print)
+        for nm in ('i1.wav', 'i2.wav', 'z1.wav', 'z2.wav'):
+            sp5.who(load(nm))
+        glued = np.concatenate([x1, x2])
+        got = tn.split(glued, line(glued), sp5)
+        ok(len(got) == 2 and abs(got[0][1] - 2.4) < 0.45 and got[0][1] == got[1][0],
+           'ответ в секунду отделён от чужой строки: ' + ' | '.join('%.1f–%.1f' % p[:2] for p in got))
+        ok(len(tn.split(load('i1.wav'), line(load('i1.wav')), sp5)) == 1, 'речь одного человека не режется')
+        a5 = sp5.who(load('i1.wav'))[0]
+        ok(sp5.who(x1, excl=a5)[0] != a5, 'сосед по разрезу не получает тот же голос')
+        # Bodycam: то же разделение, но только при «Деление реплик: полное»
+        was, res = pv.gigaam_pieces, {}
+        pv.gigaam_pieces = lambda *a, **k: [line(glued)]
+        try:
+            for how in ('full', 'voice', 'off'):
+                S = pv.Session('gigaam-v3')
+                S.model = type('M', (), {'recognize': lambda self, *a, **k: None})()
+                S.mode, S.split, S.turns, out = 'game', how, tn, []
+                S.emit = out.append
+                S.utter_gigaam('around', 10.0, 10.0 + len(glued) / pv.SR, glued, sp5)
+                res[how] = out
+                if how == 'full':
+                    mic = []
+                    S.emit = mic.append
+                    S.utter_gigaam('you', 10.0, 10.0 + len(glued) / pv.SR, glued, sp5)
+        finally:
+            pv.gigaam_pieces = was
+        ok(len(res['full']) == 2 and res['full'][0].get('spk') != res['full'][1].get('spk') and res['full'][1]['t0'] > 11.9,
+           'Bodycam: короткий чужой ответ — своей репликой: %s' % [(u['t0'], u['t1'], u.get('spk')) for u in res['full']])
+        ok(len(res['off']) == 1 and len(mic) == 1, 'Bodycam: деление выключено и микрофон офицера — строка как была')
+        tn.net = None
+        ok(tn.split(glued, line(glued), sp5) == [line(glued)], 'сети нет — строка как была')
+
         # Короткая вставка чужим голосом посреди чужой речи (запись 06.11:
         # короткий вопрос, 1.3 с внутри речи офицера).
         pv.Speakers.INS_THR = 0.5
@@ -382,6 +424,130 @@ ok(len(got) >= 2 and 9.6 < got[0][1] < 10.7 and got[0][1] - got[0][0] <= pv.Segm
 got = cut_all(np.concatenate([talk(1, 0.001), talk(2, 0.08), talk(2, 0.001)]))
 ok(len(got) == 1 and abs((got[0][1] - got[0][0]) - 2.55) < 0.2, 'короткая фраза закрывается обычной паузой')
 
+# Тихий голос (14.12.2026): над фоном только всплески, между ними — вдвое-втрое громче фона.
+# Фон — 10 с: порог по нему выучивается не сразу.
+# Фраза держится, пока звук вдвое громче фона, и берёт 0,25 с до начала — у субтитров и, с 15.12.2026,
+# у дорожки игры в Bodycam. Микрофон офицера — как был (рассыпается на обрывки).
+def cam_seg():
+    sg = pv.Segmenter()
+    sg.KEEP_K, sg.PRE_ROLL, sg.KEEP_SOFT = 2.0, 0.25, 6.0
+    return sg
+
+
+def subs_seg():
+    sg = cam_seg()
+    sg.SOFT_LEN, sg.SILENCE_TAIL = 4.5, 0.4
+    return sg
+
+
+def cut_with(sg, x):
+    got = []
+    for i in range(0, len(x), 2048):
+        got += sg.push(x[i:i + 2048])
+    return got
+
+
+quiet = np.concatenate([talk(10, 0.01)] + [np.concatenate([talk(0.15, 0.04), talk(0.6, 0.025)]) for _ in range(4)] + [talk(2, 0.01)])
+old, new = cut_with(pv.Segmenter(), quiet), cut_with(subs_seg(), quiet)
+ok(len(new) == 1 and new[0][1] - new[0][0] > 2.3, 'субтитры: тихая фраза — одним куском (%s)' % ', '.join('%.2f–%.2f' % (g[0], g[1]) for g in new))
+ok(new and 9.7 < new[0][0] < 9.85, 'субтитры: 0,25 с до первого громкого кадра — в начале фразы (%.2f)' % (new[0][0] if new else -1))
+cam = cut_with(cam_seg(), quiet)
+ok(len(cam) == 1 and 9.7 < cam[0][0] < 9.85, 'Bodycam: тихая фраза — тоже одним куском')
+ok(len(old) > 1 and old[0][0] > 9.95, 'микрофон — как раньше: обрывками, без запаса (%s)' % ', '.join('%.2f–%.2f' % (g[0], g[1]) for g in old))
+ok(not cut_with(subs_seg(), (talk(20, 0.01) * (1 + 0.3 * np.sin(np.arange(int(20 * pv.SR)) / pv.SR * 2))).astype(np.float32)),
+   'субтитры: гуляющий шум без речи — не фраза')
+# громкая фраза, за ней гул вдвое громче фона, потом ответ: гул её не держит — это две фразы
+loud = np.concatenate([talk(10, 0.01), talk(1.5, 0.3), talk(0.8, 0.025), talk(1.5, 0.3), talk(2, 0.01)])
+ok(len(cut_with(cam_seg(), loud)) == len(cut_with(pv.Segmenter(), loud)) == 2, 'громкая фраза не держится дольше: ответ — отдельно')
+
+# Фраза, пока она звучит (15.12.2026): слово уходит на экран подтверждённым и больше не меняется;
+# читается только конец фразы; слова после возможной смены голоса ждут. Модель поддельная:
+# «слышит» слова по времени, номер секунды записан в самом звуке.
+print('субтитры, фраза ещё звучит:')
+WORDS = [(0.3 + 0.4 * i, w) for i, w in enumerate('стой на месте руки на капот не двигайся сейчас будет обыск машины и багажника тоже'.split())]
+
+
+class LiveModel:
+    def __init__(self):
+        self.read, self.twist = [], {}
+
+    def recognize(self, aud, sample_rate=16000):
+        a = float(aud[0])
+        b = a + len(aud) / pv.SR
+        self.read.append(b - a)
+        ws = [(t - a, self.twist.get((w, len(self.read)), w)) for t, w in WORDS if a - 0.05 <= t < b - 0.1]
+        return types.SimpleNamespace(text='', tokens=[' ' + w for _, w in ws], timestamps=[max(0.0, t) for t, _ in ws], logprobs=[-0.1] * len(ws))
+
+
+class LiveVoices:
+    at = None            # секунда, где «сменился голос»
+
+    def changes(self, aud, short=True, cache=None):
+        return (None, [self.at]) if self.at and len(aud) / pv.SR > self.at + 0.3 else (None, [])
+
+    def guess(self, aud):
+        return 'S1'
+
+
+def live_run(model, voices, to=6.0, seg=0.0, slot=None, step=0.4, mode='subs', split='full'):
+    s = pv.Session('gigaam-v3')
+    s.model, s.engine, s.live, s.mode, s.turns, s.split = model, 'gigaam', True, mode, None, split
+    out, slot = [], {} if slot is None else slot
+    s.emit = lambda o: out.append(o)
+    empty = types.SimpleNamespace(empty=lambda: True)
+    for d in np.arange(0.6, to, step):
+        slot.update(seg=seg, aud=(seg + np.arange(int(d * pv.SR)) / pv.SR).astype(np.float32))
+        s.live_piece('around', slot, empty, voices)
+        if slot.get('cut'):
+            break
+    return [o['lines'][0].split() for o in out], slot, out
+
+
+_m = LiveModel()
+got, _, ev_ = live_run(_m, LiveVoices())
+ok(all(b[:len(a)] == a for a, b in zip(got, got[1:])) and len(got[-1]) >= 12, 'слова только прибавляются: %d → %d' % (len(got[0]), len(got[-1])))
+ok(max(len(b) - len(a) for a, b in zip(got, got[1:])) <= 3, 'и понемногу, а не фразой')
+ok(got[-1] == [w for _, w in WORDS][:len(got[-1])], 'на стыках окна слова не теряются и не двоятся: ' + ' '.join(got[-1]))
+ok(max(_m.read) < 4.2, 'читается только конец фразы: не больше %.1f с из 5,8' % max(_m.read))
+ok(ev_[-1]['spk'] == 'S1' and ev_[0]['spk'] is None, 'цвет — когда голос узнан дважды')
+_m = LiveModel()
+_m.twist = {('капот', 8): 'комод', ('на', 8): 'но'}        # один проход ослышался
+got, _, _ = live_run(_m, LiveVoices())
+ok('комод' not in sum(got, []), 'слово, прочитанное иначе одним проходом, на экран не попало')
+_v = LiveVoices()
+_v.at = 1.6
+got, slot, _ = live_run(LiveModel(), _v)
+ok(slot.get('cut') == (0.0, 1.6) and all(len(g) <= 4 for g in got), 'смена голоса: фраза режется, слова второго в строку первого не попали: ' + ' '.join(got[-1]))
+ok([w[0].strip() for w in slot['carry'][2]] == ['руки', 'на', 'капот'], 'услышанное после разреза — в запас следующей фразе')
+_v.at = None
+slot.pop('cut')                                  # её забирает поток звука (live_cut)
+got, slot, _ = live_run(LiveModel(), _v, to=0.7, seg=1.6, slot=slot)
+ok(got == [['на']], 'и показывается с первого её прохода')
+# Bodycam: та же смена голоса; «Деление реплик: выключено» — не режем и на ходу, слова не придерживаем
+_v.at = 1.6
+for _sp in ('full', 'off'):
+    got, slot, _ = live_run(LiveModel(), _v, mode='game', split=_sp)
+    if _sp == 'full':
+        ok(slot.get('cut') == (0.0, 1.6), 'Bodycam: смена голоса режет фразу')
+    else:
+        ok(not slot.get('cut') and len(got[-1]) >= 12, 'Bodycam, деление выключено: фраза целая, слова идут (%d)' % len(got[-1]))
+# смену голоса услышали поздно: «руки» уже на экране, а фраза разрезана перед ним — второй раз не пишем
+_s = pv.Session('gigaam-v3')
+_s.said = (0.0, 1.5, 'руки')
+ok(_s.said_before(1.4) == (1.5 - 1.4, 'руки') and _s.said_before(5.0) == (-1.0, ''), 'показанное прошлой фразой помнится только для соседней')
+_s.model, _s.mode = types.SimpleNamespace(recognize=lambda a, sample_rate: types.SimpleNamespace(
+    text='', tokens=[' Руки', ' на', ' капот'], timestamps=[0.12, 0.5, 0.9], logprobs=[-0.1] * 3)), 'subs'
+_out = []
+_s.emit = _out.append
+_s.utter_gigaam('around', 1.4, 2.9, np.zeros(int(1.5 * pv.SR), np.float32), types.SimpleNamespace(
+    runs=lambda *a, **k: None, who=lambda *a, **k: ('S1', 0.6), likely=lambda *a, **k: (None, 0)))
+ok([o['text'] for o in _out] == ['на капот'] and _out[0]['seg'] == 1.4, 'и в готовой реплике его тоже нет: %s' % [o['text'] for o in _out])
+try:
+    pv.Session.both(lambda: 1, lambda: 1 / 0)
+    ok(False, 'сбой соседнего потока не теряется')
+except ZeroDivisionError:
+    ok(pv.Session.both(lambda: 1, lambda: 2) == (1, 2), 'два дела рядом; сбой соседнего потока не теряется')
+
 # Тишина звука игры: одни нули дольше 60 с — «звук не доходит» (не тот
 # процесс, игра без звука). Тихий фон — не тревога.
 print('тишина звука игры:')
@@ -522,6 +688,29 @@ ok(st3._match(_at(_a, 0.30), 0.7)[0] is None and len(st3.cent) == 2, 'репли
 ok(abs(st._speech(np.concatenate([0.3 * np.sin(np.arange(16000) / 5).astype(np.float32), np.zeros(48000, np.float32)])) - 1.25) < 0.2,
    'длина речи, а не куска: 1 с звука и 3 с тишины — около секунды')
 pv.Speakers.THR = _thr
+
+print('память (12.12.2026):')
+_out = subprocess.run([sys.executable, '-c', 'import sys; sys.path.insert(0, %r); import protocol_voice as pv, os; '
+                       'print("faster_whisper" in sys.modules, "ctranslate2" in sys.modules, os.environ.get("OPENBLAS_NUM_THREADS"))'
+                       % os.path.dirname(os.path.abspath(pv.__file__))], capture_output=True, text=True).stdout.split()
+ok(_out == ['False', 'False', '1'], 'Whisper и CUDA не грузятся, пока не выбраны: %s' % _out)
+_load, _n, _ready = pv.load_gigaam, [], pv.model_cached
+
+
+class _Fake:
+    def recognize(self, pcm, sample_rate=0):
+        return types.SimpleNamespace(text='проверка')
+
+
+pv.drop_gigaam()
+pv.load_gigaam = lambda path: _n.append(1) or _Fake()
+pv.model_cached = lambda size: True
+_s = pv.Session('gigaam-v3')
+pv.DICT.recognize(np.zeros(16000, np.float32))
+_s.ensure_model('gigaam-v3')
+ok(len(_n) == 1 and _s.model is pv.DICT.get(), 'GigaAM одна на Alt+V, запись и субтитры: загрузок %d' % len(_n))
+pv.load_gigaam, pv.model_cached = _load, _ready
+pv.drop_gigaam()
 
 print('\n' + ('ПРОВАЛОВ: %d' % fails if fails else 'служба: всё в порядке'))
 sys.exit(1 if fails else 0)

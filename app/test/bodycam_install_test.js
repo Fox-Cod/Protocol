@@ -17,7 +17,7 @@ const path = require('path');
 const http = require('http');
 const crypto = require('crypto');
 const { execFileSync } = require('child_process');
-const BI = require('../bodycam_install');
+const BI = require('../bodycam/bodycam_install');
 
 let fails = 0;
 const ok = (c, w) => { if (!c) fails++; console.log((c ? '  ок      ' : '  ПРОВАЛ  ') + w); };
@@ -133,7 +133,7 @@ const server = http.createServer((q, r) => {
   ok(hits.length === 1 && hits[0].url === '/a.bin', 'исходник жив — копия не трогается');
 
   console.log('план и состояние:');
-  const M = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'bodycam-manifest.json'), 'utf8'));
+  const M = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'bodycam', 'bodycam-manifest.json'), 'utf8'));
   const p0 = BI.plan(M, { cuda: false, models: ['large-v3-turbo'] });
   const p1 = BI.plan(M, { cuda: true, models: ['large-v3-turbo'] });
   const gb = (b) => (b / 1073741824).toFixed(2) + ' ГБ';
@@ -154,11 +154,64 @@ const server = http.createServer((q, r) => {
   fs.writeFileSync(path.join(BI.modelDir(groot, 'gigaam-v3'), 'v3_e2e_rnnt_encoder.int8.onnx'), 'x');
   ok(BI.modelReady(groot, M, 'gigaam-v3') && !BI.modelReady(groot, M, 'small'), 'все файлы на месте — готова; у Whisper по-прежнему model.bin');
 
+  // ── одна среда на Bodycam, субтитры и Alt+V (12.12.2026) ──
+  console.log('одна среда на всех:');
+  const GIGA = 'gigaam-v3', site = (r) => path.join(r, 'python', 'Lib', 'site-packages');
+  // поддельная среда: папки пакетов с RECORD, как после pip
+  const fake = (r, wheels, mark, models) => {
+    fs.mkdirSync(site(r), { recursive: true });
+    fs.writeFileSync(BI.pythonExe(r), 'x');
+    for (const w of wheels) {
+      const pk = w.name.toLowerCase().replace(/[-_.]+/g, '_'), di = pk + '-' + w.version + '.dist-info';
+      fs.mkdirSync(path.join(site(r), pk), { recursive: true }); fs.mkdirSync(path.join(site(r), di), { recursive: true });
+      fs.writeFileSync(path.join(site(r), pk, '__init__.py'), 'x'.repeat(1000));
+      fs.writeFileSync(path.join(site(r), di, 'METADATA'), 'x');
+      fs.writeFileSync(path.join(site(r), di, 'RECORD'), pk + '/__init__.py,sha256=x,1000\n' + di + '/METADATA,,1\n' + di + '/RECORD,,\n');
+    }
+    for (const id of models) for (const f of M.models[id].files) { const p = path.join(BI.modelDir(r, id), f.path); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, 'x'); }
+    fs.writeFileSync(path.join(r, BI.MARK), JSON.stringify(Object.assign({ version: 3, cuda: false, python: M.python.version, models }, mark)));
+  };
+  const kinds = (p) => p.items.map((x) => x.kind).filter((k, i, a) => a.indexOf(k) === i).join(',');
+  const light = BI.plan(M, { models: [GIGA] }), wh = BI.plan(M, { models: ['small'] });
+  ok(!light.items.some((x) => /whisper|ctranslate|^av$/i.test(x.name)) && wh.items.some((x) => x.name === 'faster-whisper'),
+    'GigaAM — без пакетов Whisper: ' + gb(light.bytes) + '; с моделью Whisper они есть');
+  ok(BI.plan(M, { cuda: true, models: [GIGA] }).items.some((x) => x.name === 'ctranslate2'), 'ускорение NVIDIA тянет пакеты Whisper: без них оно ни к чему');
+  const all = M.wheels.base.concat(M.wheels.whisper);
+  const R1 = path.join(tmp, 'e1'), R2 = path.join(tmp, 'e2'), R3 = path.join(tmp, 'e3');
+  fake(R1, M.wheels.base, {}, [GIGA]);                                          // поставили ради субтитров
+  ok(BI.lacks(R1, M, GIGA) === '' && !BI.status(R1, M).needsUpdate && kinds(BI.planFor(R1, M, { models: [GIGA] })) === 'speaker,model',
+    'субтитры → Bodycam: всё на месте, ставить нечего (проверяются только модели)');
+  ok(BI.lacks(R1, M, 'small') === 'packages' && kinds(BI.planFor(R1, M, { models: ['small'] })) === 'pip,wheel,speaker,model'
+    && BI.planFor(R1, M, { models: ['small'] }).items.filter((x) => x.kind === 'wheel').length === M.wheels.whisper.length,
+    'субтитры → Bodycam с Whisper: докачиваются только его пакеты, Python и основа — нет');
+  fake(R2, all.concat(M.wheels.cuda), { version: 2, cuda: true }, [GIGA, 'small']);   // Bodycam прежней версии со всем сразу
+  ok(BI.lacks(R2, M, GIGA) === '' && !BI.status(R2, M).needsUpdate, 'среда прежней версии (номер 2) — обновления не просит, субтитрам всего хватает');
+  const keep = BI.planFor(R2, M, { models: [GIGA] });
+  ok(keep.cuda === true && !keep.items.some((x) => /wheel|cuda|python/.test(x.kind)), 'Bodycam → субтитры: ускорение и пакеты Whisper остаются как были');
+  ok(BI.planFor(R2, M, { models: [GIGA], cuda: false }).cuda === false, 'снять ускорение — только когда об этом сказано прямо');
+  let refused = ''; try { BI.dropWhisper(R2, M); } catch (e) { refused = e.message; }
+  ok(/small/.test(refused) && BI.lacks(R2, M, 'small') === '', 'библиотеки Whisper при скачанной модели Whisper не убираются: ' + refused);
+  BI.removeModel(R2, 'small');
+  fs.mkdirSync(path.join(site(R2), 'ctranslate2', '__pycache__')); fs.writeFileSync(path.join(site(R2), 'ctranslate2', '__pycache__', 'a.pyc'), 'x');
+  const before = BI.status(R2, M).whisper, fr = BI.dropWhisper(R2, M), s2 = BI.status(R2, M);
+  ok(before > 0 && fr >= before && s2.whisper === 0 && !s2.cuda && !s2.needsUpdate && BI.lacks(R2, M, GIGA) === '' && !fs.existsSync(path.join(site(R2), 'ctranslate2')),
+    'без моделей Whisper — убираются его пакеты и ускорение, GigaAM работает');
+  ok(M.wheels.base.every((w) => fs.existsSync(path.join(site(R2), w.name.toLowerCase().replace(/[-_.]+/g, '_')))), 'чужие пакеты не задеты');
+  fake(R3, M.wheels.base.filter((w) => w.name !== 'onnx-asr'), { version: 1 }, [GIGA]);
+  ok(BI.status(R3, M).needsUpdate && BI.lacks(R3, M, GIGA) === 'packages', 'самая старая среда (без onnx-asr) — обновление по-прежнему предлагается');
+  fs.rmSync(path.join(site(R1), 'numpy-' + M.wheels.base.find((w) => w.name === 'numpy').version + '.dist-info', 'RECORD'));
+  ok(BI.lacks(R1, M, GIGA) === 'packages', 'пакет, чья установка оборвалась (нет RECORD), не считается стоящим');
+  // отмена добавления не должна превращать рабочую среду в «не установлено»
+  const M2 = JSON.parse(JSON.stringify(M)); M2.speaker = Object.assign({ file: 's.onnx' }, item('/slow/a.bin')); delete M2.speaker.mirror;
+  const ac2 = new AbortController(); setTimeout(() => ac2.abort(), 300); let er2 = null;
+  try { await BI.install(R2, M2, { models: [GIGA], signal: ac2.signal }); } catch (e) { er2 = e; }
+  ok(er2 && er2.cancelled && BI.status(R2, M).installed, 'отмена посреди добавления: среда по-прежнему установлена и работает');
+
   if (NET) {
     console.log('настоящая установка (python.org, PyPI):');
     const root = path.join(tmp, 'Bodycam');
     const mini = Object.assign({}, M, {
-      wheels: { base: M.wheels.base.filter((w) => /^(idna|colorama)$/i.test(w.name)), cuda: [] },
+      wheels: { base: M.wheels.base.concat(M.wheels.whisper).filter((w) => /^(idna|colorama)$/i.test(w.name)), cuda: [] },
       speaker: Object.assign({}, M.speaker),
       models: {},
     });
@@ -175,7 +228,7 @@ const server = http.createServer((q, r) => {
     const pyMark = path.join(root, 'python', 'protocol_keep.txt');
     fs.writeFileSync(pyMark, 'x');
     const mini2 = Object.assign({}, mini, { version: mini.version + 1,
-      wheels: { base: M.wheels.base.filter((w) => /^(idna|colorama|typing_extensions)$/i.test(w.name)), cuda: [] } });
+      wheels: { base: M.wheels.base.concat(M.wheels.whisper).filter((w) => /^(idna|colorama|typing_extensions)$/i.test(w.name)), cuda: [] } });
     const ph2 = []; const names = [];
     const st2 = await BI.install(root, mini2, { cuda: false, models: [], onProgress: (p) => { if (!ph2.includes(p.phase)) ph2.push(p.phase); if (p.phase === 'download' && !names.includes(p.name)) names.push(p.name); } });
     const out2 = execFileSync(BI.pythonExe(root), ['-c', 'import idna, typing_extensions; print("ok")'], { encoding: 'utf8' }).trim();
@@ -183,14 +236,34 @@ const server = http.createServer((q, r) => {
       'обновление на месте: Python не распаковывался заново, новый пакет виден, этапы: ' + ph2.join(' → '));
     ok(!names.some((n) => /idna|colorama|Python/i.test(n)), 'скачано только новое: ' + names.join(', '));
     // ускорение NVIDIA — выбор пользователя: добавить и убрать на месте (роль CUDA играет colorama)
-    const mini3 = Object.assign({}, mini2, { wheels: { base: M.wheels.base.filter((w) => /^(idna|typing_extensions)$/i.test(w.name)),
-      cuda: M.wheels.base.filter((w) => /^colorama$/i.test(w.name)) } });
+    const mini3 = Object.assign({}, mini2, { wheels: { base: M.wheels.base.concat(M.wheels.whisper).filter((w) => /^(idna|typing_extensions)$/i.test(w.name)),
+      cuda: M.wheels.whisper.filter((w) => /^colorama$/i.test(w.name)) } });
     let st3 = await BI.install(root, mini3, { cuda: true, models: [] });
     ok(st3.cuda && fs.existsSync(pyMark), 'ускорение отмечено, Python не переставлялся');
     st3 = await BI.install(root, mini3, { cuda: false, models: [] });
     let gone = false;
     try { execFileSync(BI.pythonExe(root), ['-c', 'import colorama'], { stdio: 'ignore' }); } catch (e) { gone = true; }
     ok(!st3.cuda && gone && fs.existsSync(pyMark), 'ускорение убрано: библиотеки сняты pip-ом, остальное на месте');
+    // субтитры → Whisper → обратно, настоящим pip (роль Whisper — colorama, CUDA — typing_extensions)
+    const role = (re) => M.wheels.base.concat(M.wheels.whisper).filter((w) => re.test(w.name));
+    const SM = { path: 'model.bin', url: base + '/a.bin', size: DATA.length, sha256: sha(DATA) };
+    const mini4 = Object.assign({}, mini, { wheels: { base: role(/^idna$/i), whisper: role(/^colorama$/i), cuda: role(/^typing_extensions$/i) },
+      models: { 'gigaam-v3': { files: [Object.assign({}, SM, { path: 'g.onnx' })] }, small: { files: [SM] } } });
+    const root4 = path.join(tmp, 'Bodycam4');
+    const can = (mod) => { try { execFileSync(BI.pythonExe(root4), ['-c', 'import ' + mod], { stdio: 'ignore' }); return true; } catch (e) { return false; } };
+    await BI.install(root4, mini4, { models: ['gigaam-v3'] });
+    ok(can('idna') && !can('colorama') && !can('typing_extensions'), 'ради субтитров поставлена только основа');
+    fs.writeFileSync(path.join(root4, 'python', 'protocol_keep.txt'), 'x');
+    await BI.addModel(root4, mini4, 'small', {});
+    ok(can('colorama') && fs.existsSync(path.join(root4, 'python', 'protocol_keep.txt')) && BI.status(root4, mini4).models.join() === 'gigaam-v3,small', 'первая модель Whisper пришла вместе с пакетами, Python на месте');
+    await BI.install(root4, mini4, { models: ['small'], cuda: true });
+    await BI.install(root4, mini4, { models: ['gigaam-v3'] });
+    ok(can('typing_extensions') && BI.status(root4, mini4).cuda, 'установка ради субтитров не сняла ускорение');
+    BI.removeModel(root4, 'small'); BI.dropWhisper(root4, mini4);
+    ok(can('idna') && !can('colorama') && !can('typing_extensions') && !BI.status(root4, mini4).needsUpdate, 'Whisper и ускорение убраны, основа работает');
+    await BI.addModel(root4, mini4, 'small', {});
+    ok(can('colorama') && BI.lacks(root4, mini4, 'small') === '', 'передумали — ставится снова');
+    BI.remove(root4);
     const freed = BI.remove(root);
     ok(!fs.existsSync(root) && freed > 0, 'удаление целиком: освобождено ' + (freed / 1048576).toFixed(0) + ' МБ');
   } else {

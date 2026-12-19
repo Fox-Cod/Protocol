@@ -1,0 +1,19 @@
+/**
+ * Проверки с окнами — без окон на экране: node tools/quiet.js test/focus_test.js
+ *
+ * Окна проверок всплывали посреди работы и забирали фокус, а человек, нажимая свои клавиши, ронял сами проверки
+ * (17.12.2026, просьба автора). Теперь Electron запускается на отдельном невидимом рабочем столе Windows.
+ * Посмотреть глазами — SHOW=1 (в PowerShell: $env:SHOW=1).
+ */
+'use strict';
+const { spawnSync } = require('child_process');
+const path = require('path');
+const exe = require('electron'), args = process.argv.slice(2), cwd = process.cwd();
+const env = Object.assign({}, process.env);
+delete env.ELECTRON_RUN_AS_NODE;
+const show = env.SHOW || process.platform !== 'win32';
+const r = show
+	? spawnSync(exe, args, { stdio: 'inherit', env, cwd })
+	: spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'quiet.ps1'),
+		'-exe', exe, '-line', args.map((a) => (/\s/.test(a) ? '"' + a + '"' : a)).join(' '), '-cwd', cwd], { stdio: 'inherit', env, cwd, windowsHide: true });
+process.exit(r.status == null ? 1 : r.status);

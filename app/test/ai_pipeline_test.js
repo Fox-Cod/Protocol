@@ -26,6 +26,8 @@ const path = require('path');
 // база: PROTOCOL_DATA → соседний Protocol-Data (хаб автора) → встроенная app/data (клон с GitHub)
 const DATA = process.env.PROTOCOL_DATA || [path.join(__dirname, '..', '..', 'Protocol-Data', 'data'), path.join(__dirname, '..', 'data')].find((d) => fs.existsSync(path.join(d, 'manifest.json')));
 global.window = {};
+require(path.join(__dirname, '..', 'search', 'proc_hints.js'));
+require(path.join(__dirname, '..', 'search', 'search_hints.js'));   // фразы игроков — как в приложении
 require(path.join(__dirname, '..', 'ai_engine.js'));
 require(path.join(__dirname, '..', 'ai_prompts.js'));
 const PA = global.window.ProtocolAI, SYS = global.window.AI_SYS;
@@ -142,6 +144,20 @@ function fake(answers, log) {
     ok(rw.kind === 'qualify' && !/ПРОЩЕ/.test(lw[1].user) && /ТИП ВОПРОСА: ситуац/.test(lw[1].user), '«У гражданина оружия за спиной» с планом define — всё равно ситуация, без ПРОЩЕ (' + rw.kind + ')');
   }
 
+  // ── Alt+Q, «как носит оружие»: правило условия — только к такому вопросу (12.12.2026) ──
+  {
+    const last = async (q, overlay, plan) => {
+      const lg = [];
+      await PA.ask({ index: idx, llm: fake([plan || '{"kind":"qualify","read":["УК/12"],"terms":["ношение"]}', 'ОТВЕТ: так.'], lg), sys: SYS, question: q, overlay });
+      return /не скрытое ношение/.test(lg[1].user);
+    };
+    for (const q of ['у гражданина оружие за спиной', 'человек ходит с пистолетом в руке', 'гражданин с лицензией носит пистолет в кобуре под курткой', 'разгуливает с автоматом по городу'])
+      ok(await last(q, true), 'Alt+Q, ношение — правило условия: «' + q + '»');
+    for (const q of ['гражданин в маске на улице', 'человек в маске ограбил магазин', 'наставил ствол на кассира', 'ходит и продаёт оружие', 'угнал тачку', 'получил лицензию адвоката', 'оружие нашёл в сумке при обыске'])
+      ok(!(await last(q, true)), 'Alt+Q, не о ношении — без правила: «' + q + '»');
+    ok(!(await last('у гражданина оружие за спиной', false)), 'чат — без правила (его промпт не меняется)');
+  }
+
   // ── часть статьи сверяется с базой (03.12.2026) ──
   {
     const cp = (t) => idx.checkParts(t);
@@ -232,6 +248,110 @@ function fake(answers, log) {
     ok(!/ПК ст\.\s*\]/.test(s) && !/ст\. \]/.test(s), 'у вступления нет пустого «ст.»');
   }
 
+  // Номер повторяется по главам (08.12.2026: ПК Лос-Анджелеса — «Статья 1» в каждой главе):
+  // подборка пишет главу, модель повторяет её, сверка и части ищут статью этой главы.
+  {
+    const art = (num, title, ...ps) => ({ num, title, parts: ps.map((t, i) => ({ n: 'ч. ' + (i + 1), t })) });
+    const codes = { 'law:pk': { id: 'pk', short: 'ПК', title: 'Процессуальный кодекс', parts: [{ title: '', chapters: [
+      { title: 'Глава I. Общие положения', articles: [art('1', 'Задачи кодекса', 'Кодекс определяет порядок.'), art('2', 'Действие', 'Действует везде.')] },
+      { title: 'Глава III. Задержание', articles: [art('1', 'Основания задержания', 'Задержание при подозрении.', 'Задержание по ордеру.', 'Задержание на месте.')] },
+      { title: 'Глава ХIV. Обыск', articles: [art('1', 'Обыск', 'Обыск по ордеру.')] },   // «Х» — кириллица
+    ] }] }, 'law:uk': { id: 'uk', short: 'УК', title: 'Уголовный кодекс', parts: [{ title: '', chapters: [
+      { title: 'Глава 12. Оружие', articles: [art('12.8', 'Незаконный оборот оружия', 'Ношение.')] },
+    ] }] } };
+    const ix = new PA.ServerIndex('test', codes);
+    const d1 = ix.docs.filter((d) => d.code_id === 'law:pk' && d.num === '1');
+    ok(d1.map((d) => d.chTag).join(',') === 'гл. I,гл. III,гл. XIV', 'глава: у повторённого номера метка главы (кириллица «Х» → XIV): ' + d1.map((d) => d.chTag));
+    ok(!ix.docs.filter((d) => d.num === '2' || d.num === '12.8').some((d) => d.chTag), 'глава: у единственного номера метки нет');
+    const g = JSON.stringify(ix.gather('основания задержания по ордеру', null, {}));
+    ok(/ПК ст\. 1 \(гл\. III\)\]/.test(g) && !/ПК ст\. 2 \(/.test(g), 'глава: подборка пишет «ПК ст. 1 (гл. III)», у ст. 2 главы нет');
+    const cr = ix.citeRefs('ГЛАВНОЕ: ПК ст. 1 (гл. III) — x; ПК ст. 1 (Гл. 14); ПК ст. 1 (гл. VII); ПК ст. 1; УК ст. 12.8 (гл. 99)');
+    const by = (l) => cr.filter((c) => c.label === l)[0] || {};
+    ok(by('ПК 1 (гл. III)').ok && /Задержание/.test(by('ПК 1 (гл. III)').doc.chapter) && by('ПК 1 (гл. III)').ch === 'гл. III', 'глава: «ПК ст. 1 (гл. III)» — статья главы III');
+    ok(by('ПК 1 (Гл. 14)').ok && by('ПК 1 (Гл. 14)').ch === 'гл. XIV', 'глава: «(Гл. 14)» находит «Глава ХIV»');
+    ok(by('ПК 1 (гл. VII)').ok === false, 'глава: повторённый номер в несуществующей главе — выдуман');
+    ok(by('ПК 1').ok && /Общие/.test(by('ПК 1').doc.chapter), 'глава: без главы — первая статья с номером, как раньше');
+    ok(by('УК 12.8 (гл. 99)').ok && by('УК 12.8 (гл. 99)').ch === '', 'глава: у единственного номера лишняя глава не делает его выдуманным');
+    const cp = ix.checkParts('ГЛАВНОЕ: ПК ст. 1 (гл. III) ч. 3 — x\nТАКЖЕ: ПК ст. 1 (гл. I) ч. 3 — y');
+    ok(/ПК ст\. 1 \(гл\. III\) ч\. 3 — x/.test(cp.text) && /ПК ст\. 1 \(гл\. I\) — y/.test(cp.text) && cp.dropped[0] === 'ПК 1 (гл. I) ч. 3',
+      'глава: часть ищется в статье названной главы, глава в ответе остаётся: ' + JSON.stringify(cp));
+    const lb = [];
+    const rb = await PA.ask({ index: ix, llm: fake(['{"kind":"qualify","read":["ПК/2"],"terms":["задержание"]}', 'ГЛАВНОЕ: [ПК ст. 1 (гл. III)] — задержание'], lb), sys: SYS, question: 'когда можно задержать', overlay: true });
+    ok(/ГЛАВНОЕ: ПК ст\. 1 \(гл\. III\) — задержание/.test(rb.text) && rb.cites[0].ok, 'глава: скобки «[ПК ст. 1 (гл. III)]» сняты, ссылка сверена');
+    const lf = [];
+    await PA.ask({ index: ix, llm: fake(['{"kind":"qualify","read":["ПК/2"],"terms":["задержание"]}', 'ГЛАВНОЕ: ПК ст. 1 (гл. VII) — x', 'ГЛАВНОЕ: ПК ст. 1 (гл. III) — x'], lf), sys: SYS, question: 'когда можно задержать', overlay: true });
+    ok(lf.length === 3 && /ПК 1 \(гл\. VII\)/.test(lf[2].user), 'глава: выдуманная глава — повод исправиться, в запросе «ПК 1 (гл. VII)»');
+    ok(/\(гл\. III\)/.test(SYS.ai) && /\(гл\. III\)/.test(SYS.overlay) && /\(гл\. III\)/.test(SYS.case), 'глава: все три промпта ответа знают про главу при номере');
+  }
+
+  // Разделы (08.12.2026, part.title / part.upper — как на форуме): одной главы мало, метка
+  // места — самая короткая, что различает статьи с одним номером.
+  {
+    const art = (num, title, ...ps) => ({ num, title, parts: ps.map((t, i) => ({ n: 'ч. ' + (i + 1), t })) });
+    const codes = {
+      // свод законов: «Глава I» у каждого закона, нумерация заново
+      'law:svod': { id: 'svod', short: 'СЗ', title: 'Свод законов', parts: [
+        { title: 'КОДЕКС', chapters: [{ title: 'Общие положения', articles: [art('1', 'Свод', 'Свод действует.')] }] },
+        { title: 'Закон «О деятельности EMS»', intro: 'Закон регулирует работу медиков.', chapters: [
+          { title: 'Глава I. Общие положения', articles: [art('1', 'Задачи EMS', 'Спасать жизни.'), art('2', 'Сотрудники EMS', 'Врачи.', 'Фельдшеры.')] },
+          { title: 'Глава II. Полномочия', articles: [art('1', 'Права EMS', 'Оказывать помощь.')] }] },
+        { title: 'Закон «О деятельности SANG»', chapters: [
+          { title: 'Глава I. Общие положения', articles: [art('1', 'Задачи SANG', 'Охранять штат.'), art('2', 'Состав SANG', 'Военные.')] }] },
+      ] },
+      // УК: «Общая часть → Раздел → Глава»; номера статей сквозные — меток нет
+      'law:uk': { id: 'uk', short: 'УК', title: 'Уголовный кодекс', parts: [
+        { title: 'Раздел I. Уголовный закон', upper: 'Общая часть', chapters: [{ title: 'Глава 1. Задачи', articles: [art('1.1', 'Задачи', 'Охрана.')] }] },
+        { title: 'Раздел V. Преступления против личности', upper: 'Особенная часть', chapters: [{ title: 'Глава 6. Жизнь', articles: [art('6.1', 'Убийство', 'Наказание.')] }] },
+      ] },
+      // глава с разделами внутри (Чикаго, ЗГТШ) и две «Главы VI» подряд (опечатка форума)
+      'law:zg': { id: 'zg', short: 'ЗГ', title: 'Закон о территориях', parts: [{ title: 'КОДЕКС', chapters: [
+        { title: 'Глава I. Общая информация — Раздел 1. Основные положения', articles: [art('1', 'Основное', 'Текст.')] },
+        { title: 'Глава I. Общая информация — Раздел 2. Уровни допуска', articles: [art('1', 'Допуск', 'Уровни.')] },
+        { title: 'Глава VI. Ордера', articles: [art('5', 'Ордер', 'Выдаётся судом.')] },
+        { title: 'Глава VI. Положение об актах', articles: [art('5', 'Акт', 'Составляется.')] },
+        { title: 'Глава 2.1. Статус судей', articles: [art('7', 'Судья', 'Независим.')] },
+        { title: 'Глава 2.2. Суды', articles: [art('7', 'Суд', 'Система судов.')] },
+      ] }] },
+    };
+    const ix = new PA.ServerIndex('test', codes);
+    const tags = (cid, num) => ix.docs.filter((d) => d.code_id === cid && d.num === num).map((d) => d.chTag || '').join(' | ');
+    ok(tags('law:svod', '1') === ' | «О деятельности EMS», гл. I | гл. II | «О деятельности SANG»',
+      'раздел: свод — «Глава I» различается законом (у SANG одна глава — хватит закона), «Глава II» одна, у главы без номера метки нет: ' + tags('law:svod', '1'));
+    ok(tags('law:svod', '2') === '«О деятельности EMS» | «О деятельности SANG»', 'раздел: ст. 2 — достаточно закона: ' + tags('law:svod', '2'));
+    ok(!ix.docs.filter((d) => d.code_id === 'law:uk').some((d) => d.chTag), 'раздел: сквозная нумерация УК — меток нет');
+    ok(tags('law:zg', '1') === 'гл. I, разд. 1 | гл. I, разд. 2', 'раздел: «Глава I — Раздел 2» → «гл. I, разд. 2»: ' + tags('law:zg', '1'));
+    ok(tags('law:zg', '5') === 'гл. VI, «Ордера» | гл. VI, «Положение об актах»', 'раздел: две «Главы VI» — по названию: ' + tags('law:zg', '5'));
+    ok(tags('law:zg', '7') === 'гл. 2.1 | гл. 2.2', 'раздел: «Глава 2.1» — своя глава, не вторая: ' + tags('law:zg', '7'));
+    const ems = ix.docs.filter((d) => d.code_id === 'law:svod' && d.num === '1')[1];
+    ok(ems.part === 'Закон «О деятельности EMS»' && ems.loc === 'Закон «О деятельности EMS» › Глава I. Общие положения', 'раздел: у статьи раздел и место главы: ' + ems.loc);
+    const g = JSON.stringify(ix.gather('задачи EMS спасать жизни', null, {}));
+    ok(/СЗ ст\. 1 \(«О деятельности EMS», гл\. I\)\]/.test(g), 'раздел: подборка пишет «СЗ ст. 1 («О деятельности EMS», гл. I)»');
+    const cr = ix.citeRefs('ПК; СЗ ст. 1 («О деятельности SANG», гл. I); СЗ ст. 1 («о деятельности ems», гл. 1); СЗ ст. 1 (гл. I); ' +
+      'СЗ ст. 1 («О деятельности SANG», гл. II); ЗГ ст. 1 (гл. I, разд. 2); ЗГ ст. 1 (разд. 2); ЗГ ст. 5 (гл. VI, «Положение об актах»); ЗГ ст. 7 (гл. 2.2); ЗГ ст. 7 (гл. 2)');
+    const by = (l) => cr.filter((c) => c.label === l)[0] || {};
+    ok(by('СЗ 1 («О деятельности SANG», гл. I)').ok && by('СЗ 1 («О деятельности SANG», гл. I)').doc.title === 'Задачи SANG', 'раздел: ссылка с законом и главой — своя статья');
+    ok(by('СЗ 1 («о деятельности ems», гл. 1)').ok && by('СЗ 1 («о деятельности ems», гл. 1)').doc.title === 'Задачи EMS' &&
+      by('СЗ 1 («о деятельности ems», гл. 1)').ch === '«О деятельности EMS», гл. I', 'раздел: регистр и «гл. 1» = «гл. I», метка — как в базе');
+    ok(by('СЗ 1 (гл. I)').ok, 'раздел: «(гл. I)» без закона — не выдумана (такая глава есть), открывается первая подходящая');
+    ok(by('СЗ 1 («О деятельности SANG», гл. II)').ok === false, 'раздел: глава, которой у этого закона нет, — выдуманная ссылка');
+    ok(by('ЗГ 1 (гл. I, разд. 2)').doc.title === 'Допуск' && by('ЗГ 1 (разд. 2)').doc.title === 'Допуск', 'раздел: «(гл. I, разд. 2)» и «(разд. 2)»');
+    ok(by('ЗГ 5 (гл. VI, «Положение об актах»)').doc.title === 'Акт', 'раздел: по названию главы');
+    ok(by('ЗГ 7 (гл. 2.2)').doc.title === 'Суд' && by('ЗГ 7 (гл. 2)').ok === false, 'раздел: «гл. 2.2» — своя, «гл. 2» такой нет');
+    const cp = ix.checkParts('ГЛАВНОЕ: СЗ ст. 2 («О деятельности EMS») ч. 2 — x\nТАКЖЕ: СЗ ст. 2 («О деятельности SANG») ч. 2 — y');
+    ok(/СЗ ст\. 2 \(«О деятельности EMS»\) ч\. 2 — x/.test(cp.text) && /SANG»\) — y/.test(cp.text) && cp.dropped.length === 1,
+      'раздел: часть ищется в статье названного закона: ' + JSON.stringify(cp));
+    const rb = await PA.ask({ index: ix, llm: fake(['{"kind":"qualify","read":[],"terms":["EMS"]}', 'ГЛАВНОЕ: [СЗ ст. 1 («О деятельности EMS», гл. I)] — x'], []), sys: SYS, question: 'задачи EMS', overlay: true });
+    ok(/ГЛАВНОЕ: СЗ ст\. 1 \(«О деятельности EMS», гл\. I\) — x/.test(rb.text) && rb.cites[0].ok, 'раздел: скобки сняты, ссылка с законом сверена: ' + rb.text);
+    const toc = ix.toc().text;
+    ok(/О деятельности EMS › Глава I\. Общие положения/.test(toc) && /О деятельности SANG › Глава I/.test(toc) && /; 3 Полномочия/.test(toc), 'раздел: в оглавлении повторённая глава — с разделом, неповторённая — как была: ' + toc.split('\n')[1]);
+    // окно и движок — одна метка: lawLocs на исходном законе
+    const L = PA.lawLocs(codes['law:zg']);
+    const a5 = codes['law:zg'].parts[0].chapters[3].articles[0];
+    ok(L.byArt.get(a5).tag === 'гл. VI, «Положение об актах»' && PA.locMatch(L.byArt.get(a5).comps, 'гл. 6, «положение об актах.»'), 'раздел: lawLocs = метка индекса, сверка без регистра и точки');
+    ok(PA.tagIn('ПК ст.1 (разд. II, гл. I)').tag === 'разд. II, гл. I' && !PA.tagIn('УК ст. 1 (см. ниже)'), 'раздел: метка в скобках узнаётся, чужие скобки — нет');
+    ok(/\(разд\. II, гл\. I\)/.test(SYS.ai) && /\(разд\. II, гл\. I\)/.test(SYS.overlay) && /\(разд\. II, гл\. I\)/.test(SYS.case), 'раздел: промпты знают метку с разделом');
+  }
+
   // ── ответ потоком (04.12.2026): onPartial получает растущий текст основного ответа ──
   {
     const sv0 = servers.includes('orlando') ? 'orlando' : servers[0];
@@ -261,6 +381,20 @@ function fake(answers, log) {
     const calls2 = [];
     await PA.ask({ index: ix, llm: async (s, u, o) => { calls2.push(!!o); return calls2.length === 1 ? '{"kind":"qualify"}' : 'ОТВЕТ: так.'; }, sys: SYS, question: 'угон', overlay: true });
     ok(calls2.every((x) => !x), 'без onPartial (Alt+Q) — без потока');
+  }
+
+  // «…ордеров штата San-Andreas» теряло последнюю «в» (16.12.2026): у каждого слова короткого названия — пара в полном
+  {
+    ok(PA.cleanTitle('Закон "О системе ордеров штата San-Andreas"') === 'Закон О системе ордеров' && PA.cleanTitle('Закон «Об охоте в штате Сан-Андреас»') === 'Закон Об охоте', 'короткое название: «штата San-Andreas» снято, слово перед ним целое');
+    const dir = path.join(__dirname, '..', 'data'), bad = [];
+    for (const f of fs.readdirSync(dir).filter((x) => /\.json$/.test(x) && x !== 'manifest.json')) {
+      const laws = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
+      for (const k of Object.keys(laws)) {
+        const t = String(laws[k].title || ''), words = new Set(t.toLowerCase().split(/[^а-яёa-z0-9№]+/i));
+        if (PA.cleanTitle(t).toLowerCase().split(/[^а-яёa-z0-9№]+/i).some((w) => w && !words.has(w))) bad.push(f + ': ' + t);
+      }
+    }
+    ok(!bad.length, 'короткие названия всей базы — ни одного обрезанного слова' + (bad.length ? ': ' + bad.slice(0, 3).join('; ') : ''));
   }
 
   let err = null;

@@ -5,7 +5,7 @@
  *
  * Запуск: node test/video_time_test.js
  */
-const VT = require('../video_time.js');
+const VT = require('../bodycam/video_time.js');
 
 let fails = 0;
 function ok(cond, what) {

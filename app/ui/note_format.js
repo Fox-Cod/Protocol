@@ -8,8 +8,14 @@
  * друг в друга; подключён и в sticker.html, и в lumen.html.
  *
  * canon() — очистка и единая форма. Пропускает только разрешённое (b, i, u,
- * ul, ol, li, h3, div, br и text-align:center у блока); всё прочее — текстом.
- * Из чужого HTML не проходит ни скрипт, ни картинка, ни ссылка, ни стиль.
+ * ul, ol, li, h3, div, br, text-align:center у блока и цвет текста); всё прочее —
+ * текстом. Из чужого HTML не проходит ни скрипт, ни картинка, ни ссылка, ни стиль.
+ *
+ * Цвет текста (09.12.2026): только `<span style="color:#rrggbb">` вокруг текста —
+ * цвет переписывается шестнадцатеричным числом, поэтому через него ничего, кроме
+ * цвета, не пройдёт. Вложенные цвета сводятся к действующему (внутренний главнее),
+ * NO_COLOR («без цвета») снимает цвет и внутри цветного. Соседние куски одного цвета
+ * склеиваются — у одной и той же заметки одна запись.
  * Единая форма нужна звёздочке: одна и та же заметка, открытая из избранного,
  * даёт ту же строку — значит «уже в избранном».
  *
@@ -44,26 +50,52 @@
 		return out;
 	}
 
-	// строка из детей узла; inBlock — уже внутри блока (div/h3/li)
-	function inline(nodes) {
+	// ── цвет текста ──
+	// «без цвета»: окно красит им выделенное, очистка его выбрасывает — так цвет
+	// снимается и внутри цветного куска (inherit Chromium записал бы как есть)
+	var NO_COLOR = '#010203';
+	function hex2(n) { n = Math.max(0, Math.min(255, Math.round(+n))); return (n < 16 ? '0' : '') + n.toString(16); }
+	// «#abc», «#aabbcc», «rgb(1, 2, 3)», «rgba(1,2,3,.5)» → «#rrggbb»; прочее — ''
+	function hexColor(v) {
+		var s = String(v || '').trim().toLowerCase(), m;
+		if ((m = /^#([0-9a-f]{6})$/.exec(s))) return '#' + m[1];
+		if ((m = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/.exec(s))) return '#' + m[1] + m[1] + m[2] + m[2] + m[3] + m[3];
+		if ((m = /^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*(?:,\s*[\d.]+\s*)?\)$/.exec(s))) return '#' + hex2(m[1]) + hex2(m[2]) + hex2(m[3]);
+		return '';
+	}
+	// цвет, который ставит сам узел (null — не ставит: «inherit», мусор, нет стиля)
+	function colorOf(el) {
+		var c = el.tagName === 'FONT' ? el.getAttribute('color') : (el.style && el.style.color);
+		return hexColor(c) || null;
+	}
+	function paint(t, color) { return color && color !== NO_COLOR ? '<span style="color:' + color + '">' + t + '</span>' : t; }
+	// соседние куски одного цвета — один
+	function mergeColors(s) {
+		var re = /<span style="color:(#[0-9a-f]{6})">([^<]*)<\/span><span style="color:\1">/g, prev;
+		do { prev = s; s = s.replace(re, '<span style="color:$1">$2'); } while (s !== prev);
+		return s;
+	}
+
+	// строка из детей узла; color — действующий цвет текста (от предков)
+	function inline(nodes, color) {
 		var out = '';
 		for (var i = 0; i < nodes.length; i++) {
 			var n = nodes[i];
-			if (n.nodeType === 3) { out += esc(n.nodeValue); continue; }
+			if (n.nodeType === 3) { if (n.nodeValue) out += paint(esc(n.nodeValue), color); continue; }
 			if (n.nodeType !== 1) continue;
 			var tag = n.tagName;
 			if (tag === 'BR') { out += '<br>'; continue; }
-			if (INLINE[tag]) { var x = inline(n.childNodes); if (x) out += '<' + INLINE[tag] + '>' + x + '</' + INLINE[tag] + '>'; continue; }
+			if (INLINE[tag]) { var x = inline(n.childNodes, color); if (x) out += '<' + INLINE[tag] + '>' + x + '</' + INLINE[tag] + '>'; continue; }
 			if (tag === 'SPAN' || tag === 'FONT') {
-				var tags = tag === 'SPAN' ? spanTags(n) : [], y = inline(n.childNodes);
+				var own = colorOf(n), tags = tag === 'SPAN' ? spanTags(n) : [], y = inline(n.childNodes, own || color);
 				for (var k = tags.length - 1; k >= 0; k--) y = '<' + tags[k] + '>' + y + '</' + tags[k] + '>';
 				out += y; continue;
 			}
 			if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'TEMPLATE' || tag === 'IMG' || tag === 'IFRAME' || tag === 'OBJECT') continue;
 			// блок внутри строки (div в li и т. п.) — его текст той же строкой
-			out += inline(n.childNodes);
+			out += inline(n.childNodes, color);
 		}
-		return out;
+		return mergeColors(out);
 	}
 
 	function list(el) {
@@ -190,5 +222,6 @@
 		return t + '\u0001' + canon(html || fromText(text));
 	}
 
-	root.NoteFmt = { canon: canon, canonInline: canonInline, inlineText: inlineText, fromText: fromText, toText: toText, key: key, esc: esc };
+	root.NoteFmt = { canon: canon, canonInline: canonInline, inlineText: inlineText, fromText: fromText, toText: toText, key: key, esc: esc,
+		hexColor: hexColor, NO_COLOR: NO_COLOR };
 })(typeof window !== 'undefined' ? window : this);

@@ -1,6 +1,6 @@
 {
- "version": 2,
- "made": "2026-11-03",
+ "version": 3,
+ "made": "2026-12-12",
  "python": {
   "version": "3.14.7",
   "file": "python-3.14.7-embed-amd64.zip",
@@ -19,6 +19,104 @@
  },
  "wheels": {
   "base": [
+   {
+    "name": "cffi",
+    "version": "2.1.1",
+    "file": "cffi-2.1.1-cp314-cp314-win_amd64.whl",
+    "url": "https://files.pythonhosted.org/packages/a7/06/1c3e01e3ba14c39f6d10bfbac52753b7e22259e38088e5cfe1d704918690/cffi-2.1.1-cp314-cp314-win_amd64.whl",
+    "size": 187949,
+    "sha256": "3222ba5d678f80a030e6afbcc33dc1ae5cb45facabb61cee2c7016b8432fde48"
+   },
+   {
+    "name": "flatbuffers",
+    "version": "25.12.19",
+    "file": "flatbuffers-25.12.19-py2.py3-none-any.whl",
+    "url": "https://files.pythonhosted.org/packages/e8/2d/d2a548598be01649e2d46231d151a6c56d10b964d94043a335ae56ea2d92/flatbuffers-25.12.19-py2.py3-none-any.whl",
+    "size": 26661,
+    "sha256": "7634f50c427838bb021c2d66a3d1168e9d199b0607e6329399f04846d42e20b4"
+   },
+   {
+    "name": "numpy",
+    "version": "2.5.3",
+    "file": "numpy-2.5.3-cp314-cp314-win_amd64.whl",
+    "url": "https://files.pythonhosted.org/packages/a4/73/d2c08231e4fde7e415501fd02c715d96e98599b2d8384445933944152984/numpy-2.5.3-cp314-cp314-win_amd64.whl",
+    "size": 12698179,
+    "sha256": "2c25dfa72943e4336ddb6b0ee4277b47a0c85bede0807530ec68103bf58e2c10"
+   },
+   {
+    "name": "onnx-asr",
+    "version": "0.12.0",
+    "file": "onnx_asr-0.12.0-py3-none-any.whl",
+    "url": "https://files.pythonhosted.org/packages/6a/60/2fa469a2ee674c35ab48821a1039762ae7b9d0b88188ac1012e779477f76/onnx_asr-0.12.0-py3-none-any.whl",
+    "size": 3980006,
+    "sha256": "5e7ceca454609819ea7833f61e2302e0c8f6ece4f8a78b66c5daba53cb51de4a"
+   },
+   {
+    "name": "onnxruntime",
+    "version": "1.30.0",
+    "file": "onnxruntime-1.30.0-cp314-cp314-win_amd64.whl",
+    "url": "https://files.pythonhosted.org/packages/4d/0a/748b86000fbf9518b5dfc5bdc1b924eeaca976203740fd9d30649e568ee6/onnxruntime-1.30.0-cp314-cp314-win_amd64.whl",
+    "size": 14675319,
+    "sha256": "3bdd1752a8502ac1a7ccc6e878d16db6943df574d54ed7f01058a6806ae05be4"
+   },
+   {
+    "name": "packaging",
+    "version": "26.3",
+    "file": "packaging-26.3-py3-none-any.whl",
+    "url": "https://files.pythonhosted.org/packages/63/34/ba1c580383c9eada3711951fef0795c80b829a078d72188184bcab9dd527/packaging-26.3-py3-none-any.whl",
+    "size": 129956,
+    "sha256": "d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c"
+   },
+   {
+    "name": "protobuf",
+    "version": "7.36.1",
+    "file": "protobuf-7.36.1-cp310-abi3-win_amd64.whl",
+    "url": "https://files.pythonhosted.org/packages/db/37/155788a0d8daded960375af604202805308169f9b859419ea0aa370946e2/protobuf-7.36.1-cp310-abi3-win_amd64.whl",
+    "size": 456518,
+    "sha256": "51139351435d9b43d88a55eaa49fb6f737fbb478fb0cbf2cf694d1a04a9d3363"
+   },
+   {
+    "name": "pycparser",
+    "version": "3.0",
+    "file": "pycparser-3.0-py3-none-any.whl",
+    "url": "https://files.pythonhosted.org/packages/0c/c3/44f3fbbfa403ea2a7c779186dc20772604442dde72947e7d01069cbe98e3/pycparser-3.0-py3-none-any.whl",
+    "size": 48172,
+    "sha256": "b727414169a36b7d524c1c3e31839a521725078d7b2ff038656844266160a992"
+   },
+   {
+    "name": "sherpa_onnx",
+    "version": "2.0.1",
+    "file": "sherpa_onnx-2.0.1-cp314-cp314-win_amd64.whl",
+    "url": "https://files.pythonhosted.org/packages/26/b0/0d0609ef69dfd690b9b470024eedf0b418262b0d0ef465b98504854e4316/sherpa_onnx-2.0.1-cp314-cp314-win_amd64.whl",
+    "size": 2241664,
+    "sha256": "4aa2668fa24aa3223bae9d1363aa3274ef2201f2f1560542b6d3c282130a3831"
+   },
+   {
+    "name": "sherpa-onnx-core",
+    "version": "2.0.1",
+    "file": "sherpa_onnx_core-2.0.1-py3-none-win_amd64.whl",
+    "url": "https://files.pythonhosted.org/packages/68/ea/8f02cc34c19d956697dda2f2c470c14cd6b7af77f3ae855c514a86039b68/sherpa_onnx_core-2.0.1-py3-none-win_amd64.whl",
+    "size": 16663244,
+    "sha256": "08890e9ea23ed2f59f81d5840c63b6b5cc8674d0f6e48d9069126a848aa0e022"
+   },
+   {
+    "name": "SoundCard",
+    "version": "0.4.6",
+    "file": "soundcard-0.4.6-py3-none-any.whl",
+    "url": "https://files.pythonhosted.org/packages/4c/be/eb381e700a61b4ce899e14850d7ae78f9600fd2f8b58b4c52b8714e81917/soundcard-0.4.6-py3-none-any.whl",
+    "size": 43939,
+    "sha256": "ab44b8c1033ac6ec49c5d618ce096dab9b60c7d7a427c92bef15856e5ebb3e09"
+   },
+   {
+    "name": "sounddevice",
+    "version": "0.5.6",
+    "file": "sounddevice-0.5.6-py3-none-win_amd64.whl",
+    "url": "https://files.pythonhosted.org/packages/8d/3e/cbc593c31a5f0d817b3fe97e64aa8461bd0f55cb07b67ce1b776296ae336/sounddevice-0.5.6-py3-none-win_amd64.whl",
+    "size": 1009630,
+    "sha256": "7f4162f514f007b0bf25a3ccfed3f1705bc2ec311888a90232729eec4f57a4f4"
+   }
+  ],
+  "whisper": [
    {
     "name": "anyio",
     "version": "4.15.1",
@@ -42,14 +140,6 @@
     "url": "https://files.pythonhosted.org/packages/0b/a7/71ac2cff56fec219ed242bb11b8efb69fcc4bec75db06fb7bfe35de520e6/certifi-2026.7.22-py3-none-any.whl",
     "size": 136983,
     "sha256": "62f22742b58a1a33014a2b6b706588a8d7e2a88ae7bd1a6ebe8c992928483775"
-   },
-   {
-    "name": "cffi",
-    "version": "2.1.1",
-    "file": "cffi-2.1.1-cp314-cp314-win_amd64.whl",
-    "url": "https://files.pythonhosted.org/packages/a7/06/1c3e01e3ba14c39f6d10bfbac52753b7e22259e38088e5cfe1d704918690/cffi-2.1.1-cp314-cp314-win_amd64.whl",
-    "size": 187949,
-    "sha256": "3222ba5d678f80a030e6afbcc33dc1ae5cb45facabb61cee2c7016b8432fde48"
    },
    {
     "name": "click",
@@ -90,14 +180,6 @@
     "url": "https://files.pythonhosted.org/packages/cc/06/4f138f618dbea66803291274f228f01daf29f306fe8b96bc30dab765df75/filelock-3.32.6-py3-none-any.whl",
     "size": 100189,
     "sha256": "3f16ecd0117feae0dfc147e8c62eb5daeccd8bd800378c3ddf416de9b4feb6b1"
-   },
-   {
-    "name": "flatbuffers",
-    "version": "25.12.19",
-    "file": "flatbuffers-25.12.19-py2.py3-none-any.whl",
-    "url": "https://files.pythonhosted.org/packages/e8/2d/d2a548598be01649e2d46231d151a6c56d10b964d94043a335ae56ea2d92/flatbuffers-25.12.19-py2.py3-none-any.whl",
-    "size": 26661,
-    "sha256": "7634f50c427838bb021c2d66a3d1168e9d199b0607e6329399f04846d42e20b4"
    },
    {
     "name": "fsspec",
@@ -156,100 +238,12 @@
     "sha256": "815e7be7a7806d54abb586dc943addc79e8b2ee16915059658cbeff4b1b43bf4"
    },
    {
-    "name": "numpy",
-    "version": "2.5.3",
-    "file": "numpy-2.5.3-cp314-cp314-win_amd64.whl",
-    "url": "https://files.pythonhosted.org/packages/a4/73/d2c08231e4fde7e415501fd02c715d96e98599b2d8384445933944152984/numpy-2.5.3-cp314-cp314-win_amd64.whl",
-    "size": 12698179,
-    "sha256": "2c25dfa72943e4336ddb6b0ee4277b47a0c85bede0807530ec68103bf58e2c10"
-   },
-   {
-    "name": "onnx-asr",
-    "version": "0.12.0",
-    "file": "onnx_asr-0.12.0-py3-none-any.whl",
-    "url": "https://files.pythonhosted.org/packages/6a/60/2fa469a2ee674c35ab48821a1039762ae7b9d0b88188ac1012e779477f76/onnx_asr-0.12.0-py3-none-any.whl",
-    "size": 3980006,
-    "sha256": "5e7ceca454609819ea7833f61e2302e0c8f6ece4f8a78b66c5daba53cb51de4a"
-   },
-   {
-    "name": "onnxruntime",
-    "version": "1.30.0",
-    "file": "onnxruntime-1.30.0-cp314-cp314-win_amd64.whl",
-    "url": "https://files.pythonhosted.org/packages/4d/0a/748b86000fbf9518b5dfc5bdc1b924eeaca976203740fd9d30649e568ee6/onnxruntime-1.30.0-cp314-cp314-win_amd64.whl",
-    "size": 14675319,
-    "sha256": "3bdd1752a8502ac1a7ccc6e878d16db6943df574d54ed7f01058a6806ae05be4"
-   },
-   {
-    "name": "packaging",
-    "version": "26.3",
-    "file": "packaging-26.3-py3-none-any.whl",
-    "url": "https://files.pythonhosted.org/packages/63/34/ba1c580383c9eada3711951fef0795c80b829a078d72188184bcab9dd527/packaging-26.3-py3-none-any.whl",
-    "size": 129956,
-    "sha256": "d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c"
-   },
-   {
-    "name": "protobuf",
-    "version": "7.36.1",
-    "file": "protobuf-7.36.1-cp310-abi3-win_amd64.whl",
-    "url": "https://files.pythonhosted.org/packages/db/37/155788a0d8daded960375af604202805308169f9b859419ea0aa370946e2/protobuf-7.36.1-cp310-abi3-win_amd64.whl",
-    "size": 456518,
-    "sha256": "51139351435d9b43d88a55eaa49fb6f737fbb478fb0cbf2cf694d1a04a9d3363"
-   },
-   {
-    "name": "pycparser",
-    "version": "3.0",
-    "file": "pycparser-3.0-py3-none-any.whl",
-    "url": "https://files.pythonhosted.org/packages/0c/c3/44f3fbbfa403ea2a7c779186dc20772604442dde72947e7d01069cbe98e3/pycparser-3.0-py3-none-any.whl",
-    "size": 48172,
-    "sha256": "b727414169a36b7d524c1c3e31839a521725078d7b2ff038656844266160a992"
-   },
-   {
     "name": "PyYAML",
     "version": "6.0.3",
     "file": "pyyaml-6.0.3-cp314-cp314-win_amd64.whl",
     "url": "https://files.pythonhosted.org/packages/23/20/bb6982b26a40bb43951265ba29d4c246ef0ff59c9fdcdf0ed04e0687de4d/pyyaml-6.0.3-cp314-cp314-win_amd64.whl",
     "size": 156429,
     "sha256": "4a2e8cebe2ff6ab7d1050ecd59c25d4c8bd7e6f400f5f82b96557ac0abafd0ac"
-   },
-   {
-    "name": "sherpa_onnx",
-    "version": "2.0.1",
-    "file": "sherpa_onnx-2.0.1-cp314-cp314-win_amd64.whl",
-    "url": "https://files.pythonhosted.org/packages/26/b0/0d0609ef69dfd690b9b470024eedf0b418262b0d0ef465b98504854e4316/sherpa_onnx-2.0.1-cp314-cp314-win_amd64.whl",
-    "size": 2241664,
-    "sha256": "4aa2668fa24aa3223bae9d1363aa3274ef2201f2f1560542b6d3c282130a3831"
-   },
-   {
-    "name": "sherpa-onnx-core",
-    "version": "2.0.1",
-    "file": "sherpa_onnx_core-2.0.1-py3-none-win_amd64.whl",
-    "url": "https://files.pythonhosted.org/packages/68/ea/8f02cc34c19d956697dda2f2c470c14cd6b7af77f3ae855c514a86039b68/sherpa_onnx_core-2.0.1-py3-none-win_amd64.whl",
-    "size": 16663244,
-    "sha256": "08890e9ea23ed2f59f81d5840c63b6b5cc8674d0f6e48d9069126a848aa0e022"
-   },
-   {
-    "name": "SoundCard",
-    "version": "0.4.6",
-    "file": "soundcard-0.4.6-py3-none-any.whl",
-    "url": "https://files.pythonhosted.org/packages/4c/be/eb381e700a61b4ce899e14850d7ae78f9600fd2f8b58b4c52b8714e81917/soundcard-0.4.6-py3-none-any.whl",
-    "size": 43939,
-    "sha256": "ab44b8c1033ac6ec49c5d618ce096dab9b60c7d7a427c92bef15856e5ebb3e09"
-   },
-   {
-    "name": "sounddevice",
-    "version": "0.5.6",
-    "file": "sounddevice-0.5.6-py3-none-win_amd64.whl",
-    "url": "https://files.pythonhosted.org/packages/8d/3e/cbc593c31a5f0d817b3fe97e64aa8461bd0f55cb07b67ce1b776296ae336/sounddevice-0.5.6-py3-none-win_amd64.whl",
-    "size": 1009630,
-    "sha256": "7f4162f514f007b0bf25a3ccfed3f1705bc2ec311888a90232729eec4f57a4f4"
-   },
-   {
-    "name": "soundfile",
-    "version": "0.14.0",
-    "file": "soundfile-0.14.0-py2.py3-none-win_amd64.whl",
-    "url": "https://files.pythonhosted.org/packages/ed/97/b39c18ac1df45e755ca22b8b00e872929da5d107998a207a5e4ac831bfda/soundfile-0.14.0-py2.py3-none-win_amd64.whl",
-    "size": 1021480,
-    "sha256": "299491d3499460fb1b74bb4bd78b57ffc2d243a5fafa7b6ec1b264875c78453e"
    },
    {
     "name": "tokenizers",

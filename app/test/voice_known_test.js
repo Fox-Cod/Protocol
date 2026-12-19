@@ -3,7 +3,7 @@
 //   npm run test:known
 'use strict';
 const fs = require('fs'), os = require('os'), path = require('path');
-const VK = require('../voice_known');
+const VK = require('../bodycam/voice_known');
 
 let fails = 0;
 function ok(c, name) { if (!c) { fails++; console.log('  ПРОВАЛ  ' + name); } else console.log('  ок      ' + name); }

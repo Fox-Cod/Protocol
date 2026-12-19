@@ -15,13 +15,19 @@
 'use strict';
 const path = require('path'), fs = require('fs'), os = require('os');
 const { app, BrowserWindow, ipcMain, globalShortcut } = require('electron');
+// настоящую игру на этом ПК не ищем и фокус ей не отдаём
+let looks = 0;
+require('electron').desktopCapturer.getSources = async () => { looks++; return []; };
+// обычные клавиши не занимаем: настоящее Ctrl+D человека за этим ПК переключало режим посреди проверки
+const realReg = globalShortcut.register.bind(globalShortcut);
+globalShortcut.register = (a, f) => (/Ctrl\+Alt\+Shift/.test(a) ? realReg(a, f) : true);
 const APP = path.join(__dirname, '..');
 const OUT = path.join(os.tmpdir(), 'protocol_focus_test.txt');
 const UD = path.join(os.tmpdir(), 'protocol_focus_userdata');
 fs.mkdirSync(UD, { recursive: true });
 fs.writeFileSync(path.join(UD, 'privacy.json'), JSON.stringify({ autoUpdate: false, stats: false }));
 app.setPath('userData', UD);
-process.chdir(APP);
+process.chdir(APP); app.setAppPath(APP);   // заметка грузится от папки приложения
 const M = require(path.join(APP, 'main.js'));
 
 const log = []; let fails = 0;
@@ -42,6 +48,10 @@ app.whenReady().then(async () => {
 		// тестового запуска она — папка этого скрипта
 		await main.loadFile(path.join(APP, 'lumen.html'));
 		await wait(2000);
+		// кто и когда переключал режим — в вывод, если проверка упала: режим изредка выключался сам посреди прогона
+		const flips = [], realSend = main.webContents.send.bind(main.webContents);
+		main.webContents.send = (ch, v) => { if (ch === 'nofocus-restored') flips.push((v ? 'вкл ' : 'выкл ') + (new Error().stack.split('\n').slice(2, 6).map((x) => (/(\w+\.js:\d+)/.exec(x) || ['', '?'])[1]).join(' < '))); return realSend(ch, v); };
+		process.on('exit', () => { if (fails) console.log('режим переключали:\n  ' + flips.join('\n  ')); });
 		const ui = (js) => main.webContents.executeJavaScript(js);
 		const uiFocus = () => ui("!!document.querySelector('.app.focusmode')");
 
@@ -60,15 +70,73 @@ app.whenReady().then(async () => {
 		const orig = scene.setIgnoreMouseEvents.bind(scene);
 		scene.setIgnoreMouseEvents = (v, o) => { calls.push(v); return orig(v, o); };
 		ok(await scene.webContents.executeJavaScript("document.body.classList.contains('nofocus')"), 'Bodycam: окно знает про фокус');
-		// в фокусе — только синий контур, как у заметок; окно в остальном то же
-		ok(await scene.webContents.executeJavaScript("/59, 130, 246/.test(getComputedStyle(document.getElementById('panel')).borderTopColor) && !document.getElementById('fchip') && getComputedStyle(document.getElementById('closeBtn')).display !== 'none'"),
-			'Bodycam: в фокусе синий контур, без лишней плашки, окно как было');
+		// в фокусе рамка уходит, внизу — синяя чёрточка (focus_mark.js); окно в остальном то же
+		ok(await scene.webContents.executeJavaScript("/, 0\\)$/.test(getComputedStyle(document.getElementById('panel')).borderTopColor) && getComputedStyle(document.querySelector('#focusmark > i')).display === 'block' && !document.getElementById('fchip') && getComputedStyle(document.getElementById('closeBtn')).display !== 'none'"),
+			'Bodycam: в фокусе рамки нет, внизу синяя чёрточка, без лишней плашки, окно как было');
 		ipcMain.emit('scene-mouse-through', fake, false);
 		ok(calls.indexOf(false) === -1, 'Bodycam: в фокусе окно не забирает мышь, даже если просит');
 
+		// Protocol, ставший «поверх всех», не закрывает заметки и окна поверх игры (жалоба 16.12.2026)
+		ipcMain.emit('win-nofocus', fake, false); await wait(200);
+		await ui("window.winAPI.createStickerWith({ title: 'проба', text: 'текст' }); 1"); await wait(600);
+		const note = BrowserWindow.getAllWindows().find((w) => w.getSize()[0] === 280 && w !== main && w !== scene);
+		const seq = []; let level = '';
+		[[main, 'P', 'setAlwaysOnTop'], [scene, 'B', 'moveTop'], [note, 'Z', 'moveTop']].forEach(([w, n, f]) => { const was = w[f].bind(w); w[f] = (...a) => { if (n === 'P') level = a[0] ? a[1] : ''; if (f === 'moveTop' || a[0]) seq.push(n); return was(...a); }; });
+		ipcMain.emit('win-nofocus', fake, true); await wait(300);
+		ok(seq.lastIndexOf('P') >= 0 && seq.lastIndexOf('Z') > seq.lastIndexOf('P') && seq.lastIndexOf('B') > seq.lastIndexOf('P'), 'заметка и Bodycam остаются над Protocol: ' + seq.join(' '));
+		// то же — кнопка-булавка «поверх всех»
+		ipcMain.emit('win-nofocus', fake, false); await wait(200); seq.length = 0;
+		ipcMain.emit('win-top', fake, true); await wait(150);
+		ok(seq.lastIndexOf('P') >= 0 && seq.lastIndexOf('Z') > seq.lastIndexOf('P') && seq.lastIndexOf('B') > seq.lastIndexOf('P'), 'закрепили Protocol — заметка и Bodycam над ним: ' + seq.join(' '));
+		// уровень обязателен: без него Windows ставит окно ЗА панель задач, а под полноэкранной игрой та сама не «поверх всех».
+		// На невидимом рабочем столе (tools/quiet.js) панели нет, поэтому одного isAlwaysOnTop() мало
+		ok(main.isAlwaysOnTop() && level === 'screen-saver', 'булавка держит окно «поверх всех» и над полноэкранной программой: ' + level);
+		ipcMain.emit('win-top', fake, false); await wait(100);
+		ipcMain.emit('win-nofocus', fake, true); await wait(300);
+		note.destroy();
+
+		// Полоска у верхнего края экрана — одна на все окна: есть, пока есть хоть одно окно поверх игры
+		const tab = () => { const t = M.focusTab(); return !!t && t.isVisible() && M.focusTabLevel(); };
+		const scr = require('electron').screen.getDisplayMatching(scene.getBounds()).bounds;
+		await wait(600);
+		const t = M.focusTab(), tb = t && t.getBounds();
+		ok(tab() === 1 && Math.abs(tb.x + tb.width / 2 - scr.x - scr.width / 2) <= 1 && tb.y === scr.y, 'полоска у верхнего края экрана по центру: ' + JSON.stringify(tb));
+		ok(t && !t.isFocusable() && t.isAlwaysOnTop(), 'полоска фокус не берёт и стоит поверх игры');
+		M.hideAllToggle(); await wait(500); const t1 = tab();
+		M.hideAllToggle(); await wait(700); const t2 = tab();
+		ok(t1 === false && t2 === 1, 'Alt+H — полоска прячется и возвращается вместе с окнами');
+		ipcMain.emit('win-nofocus', fake, false); await wait(500); const t3 = tab();
+		scene.hide(); ipcMain.emit('win-minimize', fake); await wait(300); M.toggleFocusMode(); await wait(600); const t4 = tab();
+		scene.showInactive(); await wait(600); const t5 = tab();
+		ok(t3 === false && t4 === false && t5 === 1, 'режим выключен или окон на экране нет — полоски нет; показали Bodycam — есть', [t3, t4, t5]);
+		main.restore(); await wait(700); ipcMain.emit('win-nofocus', fake, true); await wait(300);
+
+		// Окно открыли или вернули, когда режим уже включён, — линия знака бежит на глазах (жалоба 16.12.2026 «иногда анимации нет»)
+		const ran = async (re, act, not) => {      // сколько мс линия была видна в показанном окне
+			await act(); let ms = 0, was = 0;
+			for (const t0 = Date.now(); Date.now() - t0 < 4500;) {
+				const w = BrowserWindow.getAllWindows().find((x) => re.test(x.webContents.getURL()) && x !== not);
+				const run = w && w.isVisible() && !w.webContents.isLoading() && await w.webContents.executeJavaScript("!!document.querySelector('#focusmark > svg')").catch(() => false);
+				if (run && was) ms += Date.now() - was;
+				was = run ? Date.now() : 0; await wait(25);
+				if (!run && ms > 600) break;
+			}
+			return ms;
+		};
+		const S1 = /sticker\.html/, MM = /memo\.html/, SC = /scene-overlay/;
+		const seen = {
+			'заметка': await ran(S1, () => ui("window.winAPI.createStickerWith({ title: 'вторая', text: 'текст' }); 1")),
+			'памятка': await ran(MM, () => ui("window.winAPI.openMemo(true); 1")),
+			'памятка снова': await ran(MM, async () => { await ui("window.winAPI.openMemo(false); 1"); await wait(300); await ui("window.winAPI.openMemo(true); 1"); }),
+			'Bodycam снова': await ran(SC, async () => { scene.hide(); await wait(200); scene.showInactive(); }),
+			'заметка после Alt+H': await ran(S1, async () => { M.hideAllToggle(); await wait(300); M.hideAllToggle(); }),
+		};
+		for (const k in seen) ok(seen[k] > 600, 'открыто в «Фокусе» — линия бежит: ' + k + ', ' + seen[k] + ' мс');
+		BrowserWindow.getAllWindows().filter((w) => S1.test(w.webContents.getURL()) || MM.test(w.webContents.getURL())).forEach((w) => w.destroy());
+
 		// 3. перезагрузка интерфейса не теряет режим
 		main.webContents.reload();
-		await wait(2500);
+		await wait(1500); for (let i = 0; i < 40 && !(await uiFocus().catch(() => false)); i++) await wait(100);
 		ok(await uiFocus(), 'после перезагрузки окна режим по-прежнему виден включённым');
 
 		// 4. выключение
@@ -114,7 +182,7 @@ app.whenReady().then(async () => {
 		ipcMain.emit('scene-resize', fake, { dw: 40, dh: 30 });
 		await wait(150);
 		b = scene.getBounds();
-		ok(b.width === 400 && b.height === 430 && b.x === 325, 'размер окна Bodycam — ровно на смещение, угол на месте: ' + b.width + '×' + b.height);
+		ok(b.width === 400 && b.height === 430 && b.x === 325, 'размер окна Bodycam — ровно на смещение, угол на месте: ' + b.width + '×' + b.height + ' в ' + b.x + ',' + b.y);
 
 		// 8. клавиши Bodycam регистрируются в Windows, «стоп» — тоже: в фокусе
 		// до кнопки окна не дотянуться. Редкие сочетания — чтобы не задеть чужие.
@@ -128,6 +196,7 @@ app.whenReady().then(async () => {
 		// за игру (жалоба 31.10). Кнопка в самом окне — окно на виду — держит его сверху.
 		ipcMain.emit('win-top', fake, false);
 		main.setAlwaysOnTop(false);
+		const isF = main.isFocused; main.isFocused = () => false;   // фокус — в игре
 		await wait(150);
 		M.toggleFocusMode();
 		await wait(250);
@@ -135,13 +204,14 @@ app.whenReady().then(async () => {
 		M.toggleFocusMode();
 		await wait(250);
 		ok(main.isFocusable() && !main.isAlwaysOnTop(), 'клавиша фокуса ещё раз: режим снят, окно не поднималось');
+		main.isFocused = isF;
 		ipcMain.emit('win-nofocus', fake, true);
 		await wait(250);
 		ok(main.isAlwaysOnTop(), 'кнопка «Фокус» в самом окне: окно на виду — держится поверх игры');
 		ipcMain.emit('win-nofocus', fake, false);
 		await wait(200);
 		ok(!main.isAlwaysOnTop(), 'и отпускается, когда режим сняли');
-		main.setAlwaysOnTop(true);
+		require('../system/game_focus.js').raise(main);
 		M.toggleFocusMode();
 		await wait(250);
 		ok(main.isAlwaysOnTop(), 'окно закреплено «поверх всех» — клавиша фокуса его там и держит');

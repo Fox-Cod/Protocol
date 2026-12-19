@@ -138,6 +138,10 @@
   @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(224,85,78,.6)}100%{box-shadow:0 0 0 9px rgba(224,85,78,0)}}
   .listen .lvl{flex:1;height:4px;border-radius:2px;background:rgba(255,255,255,.08);overflow:hidden}
   .listen .lvl i{display:block;height:100%;width:0;background:#e0554e;transition:width .08s linear}
+  /* пауза: полоса — сколько осталось до отправки; заговорили — снова уровень звука */
+  .listen.wait{color:var(--ink2)}
+  .listen.wait .dot{animation:none;background:var(--accent)}
+  .listen.wait .lvl i{background:var(--accent)}
   .listen.rec2{color:var(--ink2)}
   .listen.rec2 .dot{animation:none;background:var(--accent)}
   /* мгновенный поиск (13.11.2026): статьи по мере набора, без ИИ */
@@ -165,7 +169,8 @@
 </style>
 </head>
 <body>
-<script src="appear.js"></script>
+<script src="../ui/appear.js"></script>
+<script src="../ui/ask_listen.js"></script>
 <div id="panel">
   <div id="top">
     <span id="spark">✦</span>
@@ -297,7 +302,7 @@ window.addEventListener('DOMContentLoaded', function () {
 
   // ── Голосовой вопрос (11.11.2026) ──
   // Своя клавиша из игры: окно слушает ОДНУ фразу и само закрывает микрофон
-  // после паузы (не дольше 12 с). Пока микрофон открыт — красная точка здесь и
+  // после паузы (ask_listen.js: длина паузы — настройка, не дольше 20 с). Пока микрофон открыт — красная точка здесь и
   // значок микрофона Windows. Звук уходит только в службу Bodycam на этом ПК:
   // GigaAM превращает его в текст, и вопрос отправляется как набранный.
   var mic = null, micKey = '';
@@ -313,6 +318,7 @@ window.addEventListener('DOMContentLoaded', function () {
   function to16k(m) {
     var all = new Float32Array(m.n), off = 0;
     m.chunks.forEach(function (c) { all.set(c, off); off += c.length; });
+    all = all.subarray(0, Math.ceil(m.ear.keepSec(m.n / m.rate) * m.rate));
     var ratio = m.rate / 16000, out = new Float32Array(Math.floor(all.length / ratio));
     for (var i = 0; i < out.length; i++) {
       var a = Math.floor(i * ratio), b = Math.max(a + 1, Math.floor((i + 1) * ratio)), sum = 0;
@@ -331,7 +337,7 @@ window.addEventListener('DOMContentLoaded', function () {
     if (api.listening) api.listening(false);
     spark.className = '';
     if (why === 'cancel') { idle(); return; }
-    if (!m.speech) { error('Не услышал вопроса. Нажмите ' + keyText(micKey) + ' и говорите сразу.'); return; }
+    if (!m.ear.speech()) { error('Не услышал вопроса. Нажмите ' + keyText(micKey) + ' и говорите сразу.'); return; }
     body.innerHTML = '<div class="listen rec2"><span class="dot"></span>Распознаю…</div>';
     spark.className = 'busy';
     fit();
@@ -343,6 +349,9 @@ window.addEventListener('DOMContentLoaded', function () {
       if (aiOn()) send(); else doSearch();   // ИИ выключен — голосом тоже ищем
     }).catch(function () { spark.className = ''; error('Нет связи с приложением.'); });
   }
+  // «Пауза до отправки» — настройка главного окна (localStorage у окон общий)
+  function voicePause() { try { return localStorage.getItem('lumenVoicePause') || 'normal'; } catch (e) { return 'normal'; } }
+  function pauseText() { return String(AskListen.PAUSES[voicePause()] || AskListen.PAUSES.normal).replace('.', ',') + ' с'; }
   function listen(key) {
     if (key) micKey = key;
     if (mic || !navigator.mediaDevices || !api.dictate) return;
@@ -351,10 +360,10 @@ window.addEventListener('DOMContentLoaded', function () {
     if (window._askTimer) { clearTimeout(window._askTimer); window._askTimer = null; }
     fbHide();
     spark.className = 'rec';
-    body.innerHTML = '<div class="listen"><span class="dot"></span>Слушаю…<span class="lvl"><i id="lvl"></i></span></div>'
-      + '<div class="lead">Скажите вопрос — микрофон закроется сам после паузы. <kbd>' + esc(keyText(micKey)) + '</kbd>закончить раньше · <kbd>Esc</kbd>отмена</div>';
+    body.innerHTML = '<div class="listen" id="lsn"><span class="dot"></span><span id="lsnT">Слушаю…</span><span class="lvl"><i id="lvl"></i></span></div>'
+      + '<div class="lead">Говорите, можно с паузами: вопрос уйдёт после ' + pauseText() + ' тишины. <kbd>' + esc(keyText(micKey)) + '</kbd>отправить сразу · <kbd>Esc</kbd>отмена</div>';
     fit();
-    var m = mic = { chunks: [], n: 0, rate: 48000, speech: false, floor: 0, fl: 0, last: 0 };
+    var m = mic = { chunks: [], n: 0, rate: 48000, ear: AskListen.make(voicePause()), wait: false };
     if (api.listening) api.listening(true);
     // служба и модель поднимаются, пока человек говорит
     if (api.dictateWarm) api.dictateWarm().then(function (r) {
@@ -371,14 +380,14 @@ window.addEventListener('DOMContentLoaded', function () {
         var t = m.n / m.rate, ss = 0;
         for (var i = 0; i < d.length; i++) ss += d[i] * d[i];
         var rms = Math.sqrt(ss / d.length);
-        // первые 0,3 с — фон комнаты; речь — заметно громче фона
-        if (t < 0.3) { m.floor += rms; m.fl++; return; }
-        var thr = Math.max(0.012, (m.fl ? m.floor / m.fl : 0) * 3);
-        if (rms > thr) { m.speech = true; m.last = t; }
-        var lvl = document.getElementById('lvl'); if (lvl) lvl.style.width = Math.min(100, rms * 600) + '%';
-        if (!m.speech && t > 6) micStop('silence');
-        else if (m.speech && t - m.last > 1.0) micStop('done');
-        else if (t > 12) micStop('done');
+        var st = m.ear.step(rms, t), wait = st.left < 1;
+        if (wait !== m.wait) {
+          m.wait = wait;
+          E('lsn').className = 'listen' + (wait ? ' wait' : '');
+          E('lsnT').textContent = wait ? 'Пауза — сейчас отправлю' : 'Слушаю…';
+        }
+        E('lvl').style.width = (wait ? st.left * 100 : Math.min(100, rms * 600)) + '%';
+        if (st.stop) micStop(st.stop);
       };
       src.connect(proc); proc.connect(ctx.destination);
     }).catch(function (err) {
@@ -481,14 +490,19 @@ window.addEventListener('DOMContentLoaded', function () {
   // Каждое ГЛАВНОЕ и ОТВЕТ — своя карточка, остальное ложится в последнюю.
   // r.bad — номера, которых в базе сервера нет (сверка в ProtocolAI.ask):
   // такие зачёркнуты и не открываются — применять их не глядя нельзя.
-  var REF = /^([А-ЯЁA-Zа-яёa-z]{1,6})\s*(?:ст\.?|п\.?)\s*([\d.]+)\s*[—–-]?\s*(.*)$/;
+  // «ПК ст. 1 (гл. III)» — номер повторяется по главам, глава — к номеру (08.12.2026)
+  // с разделами — любая метка места: «(разд. II, гл. I)», «(«О деятельности EMS», гл. I)»
+  // (тот же вид, что CH_TAG в ai_engine.js; окно Alt+Q движок не грузит)
+  var LNUM = '[0-9IVXLCDMivxlcdmХхІіСсМм]+(?:\\.\\d+)*';
+  var LCOMP = '(?:(?:[Гг]л|[Гг]лава|[Рр]азд|[Рр]аздел|[Пп]одразд|[Пп]одраздел)\\.?\\s*' + LNUM + '|[Чч]асть\\s*' + LNUM + '|(?:[Оо]бщая|[Оо]собенная|ОБЩАЯ|ОСОБЕННАЯ)\\s+(?:[Чч]асть|ЧАСТЬ)|«[^«»()\\n]{2,80}»)';
+  var REF = new RegExp('^([А-ЯЁA-Zа-яёa-z]{1,6})\\s*(?:ст\\.?|п\\.?)\\s*([\\d.]+)(?:\\s*\\(\\s*(' + LCOMP + '(?:\\s*,?\\s*' + LCOMP + '){0,3})\\s*\\))?\\s*[—–-]?\\s*(.*)$');
   // часть статьи («ч. 3») — в плашку к номеру, а не в название (02.12.2026)
   function withPart(t) {
     var m = String(t || '').match(/^\s*,?\s*(?:ч\.?|часть)\s*(\d+)\s*[—–-]?\s*(.*)$/i);
     return m ? { part: m[1], t: m[2] } : { part: '', t: t };
   }
-  function artBtn(code, num, bad, part) {
-    var ref = code + ' ст.' + num, label = code + ' ' + num + (part ? ' ч. ' + part : '');
+  function artBtn(code, num, bad, part, ch) {
+    var ref = code + ' ст.' + num + (ch ? ' (' + ch + ')' : ''), label = code + ' ' + num + (ch ? ' ' + ch : '') + (part ? ' ч. ' + part : '');
     return bad
       ? '<span class="art bad" title="Такой статьи в базе сервера нет — проверьте номер">' + esc(label) + '</span>'
       : '<button class="art" data-ref="' + esc(ref) + '" title="Открыть статью в Protocol">' + esc(label) + '</button>';
@@ -513,6 +527,9 @@ window.addEventListener('DOMContentLoaded', function () {
     lastAnswer = out + (plain.length ? '\n\n' + plain.join(' ') : '');
     var bad = {};
     (r.bad || []).forEach(function (x) { bad[String(x).toUpperCase()] = 1; });
+    // глава из ответа («гл. III») — как её пишет сверка: пробелы схлопнуты
+    function chOf(t) { return t ? String(t).replace(/\s+/g, ' ').trim() : ''; }
+    function isBad(c) { return !!bad[(c.code + ' ' + c.num + (c.ch ? ' (' + c.ch + ')' : '')).toUpperCase()]; }
     var cards = [], rest = [];
     function last() { return cards[cards.length - 1]; }
     out.split(/\r?\n/).forEach(function (line) {
@@ -531,25 +548,25 @@ window.addEventListener('DOMContentLoaded', function () {
         if (k === 'ВНЕ БАЗЫ') last().off = v;
         else v.split(/;\s*/).forEach(function (p) {
           var a = p.match(REF);
-          var bp = a ? withPart(a[3]) : null;
-          (last().base = last().base || []).push(a ? { code: a[1].toUpperCase(), num: a[2].replace(/\.$/, ''), part: bp.part, t: bp.t } : { t: p });
+          var bp = a ? withPart(a[4]) : null;
+          (last().base = last().base || []).push(a ? { code: a[1].toUpperCase(), num: a[2].replace(/\.$/, ''), ch: chOf(a[3]), part: bp.part, t: bp.t } : { t: p });
         });
         return;
       }
       var none = /(нет|не наш|не найд|отсутств)/i.test(v) && !/ст\.?\s*\d/i.test(v);
       var a = v.match(REF);
-      var ap = a ? withPart(a[3]) : null;
-      cards.push(a && !none ? { code: a[1].toUpperCase(), num: a[2].replace(/\.$/, ''), part: ap.part, title: ap.t } : { none: true, title: v });
+      var ap = a ? withPart(a[4]) : null;
+      cards.push(a && !none ? { code: a[1].toUpperCase(), num: a[2].replace(/\.$/, ''), ch: chOf(a[3]), part: ap.part, title: ap.t } : { none: true, title: v });
     });
     var htm = cards.map(function (c) {
       var tail = (c.steps ? '<ul class="steps">' + c.steps.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' : '')
         + (c.base ? '<div class="base"><b>основание</b>' + c.base.map(function (b) {
-          return b.code ? artBtn(b.code, b.num, bad[b.code + ' ' + b.num], b.part) + (c.base.length === 1 && b.t ? '<span>' + esc(b.t) + '</span>' : '') : '<span>' + esc(b.t) + '</span>';
+          return b.code ? artBtn(b.code, b.num, isBad(b), b.part, b.ch) + (c.base.length === 1 && b.t ? '<span>' + esc(b.t) + '</span>' : '') : '<span>' + esc(b.t) + '</span>';
         }).join('') + '</div>' : '')
         + (c.off ? '<div class="off"><i>не из законов сервера</i>' + esc(c.off) + '</div>' : '');
       if (c.info) return '<div class="card info">' + (c.title ? '<div class="ttl">' + esc(c.title) + '</div>' : '') + tail + '</div>';
       if (c.none) return '<div class="card none"><div class="ttl">' + esc(c.title) + '</div>' + tail + '</div>';
-      return '<div class="card"><div class="head">' + artBtn(c.code, c.num, bad[c.code + ' ' + c.num], c.part)
+      return '<div class="card"><div class="head">' + artBtn(c.code, c.num, isBad(c), c.part, c.ch)
         + '<div class="ttl">' + esc(c.title) + '</div></div>'
         + (c.pun ? '<div class="pun"><b>наказание</b><span>' + esc(c.pun) + '</span></div>' : '') + tail + '</div>';
     }).join('');

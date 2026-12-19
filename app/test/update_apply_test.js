@@ -13,7 +13,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn, spawnSync } = require('child_process');
-const UA = require(path.join(__dirname, '..', 'update_apply.js'));
+const UA = require(path.join(__dirname, '..', 'system', 'update_apply.js'));
 
 let fails = 0, oks = 0;
 function ok(c, m) { if (c) { oks++; console.log('  ок      ' + m); } else { fails++; console.log('  ПРОВАЛ  ' + m); } }

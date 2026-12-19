@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<!-- «Субтитры игры» — окно поверх игры (12.12.2026, проба к 5.3.0). Слушает и включает — subs.js.
+     Строки прижаты к низу окна, фона у окна нет; мышь вся у игры, кроме полоски управления. -->
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-src 'none'; object-src 'none'" />
+<title>Субтитры игры</title>
+<style>
+  :root{--fs:20px;--bg:.55}
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%;background:transparent;overflow:hidden;-webkit-user-select:none;user-select:none}
+  body{font-family:'Inter',system-ui,-apple-system,'Segoe UI',sans-serif;color:#fff}
+  #lines{position:absolute;left:0;right:0;bottom:0;max-height:calc(100% - 38px);display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:5px;overflow:hidden}
+  /* край текста — ровно край окна: сетка ставит на линию именно его */
+  body.al-l #lines{align-items:flex-start} body.al-r #lines{align-items:flex-end}
+  body.al-l .ln{text-align:left} body.al-r .ln{text-align:right}
+  .ln{max-width:100%;padding:.2em .6em .26em;border-radius:.42em;background:rgba(8,8,12,var(--bg));
+    font-size:var(--fs);line-height:1.32;font-weight:600;text-align:center;color:var(--v,#f2f2f5);overflow-wrap:anywhere;flex:none;
+    text-shadow:0 1px 2px rgba(0,0,0,.95),0 0 6px rgba(0,0,0,.65);transition:opacity .5s ease;animation:in .16s ease}
+  @keyframes in{from{opacity:0}}
+  .ln.old{opacity:.72} .ln.gone{opacity:0}
+  /* слова, которые вот-вот проявятся: место занято, поэтому строка не дёргается на каждом слове */
+  .ln .rest{visibility:hidden}
+  .ln .new{animation:in .2s ease}
+  /* названная вслух статья: номер — плашкой, название — строкой ниже; щелчок открывает её */
+  .ln .ref{padding:0 .28em;margin:0 -.06em;border-radius:.3em;background:rgba(124,108,255,.55);color:#fff;cursor:pointer;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+  .ln .cap{display:block;margin-top:.1em;font-size:.64em;line-height:1.35;font-weight:600;color:#cfc8ff}
+  .ln .cap:empty{display:none}
+  .ln.shaky{font-style:italic;opacity:.75}
+  /* состояние: «запускаю…», «слушаю игру», ошибка */
+  #st{display:none;align-items:center;gap:9px;max-width:100%;padding:6px 12px;border-radius:9px;background:rgba(16,16,24,.92);
+    font-size:12.5px;line-height:1.35;font-weight:600;color:#d9d8e6;flex:none}
+  #st.show{display:flex}
+  #st i{width:7px;height:7px;border-radius:50%;background:#8b7dff;flex:none}
+  #st.err i{background:#f87171} #st.warn i{background:#facc15}
+  /* распознавания речи ещё нет: предложить скачать, показать ход */
+  #get{display:none;flex-direction:column;gap:9px;width:min(430px,100%);padding:12px 14px;border-radius:12px;background:#16161f;border:1px solid rgba(255,255,255,.12);
+    font-size:12.5px;line-height:1.45;color:#b9b8c8;flex:none}
+  #get.show{display:flex}
+  #get b{font-size:14px;color:#fff;font-weight:700} #get .bad{color:#fca5a5}
+  #get .r{display:flex;align-items:center;gap:10px} #get .r span{flex:1;min-width:0}
+  #get button{height:30px;padding:0 14px;border:0;border-radius:8px;background:#6d5dfc;color:#fff;font-family:inherit;font-size:12.5px;font-weight:700;cursor:pointer;flex:none}
+  #get button:hover{filter:brightness(1.12)} #get button.q{background:rgba(255,255,255,.09);color:#d9d8e6}
+  #get .p{display:none;height:5px;border-radius:3px;background:rgba(255,255,255,.1);overflow:hidden} #get .p i{display:block;height:100%;width:0;border-radius:3px;background:#8b7dff}
+  #get.run .p{display:block}
+  body.nofocus #get button{display:none} body.nofocus #get:not(.run) .r span::after{content:' · выключите «Фокус игры», чтобы нажать'}
+  /* полоска управления — когда мышь над окном */
+  #bar{position:absolute;left:50%;top:4px;transform:translateX(-50%);display:flex;align-items:center;gap:4px;height:30px;padding:0 5px 0 4px;border-radius:10px;
+    background:#16161f;border:1px solid rgba(255,255,255,.12);opacity:0;transition:opacity .15s ease;white-space:nowrap}
+  body.peek #bar{opacity:1}
+  body.nofocus #bar,body.nofocus #frame,body.nofocus #grip{display:none}
+  #bar button{height:22px;min-width:22px;padding:0 7px;border:0;border-radius:6px;background:transparent;color:#b9b8c8;font:700 11px/1 inherit;font-family:inherit;font-size:11px;font-weight:700;cursor:pointer}
+  #bar button:hover{background:rgba(255,255,255,.1);color:#fff}
+  #bar button.on{background:rgba(139,125,255,.28);color:#d6d0ff}
+  #mv{display:flex;align-items:center;gap:6px;height:22px;padding:0 8px;border-radius:6px;color:#8f8da3;font-size:11px;font-weight:700;cursor:grab}
+  #mv:active{cursor:grabbing} #mv::before{content:'⠿';font-size:13px}
+  #bar .sp{width:1px;height:14px;background:rgba(255,255,255,.12);margin:0 2px}
+  #bar svg{display:block;width:13px;height:13px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round}
+  #bg{width:56px;accent-color:#8b7dff;cursor:pointer}
+  #frame{position:absolute;inset:0;border:1px dashed rgba(255,255,255,.28);border-radius:10px;opacity:0;pointer-events:none;transition:opacity .15s ease}
+  #grip{position:absolute;right:0;bottom:0;width:18px;height:18px;cursor:nwse-resize;opacity:0;transition:opacity .15s ease}
+  #grip::after{content:'';position:absolute;right:4px;bottom:4px;width:8px;height:8px;border-right:2px solid #b9b8c8;border-bottom:2px solid #b9b8c8;border-radius:0 0 3px 0}
+  body.peek #frame,body.peek #grip{opacity:1}
+</style>
+</head>
+<body>
+<div id="frame"></div>
+<div id="lines" aria-live="off"><div id="get"><b></b><div class="t"></div><div class="p"><i></i></div><div class="r"><span></span><button></button></div></div><div id="st"><i></i><span></span></div></div>
+<div id="bar" role="toolbar" aria-label="Субтитры игры">
+  <span id="mv" data-hit title="Перетащите — окно встаёт по сетке; с Shift — свободно. Двойной щелчок — вернуть вниз по центру">Субтитры</span><span class="sp"></span>
+  <button id="less" title="Меньше текст">A−</button><button id="more" title="Больше текст">A+</button>
+  <input id="bg" type="range" min="0" max="90" step="5" title="Фон под текстом"><span class="sp"></span>
+  <button id="al" title="Выравнивание текста: по центру, слева, справа"><svg viewBox="0 0 14 14"><path id="alp" d=""/></svg></button>
+  <button id="gr" title="Сетка: окно встаёт по линиям, пока его тянут"><svg viewBox="0 0 14 14"><path d="M1.5 1.5h11v11h-11zM5.2 1.5v11M8.8 1.5v11M1.5 5.2h11M1.5 8.8h11"/></svg></button><span class="sp"></span>
+  <button id="sGame" title="Только звук GTA5: без Discord, музыки и роликов">Игра</button><button id="sPc" title="Весь звук ПК: видео, Discord, музыка">Весь ПК</button><span class="sp"></span>
+  <button id="x" title="Выключить субтитры">✕</button>
+</div>
+<div id="grip" data-hit title="Размер окна"></div>
+<script src="../ui/focus_mark.js"></script>
+<script src="../subs/subs_lines.js"></script>
+<script src="../subs/subs_refs.js"></script>
+<script>
+(function () {
+  'use strict';
+  var api = window.subsAPI || {}, E = function (id) { return document.getElementById(id); };
+  var KEY = 'lumenSubs', look = { fs: 20, bg: 55, al: 'c' };
+  try { var s0 = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s0) look = Object.assign(look, s0); } catch (e) {}
+  function applyLook() {
+    look.fs = Math.max(13, Math.min(44, Math.round(+look.fs || 20))); look.bg = Math.max(0, Math.min(90, isFinite(+look.bg) ? +look.bg : 55));
+    document.documentElement.style.setProperty('--fs', look.fs + 'px');
+    document.documentElement.style.setProperty('--bg', String(look.bg / 100));
+    E('bg').value = look.bg;
+    if (look.al !== 'l' && look.al !== 'r') look.al = 'c';
+    document.body.classList.toggle('al-l', look.al === 'l'); document.body.classList.toggle('al-r', look.al === 'r');
+    E('alp').setAttribute('d', look.al === 'l' ? 'M1.5 3h11M1.5 7h6M1.5 11h9' : look.al === 'r' ? 'M1.5 3h11M6.5 7h6M3.5 11h9' : 'M1.5 3h11M4 7h6M2.5 11h9');
+    try { localStorage.setItem(KEY, JSON.stringify(look)); } catch (e) {}
+  }
+  applyLook();
+
+  // ── строки ──
+  // цвета голосов — светлые, читаются и на тёмном, и на светлом (с тенью)
+  var COL = ['#7dd3fc', '#fdba74', '#86efac', '#f0abfc', '#fde047', '#fca5a5', '#c4b5fd', '#5eead4'];
+  var L = window.SubsLines.make(), box = E('lines'), st = E('st'), dom = {};
+  // строка: текст с подсвеченными статьями; незаконченное слово не смотрим — оно ещё изменится
+  var refs = null;
+  function name(f) { return f.s + ' ' + f.n + (f.t ? ' — ' + f.t : ''); }
+  function paint(n, text, live) {
+    if (n._t === text && n._r === refs && n._l === live) return;
+    // прибавилось ровно к показанному — новое проявляется, а не выскакивает
+    var was = n._t || '', fresh = text.length > was.length && text.indexOf(was) === 0 ? was.length : -1;
+    n._t = text; n._r = refs; n._l = live;
+    var box = n.firstChild, found = refs ? refs.find(text) : [], at = 0, cap = [];
+    // «по статье шесть…» — номер ещё договаривают
+    if (live) found = found.filter(function (f) { return /[а-яё]/i.test(text.slice(f.i + f.len)); });
+    box.textContent = '';
+    found.forEach(function (f) {
+      if (f.i > at) box.appendChild(document.createTextNode(text.slice(at, f.i)));
+      var b = document.createElement('span'); b.className = 'ref'; b.textContent = text.substr(f.i, f.len); b.dataset.ref = f.s + ' ст.' + f.n;
+      box.appendChild(b); at = f.i + f.len;
+      var c = name(f) + (f.or ? ' или ' + name(f.or) : '');
+      if (cap.indexOf(c) < 0 && cap.length < 2) cap.push(c);
+    });
+    if (at < text.length) {
+      var f0 = fresh < 0 ? text.length : Math.max(at, fresh);
+      if (f0 > at) box.appendChild(document.createTextNode(text.slice(at, f0)));
+      if (f0 < text.length) { var w = document.createElement('span'); w.className = 'new'; w.textContent = text.slice(f0); box.appendChild(w); }
+    }
+    n.lastChild.textContent = cap.join(' · ');
+  }
+  if (api.onLaws) api.onLaws(function (d) { refs = d && d.arts ? window.SubsRefs.make(d.arts) : null; draw(); });
+  box.addEventListener('click', function (e) { var b = e.target.closest && e.target.closest('.ref'); if (b && api.ref) api.ref(b.dataset.ref); });
+  function draw() {
+    var now = Date.now(), list = L.view(now), seen = {};
+    list.forEach(function (x) {
+      var n = dom[x.id];
+      if (!n) { n = dom[x.id] = document.createElement('div'); n.className = 'ln'; n.appendChild(document.createElement('span')); n.appendChild(document.createElement('span')).className = 'rest'; n.appendChild(document.createElement('span')).className = 'cap'; }
+      seen[x.id] = 1;
+      paint(n, x.text, x.live || !!x.rest);
+      var rest = x.rest ? ' ' + x.rest : '';
+      if (n.childNodes[1].textContent !== rest) n.childNodes[1].textContent = rest;
+      n.style.setProperty('--v', x.c == null ? '#f2f2f5' : COL[x.c % COL.length]);
+      n.classList.toggle('old', x.old); n.classList.toggle('gone', x.gone); n.classList.toggle('shaky', !!x.shaky);
+    });
+    Object.keys(dom).forEach(function (id) { if (!seen[id]) { dom[id].remove(); delete dom[id]; } });
+    var prev = null;
+    list.forEach(function (x) {
+      var n = dom[x.id], want = prev ? prev.nextSibling : box.firstChild;
+      if (n !== want) box.insertBefore(n, want);
+      prev = n;
+    });
+    if (box.lastChild !== st) { box.appendChild(E('get')); box.appendChild(st); }
+    mark();
+  }
+  // чёрточка «Фокуса игры» — только пока есть что читать: окно прозрачное, и без текста она висела бы в воздухе
+  function mark() { FocusMark.see(!!box.querySelector('.ln:not(.gone),#st.show,#get.show')); }
+  var tick = null;
+  function loop() { draw(); clearTimeout(tick); if (L.busy()) tick = setTimeout(loop, L.wait(Date.now())); }
+  if (api.onItems) api.onItems(function (items) {
+    items.forEach(function (x) { if (x.kind === 'warn') warn(x); else L.feed(x, Date.now()); });
+    if (L.busy()) hideHello();
+    loop();
+  });
+
+  // ── состояние ──
+  var helloT = null, warnText = '', cur = {};
+  function say(cls, text) { st.className = text ? 'show ' + cls : ''; st.lastChild.textContent = text || ''; mark(); }
+  function hideHello() { if (cur.phase === 'on' && !warnText) say('', ''); }
+  function warn(x) { warnText = x.on ? x.text : ''; showState(); }
+  var get = E('get'), getB = get.querySelector('button');
+  function gb(b) { return (b / 1073741824).toFixed(2).replace('.', ',') + ' ГБ'; }
+  function put(sel, t) { var n = get.querySelector(sel); if (n.textContent !== t) n.textContent = t; }
+  function showGet() {
+    var n = cur.need || {}, p = cur.prog, run = cur.phase === 'load', show = run || (cur.phase === 'need' && !n.dev);
+    get.className = show ? 'show' + (run ? ' run' : '') : '';
+    if (!show) return;
+    var t = get.querySelector('.t');
+    if (run) {
+      var pct = p && p.total ? Math.min(100, Math.floor((p.done || 0) / p.total * 100)) : 0;
+      put('b', 'Ставлю распознавание речи');
+      put('.t', 'Можно играть дальше: субтитры включатся сами.'); t.className = 't';
+      get.querySelector('.p i').style.width = pct + '%';
+      put('.r span', !p ? 'Начинаю…' : p.phase === 'download' ? pct + ' % · ' + gb(p.done || 0) + ' из ' + gb(p.total) : p.phase === 'check' ? 'Проверяю…' : 'Распаковываю…');
+      getB.className = 'q'; getB.textContent = 'Отменить';
+    } else {
+      put('b', 'Субтитрам нужно распознавание речи');
+      put('.t', cur.error ? 'Не вышло: ' + cur.error : 'Ставится один раз и работает на вашем ПК — звук никуда не уходит. Bodycam и голосовому вопросу хватит его же.'); t.className = 't' + (cur.error ? ' bad' : '');
+      put('.r span', 'Скачать ' + gb(n.dl || 0) + ', на диске ~' + gb(n.disk || 0));
+      getB.className = ''; getB.textContent = cur.error ? 'Ещё раз' : 'Скачать';
+    }
+  }
+  getB.addEventListener('click', function () { if (cur.phase === 'load') { if (api.cancelInstall) api.cancelInstall(); } else if (api.install) api.install(); });
+  function showState() {
+    clearTimeout(helloT);
+    showGet();
+    if (cur.phase === 'load') return say('', '');
+    if (cur.phase === 'need') return cur.need && cur.need.dev ? say('err', cur.error) : say('', '');
+    if (cur.phase === 'error') return say('err', cur.error);
+    if (cur.phase === 'start') return say('', 'Субтитры: запускаю распознавание…');
+    if (warnText) return say('warn', warnText);
+    if (cur.phase === 'on') {
+      if (cur.src === 'game' && cur.heard === 'pc') say('warn', 'GTA5 не запущена — слушаю весь звук ПК');
+      else say('', cur.scene ? 'Субтитры: слушаю вместе с Bodycam' : cur.heard === 'pc' ? 'Субтитры: слушаю весь звук ПК' : 'Субтитры: слушаю игру');
+      helloT = setTimeout(hideHello, 4000);
+    } else say('', '');
+  }
+  if (api.onState) api.onState(function (s) {
+    if (s.phase !== cur.phase) warnText = '';
+    if (s.phase === 'start' || s.scene !== cur.scene) L.newVoices();   // голоса служба считает заново
+    cur = s;
+    E('sGame').classList.toggle('on', s.src !== 'pc'); E('sPc').classList.toggle('on', s.src === 'pc');
+    E('gr').classList.toggle('on', s.grid !== false);
+    showState();
+  });
+
+  // ── мышь: полоска видна, пока мышь над окном; забираем её только под полоской ──
+  var through = true, noFocus = false, drag = null, peekT = null;
+  function setThrough(v) { if (v !== through) { through = v; if (api.mouseThrough) api.mouseThrough(v); } }
+  function peek(ms) { document.body.classList.add('peek'); clearTimeout(peekT); peekT = setTimeout(function () { if (!drag) document.body.classList.remove('peek'); }, ms); }
+  FocusMark.setup(function () { return { radius: 10, side: look.al }; });
+  mark();
+  if (api.onNoFocus) api.onNoFocus(function (v) { noFocus = v; through = true; drag = null; document.body.classList.toggle('nofocus', v); FocusMark.set(v); if (!v) peek(5000); });
+  document.addEventListener('mousemove', function (e) {
+    if (noFocus || drag) return;
+    peek(1800);
+    setThrough(!(e.target.closest && e.target.closest('#bar,#grip,#get button,.ref')));
+  });
+  document.addEventListener('mouseleave', function () { if (!drag) { setThrough(true); peek(300); } });
+  function gesture(el, fn) {
+    el.addEventListener('pointerdown', function (e) { if (e.button !== 0) return; drag = { x: e.screenX, y: e.screenY, first: true }; el.setPointerCapture(e.pointerId); e.preventDefault(); });
+    el.addEventListener('pointermove', function (e) {
+      if (!drag || !el.hasPointerCapture(e.pointerId)) return;
+      if (!e.buttons) { end(e); return; }
+      fn(e.screenX - drag.x, e.screenY - drag.y, drag.first, e.shiftKey); drag.first = false;
+    });
+    function end(e) { if (drag && !drag.first && api.end) api.end(); drag = null; try { el.releasePointerCapture(e.pointerId); } catch (x) {} peek(1800);
+      // окно встало на линию, и мышь могла остаться за ним — тогда отдать её игре сразу
+      var u = document.elementFromPoint(e.clientX, e.clientY); setThrough(!(u && u.closest && u.closest('#bar,#grip'))); }
+    el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+  }
+  gesture(E('mv'), function (x, y, f, s) { if (api.move) api.move(x, y, f, s); });
+  gesture(E('grip'), function (x, y, f, s) { if (api.resize) api.resize(x, y, f, s); });
+  E('less').addEventListener('click', function () { look.fs -= 2; applyLook(); });
+  E('more').addEventListener('click', function () { look.fs += 2; applyLook(); });
+  E('bg').addEventListener('input', function () { look.bg = +E('bg').value; applyLook(); });
+  E('mv').addEventListener('dblclick', function () { if (api.home) api.home(); });
+  E('al').addEventListener('click', function () { look.al = { c: 'l', l: 'r', r: 'c' }[look.al]; applyLook(); });
+  E('gr').addEventListener('click', function () { if (api.grid) api.grid(!E('gr').classList.contains('on')); });
+  E('sGame').addEventListener('click', function () { if (api.source) api.source('game'); });
+  E('sPc').addEventListener('click', function () { if (api.source) api.source('pc'); });
+  E('x').addEventListener('click', function () { if (api.close) api.close(); });
+  if (api.ready) api.ready();
+})();
+</script>
+</body>
+</html>

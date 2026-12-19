@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<!-- Сетка на весь экран, пока окно субтитров тянут (subs.js, subs_grid.js). Мышь и фокус не берёт. -->
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-src 'none'; object-src 'none'" />
+<title>Сетка субтитров</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box}
+  html,body{height:100%;background:transparent;overflow:hidden}
+  body{opacity:0;transition:opacity .14s ease;font-family:'Inter',system-ui,'Segoe UI',sans-serif}
+  body.on{opacity:1}
+  i{position:absolute;display:block;background:rgba(255,255,255,.13);box-shadow:0 0 1px rgba(0,0,0,.6)}
+  i.m{background:rgba(255,255,255,.26)} i.c{background:rgba(139,125,255,.75)}
+  i.hit{background:#a99dff;box-shadow:0 0 0 .5px #a99dff,0 0 8px rgba(139,125,255,.9)}
+  #f{position:absolute;border:1.5px solid #a99dff;border-radius:4px;background:rgba(139,125,255,.10)}
+  #t{position:absolute;padding:4px 9px;border-radius:7px;background:#16161f;border:1px solid rgba(139,125,255,.6);color:#e7e4ff;font-size:11.5px;font-weight:700;line-height:1.2;white-space:nowrap;transform:translateX(-50%)}
+</style>
+</head>
+<body>
+<div id="g"></div><div id="f"></div><div id="t"></div>
+<script>
+(function () {
+  'use strict';
+  var api = window.subsAPI || {}, G = document.getElementById('g'), F = document.getElementById('f'), T = document.getElementById('t'), key = '', v = [], h = [];
+  function build(d) {
+    var k = [d.W, d.H, d.cols, d.rows].join('x'); if (k === key) return; key = k; G.textContent = ''; v = []; h = [];
+    var i, e;
+    for (i = 0; i <= d.cols; i++) { e = document.createElement('i'); e.style.cssText = 'top:0;bottom:0;width:1px;left:' + Math.min(d.W - 1, i * d.W / d.cols) + 'px'; v.push(e); G.appendChild(e); }
+    for (i = 0; i <= d.rows; i++) { e = document.createElement('i'); e.style.cssText = 'left:0;right:0;height:1px;top:' + Math.min(d.H - 1, i * d.H / d.rows) + 'px'; h.push(e); G.appendChild(e); }
+  }
+  function cells(x) { var r = Math.round(x * 10) / 10; return Math.abs(r - Math.round(r)) < 0.11 ? String(Math.round(r)) : String(r).replace('.', ','); }
+  if (api.onGrid) api.onGrid(function (d) {
+    if (!d || !d.on) { document.body.className = ''; return; }
+    build(d);
+    var f = d.f, cw = d.W / d.cols, ch = d.H / d.rows, hit = d.hit || {};
+    var on = { v: [], h: [] };
+    // светится каждая линия, на которую лёг край окна, и середина экрана
+    var edge = function (v, step, to) { var i = Math.round(v / step); if (Math.abs(v - i * step) < 0.9) to.push(i); };
+    if (hit.cx) on.v.push(d.cols / 2);
+    edge(f.x, cw, on.v); edge(f.x + f.w, cw, on.v); edge(f.y, ch, on.h); edge(f.y + f.h, ch, on.h);
+    v.forEach(function (e, i) { e.className = on.v.indexOf(i) >= 0 ? 'hit' : i === d.cols / 2 ? 'c' : (i - d.cols / 2) % 4 === 0 ? 'm' : ''; });
+    h.forEach(function (e, i) { e.className = on.h.indexOf(i) >= 0 ? 'hit' : i === d.rows / 2 ? 'c' : (i - d.rows / 2) % 4 === 0 ? 'm' : ''; });
+    F.style.cssText = 'left:' + f.x + 'px;top:' + f.y + 'px;width:' + f.w + 'px;height:' + f.h + 'px';
+    T.textContent = (hit.cx ? 'по центру' : 'слева ' + cells(f.x / cw) + ' · справа ' + cells((d.W - f.x - f.w) / cw)) + ' · снизу ' + cells((d.H - f.y - f.h) / ch) + (d.free ? ' · без сетки' : '');
+    T.style.left = Math.max(110, Math.min(d.W - 110, f.x + f.w / 2)) + 'px';
+    T.style.top = (f.y > 40 ? f.y - 32 : f.y + f.h + 8) + 'px';
+    document.body.className = 'on';
+  });
+  if (api.gridReady) api.gridReady();
+})();
+</script>
+</body>
+</html>

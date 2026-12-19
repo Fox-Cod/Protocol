@@ -3,7 +3,7 @@
 //   npm run test:diag
 'use strict';
 const os = require('os');
-const D = require('../diag.js');
+const D = require('../system/diag.js');
 
 let fails = 0;
 function ok(cond, name) { if (!cond) { fails++; console.log('НЕ ПРОШЛО:', name); } }

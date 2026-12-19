@@ -135,7 +135,7 @@ function format(d) {
   else if (!b.supported) L.push('служба распознавания не входит в эту сборку');
   else if (!b.installed) L.push('не установлен' + (b.free != null ? ' · свободно на диске ' + gb(b.free) : '') + (b.custom ? ' · выбрана своя папка' : ''));
   else {
-    L.push('Установлен: среда v' + b.version + (b.manifestVersion && b.manifestVersion !== b.version ? ' (нужна v' + b.manifestVersion + ' — «Обновить»)' : '')
+    L.push('Установлен: среда v' + b.version + ((b.needsUpdate != null ? b.needsUpdate : b.manifestVersion && b.manifestVersion !== b.version) ? ' (нужна v' + b.manifestVersion + ' — «Обновить»)' : '')
       + ' · ускорение NVIDIA: ' + yes(b.cuda) + ' · ' + gb(b.bytes || 0) + (b.custom ? ' · своя папка' : ' · папка по умолчанию')
       + (b.free != null ? ' · свободно ' + gb(b.free) : ''));
     L.push('Модели: ' + ((b.models || []).join(', ') || 'нет'));

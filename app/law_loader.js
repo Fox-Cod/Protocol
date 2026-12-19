@@ -41,6 +41,13 @@ async function readDataFileText(file, skipLocal) {
   return null;
 }
 
+// Два документа с одним сокращением («КШСА» — и Конституция, и Административный кодекс)
+// получают разные (law_shorts.js, 12.12.2026). Без модуля (старый интерфейс) — как есть.
+function distinctShorts(laws) {
+  try { if (typeof window !== 'undefined' && window.LawShorts) return window.LawShorts.distinct(laws); } catch (e) {}
+  return laws;
+}
+
 async function loadServerLaws(server) {
   if (LAW_CACHE[server]) return LAW_CACHE[server];
   if (LAW_LOADING[server]) return LAW_LOADING[server];
@@ -51,8 +58,8 @@ async function loadServerLaws(server) {
       if (!text) throw new Error('нет данных сервера');
       // Скачанный файл повреждён (оборванная запись) — не оставляем сервер
       // без законов, а берём встроенный набор.
-      try { LAW_CACHE[server] = JSON.parse(text); }
-      catch (e) { LAW_CACHE[server] = JSON.parse(await readDataFileText(server + '.json', true)); }
+      try { LAW_CACHE[server] = distinctShorts(JSON.parse(text)); }
+      catch (e) { LAW_CACHE[server] = distinctShorts(JSON.parse(await readDataFileText(server + '.json', true))); }
       return LAW_CACHE[server];
     } catch (e) {
       console.warn('Не удалось загрузить законы сервера', server, e);

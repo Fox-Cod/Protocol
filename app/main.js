@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, ipcMain, globalShortcut, shell, screen, session, desktopCapturer } = require('electron');
+const { app, BaseWindow, View, BrowserWindow, Menu, ipcMain, globalShortcut, shell, screen, session, desktopCapturer } = require('electron');
 const path = require('path');
 const fs = require('fs');
 // PROTOCOL_USER_DATA — отдельная папка настроек: проверка собранного .exe не
@@ -24,7 +24,7 @@ const os = require('os');
 // именем обработчика. Так видно всё — скачивание базы, обновление, установку
 // Bodycam, запуск записи, — без правки каждого обработчика. Текст чистится
 // от путей с именем пользователя и адресов (diag.js).
-const DIAG = require('./diag.js');
+const DIAG = require('./system/diag.js');
 const diagLog = DIAG.makeLog(40);
 const diagSvc = DIAG.makeLog(25);   // журнал службы Bodycam: «слушаю», «звук только GTA5»…
 let diagSvcErr = '';                // хвост stderr службы — трассировка, если она упала
@@ -249,7 +249,7 @@ const stickers = new Set();
 //  тогда остаётся только уведомление со списком изменений.
 // ══════════════════════════════════════════════════════════════════
 const { spawn } = require('child_process');
-const UA = require('./update_apply');
+const UA = require('./system/update_apply');
 const updateDir = () => {
   const d = path.join(app.getPath('userData'), 'update');
   try { fs.mkdirSync(d, { recursive: true }); } catch (e) {}
@@ -406,13 +406,16 @@ ipcMain.handle('update-install', async (e, arg) => {
 });
 
 // ── Хранилище стикеров (позиции, размер, текст) между запусками ──
+const { writeSafe, flusher } = require('./system/safe_write.js');
+// окно записало что-то в localStorage (preload.js) — на диск в течение секунды, а не когда решит Chromium
+ipcMain.on('storage-written', flusher(() => session.defaultSession.flushStorageData()));
 const stickersFile = () => path.join(app.getPath('userData'), 'stickers.json');
 function loadStickerData() {
   try { return JSON.parse(fs.readFileSync(stickersFile(), 'utf-8')); }
   catch { return {}; }
 }
 function saveStickerData(data) {
-  try { fs.writeFileSync(stickersFile(), JSON.stringify(data)); } catch {}
+  try { writeSafe(stickersFile(), JSON.stringify(data)); } catch {}
 }
 function persistStickers() {
   // заметки прошлого запуска, не выведенные на экран (настройка «Открывать последние
@@ -521,6 +524,11 @@ function createWindow() {
     // микрофон — при том что разбор живёт в главном окне и окно сцены
     // перестаёт обновляться. То есть микрофон включён, а показывать нечего.
     voiceShutdown();
+    // Памятка — тоже (10.12.2026, жалоба пользователя: Protocol закрыли, а памятка осталась
+    // на экране и держала приложение запущенным). Место — до закрытия.
+    saveMemoPos();
+    if (memoWin && !memoWin.isDestroyed()) memoWin.destroy();
+    TAB.destroy();
     mainWindow = null;
   });
 }
@@ -540,6 +548,15 @@ ipcMain.on('reset-app-state', () => {
   // и места заметок: ключи там — заголовки и тексты заметок
   stickerPlaces = {}; clearTimeout(placesT);
   try { fs.unlinkSync(placesFile()); } catch (e) {}
+  // и памятку офицера (11.12.2026, просьба пользователя): окно закрывается — иначе оно жило бы
+  // со старыми заметками в памяти и записало бы их обратно; место и размер окна — по умолчанию.
+  // Сводку забываем: главное окно перезагрузится и пришлёт новую.
+  memoCache = null;
+  if (memoWin && !memoWin.isDestroyed()) { clearTimeout(memoWin._t); memoWin.destroy(); }
+  try { fs.unlinkSync(memoFile()); } catch (e) {}
+  // и субтитры: включённые жили бы дальше, а место окна пережило бы сброс
+  SUBS.reset().catch(() => {});
+  hiddenAll = null;
   try { if (mainWindow && !mainWindow.isDestroyed()) { const d = defaultWinSize(); mainWindow.setSize(d.width, d.height); mainWindow.center(); } } catch (e) {}
 });
 
@@ -584,18 +601,92 @@ ipcMain.on('win-mouse-through', (e, on) => {
 // убрал за игру (жалоба 31.10.2026). Поднимаем, только если окно и так на
 // виду: нажата кнопка в нём самом, его развернули, или оно уже закреплено
 // «поверх всех» — тогда уровень повыше, чтобы игра «Без рамки» не накрыла.
-// Вернуть фокус туда, где был человек (в игру), оставив окно на экране.
-// Игра без фокуса глушит звук: пока Protocol активен, звука нет. Спрятать
-// активное окно — Windows сама отдаёт активность предыдущему (игре); сразу
-// показать его снова, не активируя, — ответ или статья остаются на виду.
-// Окно перед этим — нефокусируемое: щелчок по нему фокус больше не заберёт.
+// Вернуть фокус в игру, оставив окно на экране: ответ или статья остаются на виду.
+// Игра без фокуса глушит звук: пока Protocol активен, звука нет. Окно после этого —
+// нефокусируемое: щелчок по нему фокус больше не заберёт. Почему не просто «спрятать
+// и показать» и не голый setFocusable(false) — game_focus.js.
+const raiseTop = require('./system/game_focus.js').raise;
+// Без уровня Electron ставит окно «поверх всех», но позади панели задач, а пока на экране игра, панель сама не
+// «поверх всех» — и булавка не держала Protocol ровно тогда, когда нужна (17.12.2026). Уровень — как у заметок.
+function pinMain(on) { if (on) raiseTop(mainWindow); else mainWindow.setAlwaysOnTop(false); }
+const GF = require('./system/game_focus.js')({
+  desktopCapturer,
+  own: () => BrowserWindow.getAllWindows().concat(TAB.win() || []),
+  spare: () => new BaseWindow({ x: -32000, y: -32000, width: 1, height: 1, show: false, frame: false, focusable: false, skipTaskbar: true, hasShadow: false }),
+});
+// окно Protocol взяло фокус — самое время узнать, где игра и откуда пришли: к возврату всё готово
+// Окно показали, когда «Фокус игры» уже включён, — знак режима разыгрывается (focus_mark.js), а не стоит готовым
+app.on('browser-window-created', (e, w) => {
+  const mark = () => { if (noFocusMode && !w._calm && !w.isDestroyed()) w.webContents.executeJavaScript('window.FocusMark && FocusMark.again()').catch(() => {}); };
+  w.on('show', mark); w.on('restore', mark);
+});
+// Полоска у верхнего края экрана — одна на все окна поверх игры (focus_tab.js). Видна, пока режим включён и на экране
+// есть заметка, Bodycam, памятка или сам Protocol поверх игры. Субтитры сами по себе её не зовут: текста может и не быть.
+const TAB = require('./system/focus_tab.js')({ BaseWindow, View, screen, created: (w) => { if (privacy.hideCapture === true) w.setContentProtection(true); } });
+let tabT = null;
+function tabNow() {
+  clearTimeout(tabT);
+  tabT = setTimeout(() => {
+    if (isQuitting) return;
+    const seen = (w) => !!w && !w.isDestroyed() && w.isVisible() && !w.isMinimized();
+    const list = [memoWin, sceneWin, ...stickers].filter(seen);
+    if (seen(mainWindow) && mainWindow.isAlwaysOnTop()) list.push(mainWindow);
+    const near = noFocusMode && list.sort((a, b) => (b._front || 0) - (a._front || 0))[0];
+    try { TAB.set(near ? near.getBounds() : null); } catch (e) {}
+  }, 60);
+}
+app.on('browser-window-created', (e, w) => { ['show', 'hide', 'minimize', 'restore', 'closed', 'moved'].forEach((n) => w.on(n, tabNow)); });
+let frontN = 0;
+app.on('browser-window-focus', (e, w) => { w._front = ++frontN; GF.focused(w); });
+app.on('browser-window-blur', (e, w) => { GF.blurred(w); });
 let focusBackOn = true;   // настройка «Возвращать фокус в игру» (приходит из окна)
 ipcMain.on('set-focus-back', (e, v) => { focusBackOn = !!v; });
 function giveFocusBack(w) {
   if (!focusBackOn) return false;
   if (!w || w.isDestroyed() || !w.isVisible() || w.isMinimized() || !w.isFocused()) return false;
-  try { w.setFocusable(false); w.hide(); w.showInactive(); } catch (e) { return false; }
+  try { GF.toGame(w); } catch (e) { return false; }
   return true;
+}
+// Окно больше не нужно: настройка включена — фокус в игру, выключена — туда, откуда позвали
+function leave(w, keep) { if (focusBackOn) GF.toGame(w, keep); else GF.toBack(w, keep); }
+// Спрятать окно, отдав фокус самим: куда его денет Windows — как повезёт
+function hideAndLeave(w) {
+  if (!w || w.isDestroyed()) return;
+  try { if (w.isVisible() && w.isFocused()) leave(w); } catch (e) {}
+  w.hide();
+}
+
+// «Спрятать всё поверх игры» (Alt+H): всё, что Protocol держит на экране, — разом, и обратно тем же
+// нажатием. Ничего не выключается: запись, субтитры и ответ ИИ идут дальше, просто не видны.
+let hiddenAll = null;
+function hideAllToggle() {
+  const live = (w) => !!w && !w.isDestroyed();
+  if (hiddenAll) { showAllBack(); return; }
+  const list = [mainWindow, memoWin, sceneWin, aiOverlayWin, SUBS.win(), ...stickers].filter((w) => live(w) && w.isVisible() && !w.isMinimized());
+  if (!list.length) return;
+  hiddenAll = list;
+  const act = list.find((w) => w.isFocused());
+  if (act) { try { leave(act, true); } catch (e) {} }
+  for (const w of list) w.hide();
+  memoTell();
+}
+function showAllBack() {
+  const list = hiddenAll || [];
+  hiddenAll = null;
+  for (const w of list) if (!w.isDestroyed() && !w.isVisible()) w.showInactive();
+  memoTell();
+}
+
+// Главное окно, ставшее «поверх всех», ложится и на свои же окна: заметка, памятка или Bodycam над ним
+// пропадали под Protocol, стоило включить «Фокус игры» (жалоба автора 16.12.2026). Возвращаем их наверх
+// в том же порядке: выше то, что трогали последним. Фокус при этом не берётся.
+// Заодно: окно, переставшее быть «поверх всех» по любой причине, возвращается (game_focus.js, raise).
+function overlaysUp() {
+  const list = [memoWin, sceneWin, SUBS.win(), ...stickers, aiOverlayWin].filter((w) => w && !w.isDestroyed() && w.isVisible());
+  for (const w of list) { try { if (!w.isAlwaysOnTop()) raiseTop(w); } catch (e) {} }
+  if (!mainWindow || mainWindow.isDestroyed() || !mainWindow.isAlwaysOnTop()) return;
+  list.sort((a, b) => (a._front || 0) - (b._front || 0))
+    .forEach((w) => { try { w.moveTop(); } catch (e) {} });
 }
 
 function applyFocusMode(on, opts) {
@@ -610,33 +701,48 @@ function applyFocusMode(on, opts) {
       mainWindow._restoreNoFocus = noFocusMode;
       if (!noFocusMode) setMainClickThrough(false);
     } else {
-      mainWindow.setFocusable(!noFocusMode);
+      // Режим включили, сидя в Protocol (Ctrl+D или кнопка «Фокус»): окно остаётся поверх
+      // игры дочитать, а фокус — обратно в игру (06.11.2026: «пропадает звук, приходится
+      // быстро возвращаться в игру»). Включили из игры — фокус не трогаем вовсе.
+      if (!noFocusMode) mainWindow.setFocusable(true);
+      // Настройка «Возвращать фокус» выключена, а окно активно — фокус остаётся здесь, пока
+      // человек сам не уйдёт: голый setFocusable(false) выкинул бы его в соседнее окно.
+      else if (!wasActive) GF.calm(mainWindow);
+      else if (!giveFocusBack(mainWindow)) {
+        const w = mainWindow;
+        w.once('blur', () => { if (noFocusMode && !w.isDestroyed() && !w.isMinimized()) { GF.calm(w); overlaysUp(); } });
+      }
       // Мало сделать окно нефокусируемым: курсор всё равно цепляется за него,
       // кнопки подсвечиваются, а клик уходит в Protocol вместо игры.
       setMainClickThrough(noFocusMode);
       if (noFocusMode) {
-        if (raise || mainWindow.isAlwaysOnTop()) mainWindow.setAlwaysOnTop(true, 'screen-saver');
-        // Режим включили, сидя в Protocol (Ctrl+D или кнопка «Фокус»): окно
-        // остаётся поверх игры дочитать, а фокус — обратно в игру (06.11.2026:
-        // «пропадает звук, приходится быстро возвращаться в игру»)
-        if (wasActive) giveFocusBack(mainWindow);
+        if (raise || mainWindow.isAlwaysOnTop()) raiseTop(mainWindow);
       } else if (!userAlwaysTop) mainWindow.setAlwaysOnTop(false);
     }
     mainWindow.webContents.send('nofocus-restored', noFocusMode);
   }
   for (const s of stickers) {
     if (s.isDestroyed()) continue;
-    s.setFocusable(!noFocusMode);
+    // сквозная заметка и так не берёт ни мышь, ни фокус; печатали в ней — фокус в игру
+    if (noFocusMode) giveFocusBack(s);
+    else if (!s.isFocusable()) { s.setFocusable(true); s.setSkipTaskbar(true); }
     setStickerClickThrough(s, noFocusMode);
   }
   applySceneFocus();
+  applyMemoFocus();
+  SUBS.focus();
+  overlaysUp();
+  tabNow();
+  // Включили клавишей, сидя в другой программе: режим — для игры, туда и фокус
+  // (автор, 12.12.2026). Уже в игре — ничего не меняется. Настройка выключена — не трогаем.
+  if (noFocusMode && !wasActive && focusBackOn && opts && opts.key) GF.pull().catch(() => {});
 }
 
 // кнопка «Фокус» в самом окне — значит, окно на виду: держим его поверх игры
 ipcMain.on('win-nofocus', (e, on) => applyFocusMode(on, { raise: true }));
 // Клавиша «Фокус игры» — из игры, окно может стоять за ней: не поднимаем.
 function toggleFocusMode() {
-  applyFocusMode(!(noFocusMode || (mainWindow && mainWindow._restoreNoFocus)));
+  applyFocusMode(!(noFocusMode || (mainWindow && mainWindow._restoreNoFocus)), { key: true });
 }
 // Интерфейс спрашивает при загрузке: после перезагрузки окна (DevTools,
 // аварийное пересоздание) он иначе считал бы режим выключенным.
@@ -676,7 +782,7 @@ ipcMain.on('open-data-dir', () => { try { shell.openPath(userDataDir()); } catch
 ipcMain.on('check-update', (e) => checkForUpdate(e));
 ipcMain.on('set-privacy', (e, obj) => {
   privacy = Object.assign({}, privacy, obj || {});
-  try { fs.writeFileSync(privacyFile(), JSON.stringify(privacy)); } catch (err) {}
+  try { writeSafe(privacyFile(), JSON.stringify(privacy)); } catch (err) {}
   if (obj && 'hideCapture' in obj) applyCaptureHide();
 });
 
@@ -686,7 +792,7 @@ ipcMain.on('set-privacy', (e, obj) => {
 // стирает обёртка: свои файлы, пока работаем, нам не удалить), и каждый запуск — с
 // распаковкой, как в 4.9.0 и раньше (быстрый запуск — с 5.0.0). Только при запуске из этого кэша; из исходников и из старой
 // обёртки — нет (fastCache = null, окно настройку не показывает).
-const PC = require('./portable_cleanup.js');
+const PC = require('./system/portable_cleanup.js');
 let fastCache = null;
 function fastStartInfo() {
   if (!fastCache) return { active: false };
@@ -701,7 +807,7 @@ function fastRm() {
 ipcMain.handle('fast-start-info', () => fastStartInfo());
 ipcMain.handle('fast-start-set', (e, on) => {
   privacy = Object.assign({}, privacy, { fastStart: !!on });
-  try { fs.writeFileSync(privacyFile(), JSON.stringify(privacy)); } catch (err) {}
+  try { writeSafe(privacyFile(), JSON.stringify(privacy)); } catch (err) {}
   PC.setDrop(fastCache, !on);
   return fastStartInfo();
 });
@@ -723,13 +829,14 @@ ipcMain.handle('fast-start-clear', () => {
 // по желанию, с предупреждением в настройках. Действует на все окна, и на новые.
 function applyCaptureHide() {
   const on = privacy.hideCapture === true;
-  BrowserWindow.getAllWindows().forEach((w) => { try { if (!w.isDestroyed()) w.setContentProtection(on); } catch (err) {} });
+  BrowserWindow.getAllWindows().concat(TAB.win() || []).forEach((w) => { try { if (!w.isDestroyed()) w.setContentProtection(on); } catch (err) {} });
 }
 app.on('browser-window-created', (e, w) => { if (privacy.hideCapture === true) { try { w.setContentProtection(true); } catch (err) {} } });
 
 ipcMain.on('win-top', (e, val) => {
   userAlwaysTop = !!val;
-  if (mainWindow) mainWindow.setAlwaysOnTop(!!val);
+  if (mainWindow) pinMain(!!val);
+  if (val) overlaysUp();   // закреплённый Protocol не закрывает свои же заметки и памятку
 });
 
 // Пропускать ли мышь сквозь окно-заметку.
@@ -761,7 +868,7 @@ function placeKey(title, text) { return (String(title || '').trim() || 'Заме
 function savePlacesNow() {
   clearTimeout(placesT); placesT = null;
   if (!stickerPlaces) return;
-  try { fs.writeFileSync(placesFile() + '.part', JSON.stringify(stickerPlaces)); fs.renameSync(placesFile() + '.part', placesFile()); } catch (e) {}
+  try { writeSafe(placesFile(), JSON.stringify(stickerPlaces)); } catch (e) {}
 }
 function rememberPlace(s) {
   try {
@@ -830,8 +937,8 @@ function spawnSticker(opts = {}) {
   s._stickerFontSize = opts.fontSize;
   s.setAlwaysOnTop(true, 'screen-saver');
   // Заметка, созданная уже в игровом режиме, сразу должна быть сквозной
-  if (noFocusMode) { s.setFocusable(false); setStickerClickThrough(s, true); }
-  s.loadFile('sticker.html');
+  if (noFocusMode) { if (!giveFocusBack(s)) GF.calm(s); setStickerClickThrough(s, true); }
+  s.loadFile('windows/sticker.html');
   s.webContents.once('did-finish-load', () => {
     s.webContents.send('sticker-init', {
       text: s._stickerText, html: s._stickerHtml, title: s._stickerTitle, titleHtml: s._stickerTitleHtml, titleAlign: s._stickerTitleAlign,
@@ -898,7 +1005,7 @@ function createAiOverlay(quiet) {
     },
   });
   aiOverlayWin.setAlwaysOnTop(true, 'screen-saver');
-  aiOverlayWin.loadFile(path.join(__dirname, 'ai-overlay.html'));
+  aiOverlayWin.loadFile(path.join(__dirname, 'windows', 'ai-overlay.html'));
   // Показываем окно ТОЛЬКО когда контент готов — иначе прозрачное окно
   // может отрисоваться пустым/невидимым до загрузки ai-overlay.html.
   aiOverlayWin.once('ready-to-show', () => {
@@ -921,6 +1028,7 @@ let aiOverlayAsked = false;   // в открытом окне уже задан 
 function aiOverlayTakeFocus() {
   if (!aiOverlayWin || aiOverlayWin.isDestroyed()) return;
   aiOverlayWin.setFocusable(true);
+  aiOverlayWin.setSkipTaskbar(true);   // setFocusable(true) сам кладёт окно в панель задач
   aiOverlayWin.show();
   aiOverlayWin.focus();
   aiOverlayAsked = false;   // окно очищается под новый вопрос (resetForInput)
@@ -934,7 +1042,7 @@ function toggleAiOverlay() {
     // ещё идёт) — тоже спрятать, даже если фокус в игре: так просил автор
     // 07.11.2026 («Alt+Q — закрыть»); новый вопрос — следующим Alt+Q.
     // Видно без вопроса, а фокус ушёл — вернуть фокус в поле.
-    if (aiOverlayWin.isVisible() && (aiOverlayWin.isFocused() || aiOverlayAsked)) { aiOverlayAsked = false; aiOverlayWin.hide(); }
+    if (aiOverlayWin.isVisible() && (aiOverlayWin.isFocused() || aiOverlayAsked)) { aiOverlayAsked = false; hideAndLeave(aiOverlayWin); }
     else aiOverlayTakeFocus();
     return;
   }
@@ -945,7 +1053,7 @@ function toggleAiOverlay() {
   });
 }
 
-ipcMain.on('ai-overlay-hide', () => { aiOverlayAsked = false; if (aiOverlayWin && !aiOverlayWin.isDestroyed()) aiOverlayWin.hide(); });
+ipcMain.on('ai-overlay-hide', () => { aiOverlayAsked = false; hideAndLeave(aiOverlayWin); });
 // Вопрос отправлен — фокус обратно в игру, ответ остаётся на экране (звук
 // игры возвращается, пока ИИ думает). Просит только само окно Alt+Q.
 ipcMain.on('ai-overlay-return-focus', (e) => {
@@ -1012,8 +1120,10 @@ ipcMain.on('ai-overlay-listening', (e, on) => {
 // Что нужно для голосового вопроса: служба Bodycam и скачанная GigaAM
 function voiceAskReady() {
   const av = voiceAvailable();
-  if (!av.ok) return { ok: false, error: 'Голосовой вопрос работает через Bodycam — установите его во вкладке Bodycam.' };
-  if (!voiceModelReady('gigaam-v3')) return { ok: false, error: 'Нужна модель GigaAM (0,23 ГБ) — скачайте её во вкладке Bodycam.' };
+  if (!av.supported) return { ok: false, error: 'Распознавание речи не входит в эту сборку.' };
+  if (bodycamJob && bodycamJob.kind === 'install') return { ok: false, error: 'Распознавание речи ещё ставится — подождите немного.' };
+  const n = voiceLightNeed();
+  if (n) return { ok: false, error: 'Нужно распознавание речи' + (n.dl ? ' (скачать ' + (n.dl / 1073741824).toFixed(1).replace('.', ',') + ' ГБ)' : '') + ' — поставьте его во вкладке Bodycam. Оно одно на Bodycam, субтитры и голосовой вопрос.' };
   return { ok: true };
 }
 // Пока человек говорит — служба поднимается и грузит модель
@@ -1031,10 +1141,13 @@ ipcMain.handle('voice-dictate', async (e, pcm) => {
   if (typeof pcm !== 'string' || pcm.length > 1000000) return { ok: false, error: 'слишком длинная фраза' };
   const r = voiceAskReady();
   if (!r.ok) return r;
-  const h = await ensureVoiceProc();
-  if (!h) return { ok: false, error: 'служба распознавания не запустилась' };
-  const res = await voiceReq('POST', '/dictate', { pcm });
-  return res || { ok: false, error: 'служба не ответила' };
+  voiceDictating++;
+  try {
+    const h = await ensureVoiceProc();
+    if (!h) return { ok: false, error: 'служба распознавания не запустилась' };
+    const res = await voiceReq('POST', '/dictate', { pcm });
+    return res || { ok: false, error: 'служба не ответила' };
+  } finally { voiceDictating--; voiceIdleTouch(); }
 });
 // Микрофон — только окну Alt+Q и только при включённом голосовом вопросе.
 // Остальные разрешения — как было (Electron по умолчанию их даёт).
@@ -1134,7 +1247,7 @@ ipcMain.on('duo-send', (e, msg) => {
 // → главное окно находит статьи (номера и по смыслу) → карточки рядом с
 // выделением. Снимок живёт только в памяти, на диск — лишь вырезка на время
 // распознавания (удаляется сразу), в сеть ничего не уходит.
-const OCR = require('./screen_ocr.js');
+const OCR = require('./system/screen_ocr.js');
 let pickWin = null, pickImg = null, pickAccel = '', pickSeq = 0;
 const pickWait = new Map();     // номер запроса → resolve ответа главного окна
 async function screenPickPress() {
@@ -1157,7 +1270,7 @@ async function screenPickPress() {
     webPreferences: { contextIsolation: true, nodeIntegration: false, preload: path.join(__dirname, 'preload.js') },
   });
   pickWin.setAlwaysOnTop(true, 'screen-saver');
-  pickWin.loadFile(path.join(__dirname, 'screen-pick.html'));
+  pickWin.loadFile(path.join(__dirname, 'windows', 'screen-pick.html'));
   const img = pickImg;
   pickWin.webContents.once('did-finish-load', () => {
     if (!pickWin || pickWin.isDestroyed()) return;
@@ -1226,11 +1339,191 @@ ipcMain.on('pick-open', (e, ref) => {
 });
 ipcMain.on('pick-close', (e) => { if (pickWin && e.sender === pickWin.webContents) pickWin.close(); });
 
-// Щелчок по статье в ответе — Protocol открывает её (тот же путь, что ссылки Bodycam)
+// Щелчок по статье в ответе — Protocol открывает её (тот же путь, что ссылки Bodycam).
+// Предел длины — 200, как у «Статьи с экрана»: метка места с названием закона свода
+// («СЗГС ст.1 («О средствах массовой информации штата»)», 08.12.2026) длиннее прежних 40.
 ipcMain.on('ai-overlay-ref', (e, ref) => {
-  if (mainWindow && !mainWindow.isDestroyed() && typeof ref === 'string' && ref.length < 40) {
+  if (mainWindow && !mainWindow.isDestroyed() && typeof ref === 'string' && ref.length <= 200) {
     mainWindow.webContents.send('scene-action', { type: 'ref', ref });
   }
+});
+
+// ═══ Памятка офицера (10.12.2026, просьба пользователя через автора) ═══
+// Окно поверх игры: порядок задержания, Миранда, сроки, госслужащий, ордер — из
+// законов выбранного сервера (memo_data.js) — и свои статьи офицера. Сводку
+// собирает главное окно (там законы) и присылает сюда готовой (memo-data); окно
+// ничего не считает. Фокус у игры не забирает, в «Фокусе игры» сквозное.
+// Открывается кнопкой в «Избранном» (клавиши нет — решение автора 10.12.2026).
+let memoWin = null;
+let memoCache = null;    // последняя сводка из главного окна: окно может открыться раньше
+const memoFile = () => path.join(app.getPath('userData'), 'memo-window.json');
+function loadMemoPos() { try { return JSON.parse(fs.readFileSync(memoFile(), 'utf8')) || {}; } catch (e) { return {}; } }
+// «На весь экран» (12.12.2026): место обычного окна при этом не трогаем — в него возвращаются
+let memoHud = false;
+function saveMemoPos() {
+  if (!memoWin || memoWin.isDestroyed()) return;
+  try {
+    const b = memoWin.getBounds(), was = loadMemoPos();
+    const p = memoHud ? { x: was.x, y: was.y, w: was.w, h: was.h, hud: true, at: { x: b.x, y: b.y } } : { x: b.x, y: b.y, w: b.width, h: b.height };
+    fs.writeFileSync(memoFile(), JSON.stringify(p));
+  } catch (e) {}
+}
+// На 1 px ниже экрана: окно ровно во весь экран Windows приняла бы за полноэкранную
+// программу (прячет панель задач, глушит уведомления)
+function memoHudBounds(near) {
+  const b = screen.getDisplayMatching(near).bounds;
+  return { x: b.x, y: b.y, width: b.width, height: b.height - 1 };
+}
+function setMemoHud(on) {
+  if (!memoWin || memoWin.isDestroyed() || on === memoHud) return;
+  const cur = memoWin.getBounds();
+  if (on) { saveMemoPos(); memoHud = true; memoWin.setBounds(memoHudBounds(cur)); }
+  else { memoHud = false; memoWin.setBounds(memoBounds()); }
+  saveMemoPos();
+  memoWin.webContents.send('memo-hud', memoHud);
+  applyMemoFocus();
+}
+ipcMain.on('memo-hud', (e, on) => { if (memoWin && e.sender === memoWin.webContents) setMemoHud(!!on); });
+// Мышь над пустым местом — игре, над карточкой или пультом — памятке: следит само окно
+// (движения доходят и до сквозного — forward), как у окна Bodycam
+ipcMain.on('memo-through', (e, on) => {
+  if (!memoWin || memoWin.isDestroyed() || e.sender !== memoWin.webContents || noFocusMode || !memoHud) return;
+  try { memoWin.setIgnoreMouseEvents(!!on, { forward: true }); } catch (err) {}
+});
+// Сохранённое место, если оно на каком-нибудь экране; иначе — у правого края основного
+function memoBounds() {
+  const pos = loadMemoPos();
+  const w = Math.max(300, Math.min(1400, pos.w || 600)), h = Math.max(200, Math.min(1200, pos.h || 520));
+  if (typeof pos.x === 'number' && typeof pos.y === 'number') {
+    const vis = screen.getAllDisplays().some((d) => {
+      const a = d.workArea;
+      return pos.x + 60 > a.x && pos.x < a.x + a.width - 60 && pos.y >= a.y - 10 && pos.y < a.y + a.height - 40;
+    });
+    if (vis) return { x: pos.x, y: pos.y, width: w, height: h };
+  }
+  const a = screen.getPrimaryDisplay().workArea;
+  return { x: a.x + a.width - w - 24, y: a.y + 80, width: Math.min(w, a.width - 48), height: Math.min(h, a.height - 120) };
+}
+function applyMemoFocus() {
+  if (!memoWin || memoWin.isDestroyed()) return;
+  try { memoWin.setIgnoreMouseEvents(noFocusMode || memoHud, { forward: true }); } catch (e) {}
+  try { memoWin.webContents.send('memo-nofocus', noFocusMode); } catch (e) {}
+}
+function createMemoWin() {
+  const saved = loadMemoPos();
+  memoHud = saved.hud === true;
+  const at = memoHud && saved.at && Number.isFinite(saved.at.x) && Number.isFinite(saved.at.y) ? { x: saved.at.x, y: saved.at.y, width: 200, height: 200 } : null;
+  memoWin = new BrowserWindow(Object.assign(memoHud ? memoHudBounds(at || memoBounds()) : memoBounds(), {
+    minWidth: 300,
+    minHeight: 200,
+    frame: false,
+    show: false,
+    // прозрачное, без системной тени: скругление и рамку рисует страница (как Alt+Q и Bodycam)
+    transparent: true,
+    backgroundColor: '#00000000',
+    hasShadow: false,
+    resizable: true,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    // фокус у игры не забирает: памятку читают, не выходя из игры (прокрутка колесом работает и так)
+    focusable: false,
+    webPreferences: { contextIsolation: true, nodeIntegration: false, preload: path.join(__dirname, 'preload.js') },
+  }));
+  // новое окно Electron урезает до рабочей области — без панели задач (жалоба 16.12.2026): весь экран задаём ещё раз
+  if (memoHud) memoWin.setBounds(memoHudBounds(at || memoBounds()));
+  memoWin.setAlwaysOnTop(true, 'screen-saver');
+  // на весь экран — сразу, с первого кадра: иначе карточки сначала легли бы как в обычном окне
+  memoWin.loadFile(path.join(__dirname, 'windows', 'memo.html'), memoHud ? { hash: 'hud' } : {});
+  // Показать — когда карточки уже на своих местах (memo-painted), а не при первой отрисовке:
+  // страница сначала пустая, и на весь экран было видно, как карточки прыгают (жалоба 12.12.2026)
+  const w = memoWin;
+  w._show = () => {
+    if (w._shown || w.isDestroyed()) return;
+    w._shown = true;
+    w.showInactive();
+    applyMemoFocus();
+  };
+  w.once('ready-to-show', () => setTimeout(w._show, 1500));      // страница не ответила — всё равно показать
+  const save = () => { memoWin._t && clearTimeout(memoWin._t); memoWin._t = setTimeout(saveMemoPos, 400); };
+  memoWin.on('move', save);
+  memoWin.on('resize', save);
+  memoWin.on('closed', () => { memoWin = null; });
+  return memoWin;
+}
+function memoShown() { return !!(memoWin && !memoWin.isDestroyed() && memoWin.isVisible()); }
+function memoTell() { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('memo-shown', memoShown()); }
+function memoShow() {
+  if (memoWin && !memoWin.isDestroyed()) {
+    if (memoHud) {                              // разрешение экрана могло смениться
+      const b = memoWin.getBounds(), t = memoHudBounds(b);
+      if (b.x !== t.x || b.y !== t.y || b.width !== t.width || b.height !== t.height) memoWin.setBounds(t);
+    }
+    memoWin._shown = true; memoWin.showInactive(); applyMemoFocus();
+  }
+  else createMemoWin().once('show', memoTell);
+  memoTell();
+}
+function memoHide() { if (memoWin && !memoWin.isDestroyed()) { memoWin._shown = true; hideAndLeave(memoWin); } memoTell(); }
+ipcMain.on('memo-open', (e, on) => { if (on === false) memoHide(); else memoShow(); });
+ipcMain.on('memo-hide', (e) => { if (memoWin && e.sender === memoWin.webContents) memoHide(); });
+ipcMain.on('memo-data', (e, d) => {
+  if (!mainWindow || e.sender !== mainWindow.webContents || !d || typeof d !== 'object') return;
+  memoCache = d;
+  if (memoWin && !memoWin.isDestroyed()) memoWin.webContents.send('memo-data', memoCache);
+});
+ipcMain.on('memo-painted', (e) => { if (memoWin && !memoWin.isDestroyed() && e.sender === memoWin.webContents && memoWin._show) memoWin._show(); });
+ipcMain.on('memo-ready', (e) => {
+  if (!memoWin || e.sender !== memoWin.webContents) return;
+  memoWin.webContents.send('memo-hud', memoHud);
+  if (memoCache) memoWin.webContents.send('memo-data', memoCache);
+  memoWin.webContents.send('memo-nofocus', noFocusMode);
+});
+// Номер статьи в памятке — открыть в Protocol (тот же путь, что ссылки Bodycam: окно выходит вперёд)
+ipcMain.on('memo-ref', (e, ref) => {
+  if (!memoWin || e.sender !== memoWin.webContents) return;
+  if (mainWindow && !mainWindow.isDestroyed() && typeof ref === 'string' && ref.length <= 200) {
+    mainWindow.webContents.send('scene-action', { type: 'ref', ref });
+  }
+});
+// Перенос и размер — своими руками (окно нефокусируемое), как у окна Bodycam
+let memoGesture = null;
+function memoGestureStart(p) { if (p.begin || !memoGesture) memoGesture = memoWin.getBounds(); return memoGesture; }
+ipcMain.on('memo-move', (e, p) => {
+  if (memoHud || !memoWin || memoWin.isDestroyed() || e.sender !== memoWin.webContents || !p) return;
+  const dx = Math.round(Number(p.dx)), dy = Math.round(Number(p.dy));
+  if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
+  const g = memoGestureStart(p);
+  memoWin.setPosition(g.x + dx, g.y + dy);
+});
+ipcMain.on('memo-resize', (e, p) => {
+  if (memoHud || !memoWin || memoWin.isDestroyed() || e.sender !== memoWin.webContents || !p) return;
+  const dw = Math.round(Number(p.dw)), dh = Math.round(Number(p.dh));
+  if (!Number.isFinite(dw) || !Number.isFinite(dh)) return;
+  const g = memoGestureStart(p);
+  const area = screen.getDisplayMatching(memoWin.getBounds()).workAreaSize;
+  memoWin.setSize(Math.max(300, Math.min(g.width + dw, area.width)), Math.max(200, Math.min(g.height + dh, area.height)));
+});
+// Своя заметка в памятке: печатать можно только в окне с фокусом — берём его на время
+// правки (как поле Alt+Q) и сразу отдаём игре (giveFocusBack; настройка выключена —
+// окно просто снова нефокусируемое)
+ipcMain.on('memo-want-focus', (e) => {
+  if (!memoWin || memoWin.isDestroyed() || e.sender !== memoWin.webContents) return;
+  try { memoWin.setFocusable(true); memoWin.setSkipTaskbar(true); memoWin.show(); memoWin.focus(); } catch (err) {}
+});
+ipcMain.on('memo-release-focus', (e) => {
+  if (!memoWin || memoWin.isDestroyed() || e.sender !== memoWin.webContents) return;
+  try { if (memoWin.isFocused()) leave(memoWin); else GF.calm(memoWin); } catch (err) {}
+});
+// ✕ у своей статьи в окне — убрать её из памятки: список хранит главное окно
+ipcMain.on('memo-act', (e, a) => {
+  if (!memoWin || e.sender !== memoWin.webContents || !a || typeof a !== 'object') return;
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('memo-action', a);
+});
+// Копирование из памятки — через главный процесс: окно без фокуса navigator.clipboard не пускает
+// (так же «Копировать» в Alt+Q молча не работала, 03.12.2026)
+ipcMain.on('memo-copy', (e, t) => {
+  if (!memoWin || e.sender !== memoWin.webContents || typeof t !== 'string') return;
+  try { require('electron').clipboard.writeText(t.slice(0, 20000)); } catch (err) {}
 });
 
 // Мост: оверлей просит ответ ИИ у главного окна (там база законов и вся логика askAI).
@@ -1278,7 +1571,7 @@ function fetchDataFile(file, v) {
 }
 
 // ── Какие наборы устарели (29.11.2026) — логика в data_sets.js ──
-const DS = require('./data_sets.js');
+const DS = require('./system/data_sets.js');
 function readJsonSafe(p) { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch (e) { return null; } }
 function bundledManifest() {
   try {
@@ -1594,7 +1887,7 @@ let voiceSeq = 0;
 // Есть установка — служба запускается из неё и берёт модели из её папки.
 // Нет — как раньше: voice-env рядом с проектом и кэш huggingface (запуск из
 // исходников у разработчика). PROTOCOL_BODYCAM_DIR — другая папка (проверки).
-const BI = require('./bodycam_install');
+const BI = require('./bodycam/bodycam_install');
 function bodycamDefaultRoot() {
   const local = process.env.LOCALAPPDATA || path.join(require('os').homedir(), 'AppData', 'Local');
   return path.join(local, 'Protocol', 'Bodycam');
@@ -1614,7 +1907,7 @@ let bodycamManifestCache = null;
 function bodycamManifest() {
   if (!bodycamManifestCache) {
     // PROTOCOL_BODYCAM_MANIFEST — маленький список для проверок (без гигабайтов)
-    const f = process.env.PROTOCOL_BODYCAM_MANIFEST || path.join(__dirname, 'bodycam-manifest.json');
+    const f = process.env.PROTOCOL_BODYCAM_MANIFEST || path.join(__dirname, 'bodycam', 'bodycam-manifest.json');
     try { bodycamManifestCache = JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { return null; }
   }
   return bodycamManifestCache;
@@ -1680,8 +1973,58 @@ function voiceReq(method, route, body) {
   });
 }
 
+// ── Служба не нужна — закрыть (12.12.2026, у игроков слабые ПК) ──
+// Раньше, поднятая одним Alt+V, она держала модель речи до выхода из Protocol: 400–800 МБ
+// памяти, а с Whisper — ещё и видеопамять у игры. Теперь простояла VOICE_IDLE без записи,
+// субтитров и вопросов — закрывается; следующий раз поднимет её за пару секунд (у Alt+V —
+// пока человек ещё говорит).
+// voicesKept — голоса последней сцены (числа, без звука), взятые у службы при «Стоп»:
+// «Напарника» отмечают и позже, а служба к тому времени закрыта или занята субтитрами, и
+// её «S1» — уже другой человек.
+const VOICE_IDLE = Number(process.env.PROTOCOL_VOICE_IDLE) || 3 * 60000;
+let voiceIdleT = null, voiceQuitting = null, voicesKept = {};
+function voiceIdleTouch() {
+  clearTimeout(voiceIdleT);
+  voiceIdleT = setTimeout(voiceIdleCheck, VOICE_IDLE);
+  if (voiceIdleT.unref) voiceIdleT.unref();
+}
+const voiceBusy = () => !!(voiceStarting || voicePoll || bodycamJob || voiceDictating || SUBS.on());
+async function voiceIdleCheck() {
+  const p = voiceProc;
+  if (!p || voiceQuitting) return;                 // поднятую вручную службу не трогаем
+  if (voiceBusy()) return voiceIdleTouch();
+  const h = await voiceReq('GET', '/health');
+  // пока спрашивали, службу могли позвать — тогда не закрываем
+  if ((h && h.running) || voiceBusy() || voiceProc !== p) return voiceIdleTouch();
+  voiceQuitting = (async () => {
+    voiceProc = null;
+    await voiceReq('POST', '/quit');
+    await new Promise((resolve) => {
+      if (p.exitCode !== null || p.signalCode !== null) return resolve();
+      const t = setTimeout(() => { try { p.kill(); } catch (e) {} resolve(); }, 3000);
+      p.once('exit', () => { clearTimeout(t); resolve(); });
+    });
+  })();
+  try { await voiceQuitting; } finally { voiceQuitting = null; }
+  diagSvc.add('служба', 'закрыта после простоя — память свободна');
+}
+
+/** Закрыть службу сейчас же: её файлы меняют или удаляют. Поднимет следующий, кому нужна. */
+async function voiceServiceDown() {
+  if (voiceQuitting) await voiceQuitting;
+  const h = await voiceReq('GET', '/health');
+  if (h && h.ok) await voiceReq('POST', '/quit');
+  const p = voiceProc;
+  if (!p) return;
+  voiceProc = null;
+  if (p.exitCode !== null || p.signalCode !== null) return;
+  await new Promise((resolve) => { p.once('exit', resolve); setTimeout(resolve, 3000); try { p.kill(); } catch (err) { resolve(); } });
+}
+
 /** Поднимает службу, если её ещё нет, и ждёт, пока она отзовётся. */
 async function ensureVoiceProc() {
+  voiceIdleTouch();
+  if (voiceQuitting) await voiceQuitting;          // закрывается — дождаться, а не достучаться до уходящей
   const health = await voiceReq('GET', '/health');
   if (health && health.ok) return health;
   const av = voiceAvailable();
@@ -1718,7 +2061,7 @@ async function ensureVoiceProc() {
   } catch (e) {
     return null;
   }
-  // Первый запуск холодный: Python поднимает библиотеки CUDA, и это секунды,
+  // Первый запуск холодный: Python поднимает библиотеки, и это секунды,
   // а после перезагрузки ПК с холодного диска — и за полминуты. Раньше ожидание
   // обрывалось через 30 с с ошибкой, а служба тем временем всё-таки вставала,
   // и второе нажатие «срабатывало». Ждём дольше, но если процесс умер — сразу.
@@ -1751,8 +2094,12 @@ function voicePumpStart() {
       if (!me.alive) break;
       if (!res) { await new Promise((r) => setTimeout(r, 500)); continue; }
       if (res.seq) voiceSeq = res.seq;
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send('voice-event', { items: res.items || [], running: !!res.running });
+      SUBS.feed(res.items || []);
+      sceneItems(res.items || []);
+      // субтитры без записи Bodycam — в главное окно не идут: там сцены нет
+      if (!SUBS.own() && mainWindow && !mainWindow.isDestroyed()) {
+        const items = (res.items || []).filter((x) => x && x.kind !== 'part' && x.kind !== 'partend');
+        mainWindow.webContents.send('voice-event', { items, running: !!res.running });
       }
       // в отчёт о проблеме — служебные сообщения и сбои, реплики (utt) — никогда
       for (const it of res.items || []) {
@@ -1763,7 +2110,7 @@ function voicePumpStart() {
       }
       if (!res.running && !(res.items || []).length) break;
     }
-    if (voicePoll === me) voicePoll = null;
+    if (voicePoll === me) { voicePoll = null; SUBS.ended(); }
   })();
 }
 
@@ -1802,6 +2149,9 @@ function voiceModelCached(repo) {
 // Модель готова к работе: в папке установленного Bodycam или в кэше huggingface.
 function voiceModelReady(id) {
   if (bodycamReady() && BI.modelReady(bodycamRoot(), bodycamManifest(), id)) return true;
+  // GigaAM установленной среды живёт только в её папке: из кэша huggingface её достал бы
+  // лишь загрузчик Whisper, а он стоит не у всех
+  if (bodycamReady() && id === 'gigaam-v3') return false;
   return !!VOICE_MODELS[id] && voiceModelCached(VOICE_MODELS[id]);
 }
 
@@ -1885,20 +2235,20 @@ async function voiceDropPartial(model) {
 // следующий запуск поднимет её сама.
 ipcMain.handle('voice-model-delete', async (e, what) => {
   if (voiceStarting) return { ok: false, error: 'идёт запуск Bodycam — сначала остановите его' };
+  if (bodycamJob) return { ok: false, error: 'идёт скачивание — сначала отмените его' };
+  // субтитрам нужна только GigaAM: удаляют её — выключаются, другую — продолжают
+  if (what === 'all' || /gigaam/.test(String(what))) await SUBS.off(); else await SUBS.yield();
+  try { return await voiceModelDelete(what); } finally { SUBS.resume(); }
+});
+async function voiceModelDelete(what) {
+  if (voiceQuitting) await voiceQuitting;
   const h = await voiceReq('GET', '/health');
   if (h && h.running) return { ok: false, error: 'идёт запись — удалить модель можно после «Стоп»' };
   const hub = voiceHubDir();
   const all = voiceModelsOnDisk();
   const targets = what === 'all' ? all : all.filter((m) => m.dir === what);
   if (!targets.length) return { ok: false, error: 'такой модели на диске нет' };
-  if (h && h.ok) {
-    await voiceReq('POST', '/quit');
-    const p = voiceProc;
-    if (p) {
-      voiceProc = null;
-      await new Promise((resolve) => { p.once('exit', resolve); setTimeout(resolve, 3000); try { p.kill(); } catch (err) { resolve(); } });
-    }
-  }
+  await voiceServiceDown();
   let freed = 0;
   const failed = [];
   for (const m of targets) {
@@ -1914,7 +2264,7 @@ ipcMain.handle('voice-model-delete', async (e, what) => {
     } catch (err) { failed.push(m.name); }
   }
   return { ok: !failed.length, freed, failed, error: failed.length ? 'не удалось удалить: ' + failed.join(', ') : '' };
-});
+}
 // Видеокарта — чтобы подсказать модель по видеопамяти. Нет nvidia-smi —
 // значит, нет NVIDIA: распознавание пойдёт на процессоре.
 function voiceGpu() {
@@ -1935,6 +2285,17 @@ ipcMain.handle('voice-info', async () => {
   return { gpu: await voiceGpu(), cached };
 });
 
+// Языковая модель Bodycam (voice_meaning.js): окно само файлы не читает. Нет файла — Bodycam работает без неё
+ipcMain.handle('voice-meaning', async (e) => {
+  if (!mainWindow || e.sender !== mainWindow.webContents) return null;
+  return fs.promises.readFile(path.join(__dirname, 'bodycam', 'voice_meaning.bin')).catch(() => null);
+});
+// Поиск по смыслу (search_meaning.js): числа фраз игроков к статьям. Окно просит при первом поиске или вопросе ИИ
+ipcMain.handle('search-meaning', async (e) => {
+  if (!mainWindow || e.sender !== mainWindow.webContents) return null;
+  return fs.promises.readFile(path.join(__dirname, 'search', 'search_meaning.bin')).catch(() => null);
+});
+
 ipcMain.handle('voice-available', () => {
   const av = voiceAvailable();
   return { ok: av.ok, supported: !!av.supported, installed: bodycamReady(), reason: av.reason || '' };
@@ -1943,31 +2304,56 @@ ipcMain.handle('voice-available', () => {
 // ── установка Bodycam из вкладки ──
 // Одна работа за раз: установка или докачка модели. Отмена — сразу; наша
 // загрузка докачивается, поэтому повторное нажатие продолжит с места.
+//
+// Среда одна на троих — Bodycam, «Субтитры игры», голосовой вопрос (12.12.2026): кто бы ни
+// поставил первым, остальным качать нечего. Подробно — bodycam_install.js.
 let bodycamJob = null;
-const bodycamSend = (p) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('bodycam-progress', p); };
+let bodycamSentAt = 0, bodycamSentPhase = '';
+// прогресс приходит на каждый кусок сети — окнам хватает семи раз в секунду
+const bodycamSend = (p) => {
+  const now = Date.now(), phase = p ? p.phase + '|' + p.name : '';
+  if (p && phase === bodycamSentPhase && now - bodycamSentAt < 150 && p.done < p.total) return;
+  bodycamSentAt = now; bodycamSentPhase = phase;
+  if (bodycamJob) bodycamJob.p = p;
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('bodycam-progress', p);
+  SUBS.progress(p);
+};
 
 function bodycamSizes(m) {
   const sum = (a) => a.reduce((s, x) => s + x.size, 0);
   const models = {};
   Object.keys(m.models).forEach((id) => { models[id] = sum(m.models[id].files); });
-  return { base: m.python.size + m.pip.size + sum(m.wheels.base), cuda: sum(m.wheels.cuda), speaker: m.speaker.size, models };
+  return { base: m.python.size + m.pip.size + sum(m.wheels.base), whisper: sum(m.wheels.whisper || []), cuda: sum(m.wheels.cuda), speaker: m.speaker.size, models };
+}
+
+// Чего не хватает, чтобы слушать игру (GigaAM): null — всё есть; иначе сколько скачать.
+// На диске пакеты занимают ~2,9 от скачанного, модели — как есть.
+function voiceLightNeed() {
+  const m = bodycamManifest();
+  if (!bodycamReady() && voicePython()) return voiceModelReady('gigaam-v3') ? null : { dl: 0, disk: 0, free: null, dev: true };   // voice-env разработчика
+  const root = bodycamRoot();
+  if (!m || !BI.lacks(root, m, 'gigaam-v3')) return null;
+  const p = BI.planFor(root, m, { models: ['gigaam-v3'] });
+  const pk = p.items.filter((x) => x.kind !== 'model' && x.kind !== 'speaker').reduce((a, x) => a + x.size, 0);
+  return { dl: p.dl, disk: Math.round(p.bytes + pk * 1.9), free: BI.freeSpace(root) };
 }
 
 ipcMain.handle('bodycam-status', async () => {
   const m = bodycamManifest();
   const root = bodycamRoot();
   const installed = bodycamReady();
-  const st = installed ? BI.status(root, m) : { version: 0, cuda: false, models: [], bytes: 0 };
+  const st = installed ? BI.status(root, m) : { version: 0, cuda: false, models: [], bytes: 0, needsUpdate: false, whisper: 0, leftover: 0 };
   return {
     supported: fs.existsSync(path.join(voiceDir(), 'protocol_voice.py')) && !!m,
     installed, root, defaultRoot: bodycamDefaultRoot(), custom: root !== bodycamDefaultRoot(),
-    version: st.version, manifestVersion: m ? m.version : 0, needsUpdate: !!(installed && m && st.version !== m.version),
+    version: st.version, manifestVersion: m ? m.version : 0, needsUpdate: !!st.needsUpdate, whisper: st.whisper, leftover: bodycamJob ? 0 : st.leftover,
     cuda: st.cuda, models: st.models, bytes: st.bytes,
     free: BI.freeSpace(root), gpu: await voiceGpu(), sizes: m ? bodycamSizes(m) : null,
     // состав — для «Подробнее о Bodycam» в карточке установки: что именно и откуда
     details: m ? {
       python: m.python.version, made: m.made,
       base: m.wheels.base.map((w) => ({ name: w.name, version: w.version })),
+      whisper: (m.wheels.whisper || []).map((w) => ({ name: w.name, version: w.version })),
       cuda: m.wheels.cuda.map((w) => ({ name: w.name, version: w.version })),
       speaker: m.speaker.file,
       models: Object.keys(m.models).reduce((o, id) => { o[id] = m.models[id].repo; return o; }, {}),
@@ -1982,8 +2368,12 @@ function bodycamSelfCheck() {
   const code = [
     'import sys, json',
     'sys.path.insert(0, ' + JSON.stringify(voiceDir()) + ')',
-    'import protocol_voice, ctranslate2, soundcard',
-    'print(json.dumps({"cuda": ctranslate2.get_cuda_device_count(), "mics": len(soundcard.all_microphones())}))',
+    'import protocol_voice, onnx_asr, onnxruntime, sherpa_onnx, sounddevice, soundcard',
+    'cuda = 0',
+    'try:',
+    '    import ctranslate2; cuda = ctranslate2.get_cuda_device_count()',   // есть только вместе с Whisper
+    'except ImportError: pass',
+    'print(json.dumps({"cuda": cuda, "mics": len(soundcard.all_microphones())}))',
   ].join('\n');
   return new Promise((resolve) => {
     require('child_process').execFile(BI.pythonExe(bodycamRoot()), ['-c', code],
@@ -2006,20 +2396,26 @@ function bodycamSelfCheck() {
 // Файл Bodycam взят с копии Protocol (исходный адрес отказал) — в журнал «Отчёта о проблеме»
 function bodycamNote(t) { try { diagLog.add('bodycam-install', String(t)); } catch (e) {} console.log('bodycam: ' + t); }
 
-ipcMain.handle('bodycam-install', async (e, opts) => {
+// opts: model — модель речи; cuda не задано — как было (установка ради субтитров не должна
+// снять ускорение, поставленное для Whisper).
+async function bodycamInstall(opts) {
   const m = bodycamManifest();
   if (!m) return { ok: false, error: 'нет списка установки' };
-  if (bodycamJob) return { ok: false, error: 'уже идёт ' + (bodycamJob.kind === 'install' ? 'установка' : 'скачивание модели') };
-  if (voiceStarting || voicePoll) return { ok: false, error: 'идёт запись — сначала остановите её' };
+  if (!voiceStarting) await SUBS.yield();   // субтитры держат ту же службу; кончится — продолжат
+  if (voiceQuitting) await voiceQuitting;
+  const no = bodycamJob ? 'уже идёт ' + (bodycamJob.kind === 'install' ? 'установка' : 'скачивание модели')
+    : (voiceStarting || voicePoll) ? 'идёт запись — сначала остановите её' : '';
+  if (no) { SUBS.resume(); return { ok: false, error: no }; }
   const model = opts && m.models[opts.model] ? opts.model : 'gigaam-v3';
   const ac = new AbortController();
   bodycamJob = { kind: 'install', ac };
+  SUBS.resume();                             // включены — покажут ход установки
   try {
     // служба из старой установки держит файлы Python — закрываем
-    if (voiceProc) { await voiceReq('POST', '/quit'); const p = voiceProc; voiceProc = null; try { p.kill(); } catch (err) {} }
-    await BI.install(bodycamRoot(), m, { cuda: !!(opts && opts.cuda), models: [model], signal: ac.signal,
+    await voiceServiceDown();
+    await BI.install(bodycamRoot(), m, { cuda: opts && opts.cuda != null ? !!opts.cuda : undefined, models: [model], signal: ac.signal,
       onNote: bodycamNote, onProgress: (p) => bodycamSend(Object.assign({ kind: 'install' }, p)) });
-    bodycamSend({ kind: 'install', phase: 'check', done: 1, total: 1 });
+    bodycamSend({ kind: 'install', phase: 'check', name: '', done: 1, total: 1 });
     const check = await bodycamSelfCheck();
     return { ok: true, check };
   } catch (err) {
@@ -2027,12 +2423,15 @@ ipcMain.handle('bodycam-install', async (e, opts) => {
   } finally {
     bodycamJob = null;
     bodycamSend(null);
+    SUBS.resume();
   }
-});
+}
+ipcMain.handle('bodycam-install', (e, opts) => bodycamInstall(opts));
 
 ipcMain.handle('bodycam-cancel', () => { if (bodycamJob) bodycamJob.ac.abort(); return { ok: true }; });
 
 // Докачать модель речи к установленному Bodycam — нашим загрузчиком, с докачкой.
+// Нужны и пакеты (первая модель Whisper) — ставятся вместе с ней.
 async function bodycamAddModel(id, kind, signal) {
   const m = bodycamManifest();
   await BI.addModel(bodycamRoot(), m, id, { signal, onNote: bodycamNote, onProgress: (p) => bodycamSend(Object.assign({ kind, model: id }, p)) });
@@ -2051,20 +2450,35 @@ ipcMain.handle('bodycam-add-model', async (e, id) => {
   } finally {
     bodycamJob = null;
     bodycamSend(null);
+    SUBS.resume();
   }
+});
+
+// Освободить место: 'whisper' — библиотеки Whisper и ускорение NVIDIA (когда моделей Whisper
+// нет, они ни для чего не нужны), 'leftover' — недокачанное прошлых попыток.
+ipcMain.handle('bodycam-drop', async (e, what) => {
+  if (bodycamJob || voiceStarting) return { ok: false, error: 'идёт ' + (bodycamJob ? 'скачивание' : 'запуск') + ' — дождитесь или отмените' };
+  if (!bodycamReady()) return { ok: false, error: 'среда не установлена' };
+  if (voicePoll && !SUBS.own()) return { ok: false, error: 'идёт запись — сначала остановите её' };
+  await SUBS.yield();
+  bodycamJob = { kind: 'drop', ac: new AbortController() };   // пока убираем, служба не поднимется
+  try {
+    if (what === 'leftover') return { ok: true, freed: BI.dropLeftover(bodycamRoot()) };
+    await voiceServiceDown();
+    return { ok: true, freed: BI.dropWhisper(bodycamRoot(), bodycamManifest()) };
+  } catch (err) {
+    return { ok: false, error: String(err.message || err).slice(0, 200) };
+  } finally { bodycamJob = null; SUBS.resume(); }
 });
 
 ipcMain.handle('bodycam-remove', async () => {
   if (bodycamJob) return { ok: false, error: 'идёт скачивание — сначала отмените его' };
   if (voiceStarting) return { ok: false, error: 'идёт запуск Bodycam — сначала остановите его' };
+  await SUBS.off();
+  if (voiceQuitting) await voiceQuitting;
   const h = await voiceReq('GET', '/health');
   if (h && h.running) return { ok: false, error: 'идёт запись — удалить Bodycam можно после «Стоп»' };
-  if (h && h.ok) await voiceReq('POST', '/quit');
-  const p = voiceProc;
-  if (p) {
-    voiceProc = null;
-    await new Promise((resolve) => { p.once('exit', resolve); setTimeout(resolve, 3000); try { p.kill(); } catch (err) { resolve(); } });
-  }
+  await voiceServiceDown();
   try {
     const freed = BI.remove(bodycamRoot());
     return { ok: true, freed };
@@ -2077,19 +2491,23 @@ ipcMain.handle('bodycam-remove', async () => {
 // гигабайты на ходу незачем, проще удалить и поставить заново.
 ipcMain.handle('bodycam-choose-dir', async (e, reset) => {
   if (bodycamReady() || bodycamJob) return { ok: false, error: 'сначала удалите Bodycam — папку меняют до установки' };
-  if (reset) { try { fs.rmSync(bodycamChoiceFile(), { force: true }); } catch (err) {} return { ok: true, root: bodycamRoot() }; }
+  // недокачанное на прежнем месте никто бы уже не убрал
+  const was = bodycamRoot();
+  const tidy = () => { try { if (path.resolve(was) !== path.resolve(bodycamRoot()) && fs.existsSync(was) && !fs.existsSync(path.join(was, BI.MARK))) BI.remove(was); } catch (err) {} };
+  if (reset) { try { fs.rmSync(bodycamChoiceFile(), { force: true }); } catch (err) {} tidy(); return { ok: true, root: bodycamRoot() }; }
   const { dialog } = require('electron');
-  const r = await dialog.showOpenDialog(mainWindow, { title: 'Куда поставить Bodycam (~4 ГБ)', properties: ['openDirectory', 'createDirectory'] });
+  const r = await dialog.showOpenDialog(mainWindow, { title: 'Куда поставить распознавание речи', properties: ['openDirectory', 'createDirectory'] });
   if (r.canceled || !r.filePaths.length) return { ok: false, cancelled: true };
   const root = path.join(r.filePaths[0], 'Protocol Bodycam');
   fs.writeFileSync(bodycamChoiceFile(), JSON.stringify({ root }));
+  tidy();
   return { ok: true, root, free: BI.freeSpace(root) };
 });
 
 // Тайм-коды Bodycam: файл видео, чтобы перевести время сцены во время видео.
 // Читается только заголовок (длительность) и время изменения; путь окну не
 // отдаётся — ему нужно имя, длительность и время. Разбор — video_time.js.
-const VT = require('./video_time.js');
+const VT = require('./bodycam/video_time.js');
 ipcMain.handle('bodycam-video-pick', async () => {
   const { dialog } = require('electron');
   let dir;
@@ -2128,17 +2546,22 @@ let voiceStarting = null;
 ipcMain.handle('voice-start', async (e, opts) => {
   const av = voiceAvailable();
   if (!av.ok) return { ok: false, error: av.reason };
+  if (bodycamJob && bodycamJob.kind !== 'model') return { ok: false, error: 'среда распознавания ещё ставится — дождитесь или отмените' };
   const mode = opts && opts.mode === 'pc' ? 'pc' : 'game';
   const model = (opts && VOICE_MODELS[opts.model]) ? opts.model : 'gigaam-v3';
   const me = { cancelled: false, model };
   voiceStarting = me;
+  await SUBS.yield();                // субтитры слушали сами — служба одна, сцену ведёт Bodycam
   await voiceDropPartial(model);     // куски прошлой прерванной загрузки — всё равно не пригодятся
   const dl = voiceDownloadWatch(model);
   try {
     // Установленный Bodycam, а выбранной модели нет — качаем своим загрузчиком
     // (с докачкой и проверкой суммы), а не через huggingface внутри службы.
-    if (bodycamReady() && !BI.modelReady(bodycamRoot(), bodycamManifest(), model)) {
+    // Не хватает и пакетов (среду ставили ради субтитров, а выбран Whisper) — вместе с ними.
+    const lack = bodycamReady() ? BI.lacks(bodycamRoot(), bodycamManifest(), model) : '';
+    if (lack) {
       if (bodycamJob) return { ok: false, error: 'идёт скачивание Bodycam — дождитесь его или отмените' };
+      if (lack !== 'model') await voiceServiceDown();
       me.ac = new AbortController();
       const send = (p) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('voice-download', p); };
       try {
@@ -2167,7 +2590,7 @@ ipcMain.handle('voice-start', async (e, opts) => {
     return voiceStarted(r, mode);
   } finally {
     dl.stop();
-    if (voiceStarting === me) voiceStarting = null;
+    if (voiceStarting === me) { voiceStarting = null; SUBS.resume(); }
   }
 });
 
@@ -2195,22 +2618,25 @@ function voiceDownloadWatch(model) {
 function voiceStarted(r, mode) {
   if (!r || !r.ok) return { ok: false, error: (r && r.error) || 'не удалось начать слушать' };
   voiceKnownNow = (r.known && typeof r.known === 'object') ? r.known : {};
+  voicesKept = {};                   // новая сцена — прежние голоса больше не нужны
   // Читаем журнал службы с начала ЭТОЙ сцены. С нуля сюда приезжали реплики
   // и «остановлено» прошлой сцены: разбор засорялся старым, а кнопка гасла.
   voiceSeq = Number(r.since) || 0;
   voicePumpStart();
+  liveSync().catch(() => {});        // окну Bodycam нужен текст по словам — просим сразу
   return { ok: true, device: r.device || '', mode: r.mode || mode, known: voiceKnownNow };
 }
 
 // ── Знакомые голоса (24.11.2026, «Bodycam учится на поправках») ──
 // Напарник, которого офицер отметил сам, запоминается отпечатком голоса (числа, не
 // звук) в userData/bodycam_voices.json — только на этом ПК. Подробно — voice_known.js.
-const VK = require('./voice_known');
+const VK = require('./bodycam/voice_known');
 const voiceKnownFile = () => path.join(app.getPath('userData'), 'bodycam_voices.json');
+let voiceDictating = 0;      // голосовой вопрос распознаётся
 let voiceKnownNow = {};      // голоса этой сцены, узнанные как знакомые: {'S1': 'k…'}
 // окно присылает голоса сцены, которые надо запомнить: [{spk, id}] (id — если голос
 // был узнан как знакомый: его и уточняем). Центр берётся у службы — после остановки
-// записи она его помнит, пока не начата новая сцена.
+// записи — из voicesKept.
 ipcMain.handle('voice-learn', async (e, list) => {
   if (!mainWindow || e.sender !== mainWindow.webContents || !Array.isArray(list)) return { ok: false };
   const st = VK.load(voiceKnownFile());
@@ -2218,7 +2644,7 @@ ipcMain.handle('voice-learn', async (e, list) => {
   for (const it of list.slice(0, 8)) {
     const spk = String((it && it.spk) || '');
     if (!/^S\d{1,3}$/.test(spk)) continue;
-    const got = await voiceReq('GET', '/voice?spk=' + spk);
+    const got = voicePoll && !SUBS.own() ? await voiceReq('GET', '/voice?spk=' + spk) : voicesKept[spk];
     if (!got || !got.ok) continue;
     const id = VK.remember(st, got, it.id ? String(it.id) : null, now);
     if (id) saved.push({ spk, id });
@@ -2300,7 +2726,24 @@ ipcMain.handle('voice-stop', async () => {
     return { ok: true, cancelled: true };
   }
   await voiceReq('POST', '/stop');
+  const v = await voiceReq('GET', '/voice');
+  if (v && v.voices) voicesKept = v.voices;
+  voiceIdleTouch();
+  SUBS.resume();                     // сцена кончилась, а субтитры включены — слушают дальше сами
   return { ok: true };
+});
+
+// ── «Субтитры игры» (12.12.2026, проба к 5.3.0) — subs.js ──
+const SUBS = require('./subs/subs.js')({
+  BrowserWindow, ipcMain, screen, app, path, fs, dir: __dirname,
+  req: voiceReq, ensure: ensureVoiceProc, available: voiceAvailable,
+  // чего не хватает и что сейчас качается: без Bodycam субтитры ставят ту же среду сами
+  need: voiceLightNeed, job: () => bodycamJob, install: () => bodycamInstall({}), cancel: () => { if (bodycamJob) bodycamJob.ac.abort(); },
+  starting: () => !!voiceStarting, scene: () => !!voicePoll,
+  openRef: (ref) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('scene-action', { type: 'ref', ref }); },
+  live: liveSync,
+  pump: (since) => { voiceSeq = Number(since) || 0; voicePumpStart(); }, pumpStop: voicePumpStop,
+  noFocus: () => noFocusMode, main: () => mainWindow,
 });
 
 // ── Окно разбора сцены поверх игры ────────────────────────────────────────
@@ -2314,6 +2757,27 @@ ipcMain.handle('voice-stop', async () => {
 // «не то», «скрыть вопрос».
 let sceneWin = null;
 let sceneLast = null;
+
+// «Текст по словам» (15.12.2026): окно Bodycam показывает фразу, пока она звучит. Только для
+// чтения: в разбор сцены (главное окно) незаконченное не идёт — выводы по готовым репликам.
+// Просят незаконченные двое — окно Bodycam и субтитры; выключаем, только когда не нужны никому.
+let sceneLive = false;
+const sceneWants = () => sceneLive && !!sceneWin && !sceneWin.isDestroyed();
+function liveSync() {
+  if (!voicePoll || SUBS.own()) return Promise.resolve();
+  return voiceReq('POST', '/live', { on: sceneWants() || SUBS.on() });
+}
+ipcMain.on('scene-live', (e, on) => {
+  if (!sceneWin || sceneWin.isDestroyed() || e.sender !== sceneWin.webContents) return;
+  sceneLive = !!on;
+  liveSync().catch(() => {});
+});
+const LIVE_KINDS = { part: 1, utt: 1, partend: 1, spkmerge: 1 };
+function sceneItems(items) {
+  if (!sceneWants() || SUBS.own()) return;
+  const out = items.filter((x) => x && LIVE_KINDS[x.kind]);
+  if (out.length) sceneWin.webContents.send('scene-items', out);
+}
 
 const sceneFile = () => path.join(app.getPath('userData'), 'scene-overlay.json');
 function loadScenePos() {
@@ -2356,7 +2820,7 @@ function createSceneOverlay() {
     },
   });
   sceneWin.setAlwaysOnTop(true, 'screen-saver');
-  sceneWin.loadFile(path.join(__dirname, 'scene-overlay.html'));
+  sceneWin.loadFile(path.join(__dirname, 'windows', 'scene-overlay.html'));
   sceneWin.once('ready-to-show', () => {
     sceneWin.showInactive();
     // Прозрачность — только фона, её задаёт само окно (настройка ⚙, 07.11.2026);
@@ -2371,7 +2835,7 @@ function createSceneOverlay() {
   };
   sceneWin.on('move', save);
   sceneWin.on('resize', save);
-  sceneWin.on('closed', () => { sceneWin = null; });
+  sceneWin.on('closed', () => { sceneWin = null; sceneLive = false; liveSync().catch(() => {}); });
   return sceneWin;
 }
 
@@ -2454,6 +2918,7 @@ ipcMain.on('scene-ready', (e) => {
 
 function voiceShutdown() {
   closeSceneOverlay();
+  SUBS.shutdown();
   voicePumpStop();
   // Службу могли поднять и вручную, тогда voiceProc пуст и убивать нечего.
   // Микрофон при этом всё равно надо отпустить — просим её перестать слушать.
@@ -2518,7 +2983,7 @@ ipcMain.handle('diag-report', async (e, ui) => {
     try { free = BI.freeSpace(root); } catch (err) {}
     bodycam = {
       supported: fs.existsSync(path.join(voiceDir(), 'protocol_voice.py')) && !!m, installed,
-      custom: root !== bodycamDefaultRoot(), version: st.version, manifestVersion: m ? m.version : 0,
+      custom: root !== bodycamDefaultRoot(), version: st.version, manifestVersion: m ? m.version : 0, needsUpdate: !!st.needsUpdate,
       cuda: st.cuda, models: st.models, bytes: st.bytes, free,
     };
   } catch (err) { diagLog.add('отчёт', 'Bodycam: ' + err.message); }
@@ -2623,6 +3088,7 @@ app.whenReady().then(() => {
   // кнопки в интерфейсе. В поле, куда не попадает фокус, не напечатать.
   const bringToFrontForInput = () => {
     if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (hiddenAll) showAllBack();            // позвали Protocol — возвращается всё спрятанное
     try {
       if (noFocusMode || mainWindow._restoreNoFocus) applyFocusMode(false);
       mainWindow.setFocusable(true);
@@ -2635,10 +3101,16 @@ app.whenReady().then(() => {
       // после фокуса вернуть корректное «поверх окон»: только если пользователь сам включил ⇧
       setTimeout(() => {
         if (mainWindow && !mainWindow.isDestroyed() && !noFocusMode) {
-          mainWindow.setAlwaysOnTop(userAlwaysTop);
+          pinMain(userAlwaysTop);
         }
       }, 250);
     } catch (e) {}
+  };
+  // «Приоритетный вызов» — туда и обратно: Protocol уже впереди — фокус в игру (настройка выключена — туда, откуда пришли)
+  const summonOrBack = () => {
+    const w = mainWindow;
+    if (w && !w.isDestroyed() && w.isVisible() && !w.isMinimized() && w.isFocused()) { try { leave(w, true); return; } catch (e) {} }
+    bringToFrontForInput();
   };
   // окно просит показать себя: клавиша этапа Bodycam до знакомства с режимом
   // открывает окно о нём — из игры его иначе не увидеть
@@ -2673,7 +3145,7 @@ app.whenReady().then(() => {
   // Ctrl+R: вытащить окно вперёд и переключить на Классификацию/Юриста с фокусом в поле
   regAll(['CommandOrControl+F', 'CommandOrControl+Shift+F', 'Alt+F'], 'hk-class', bringToFrontForInput);
   // Ctrl+Shift+P: приоритетный вызов Protocol — вытащить окно вперёд поверх игры
-  regAll(['CommandOrControl+Shift+P'], 'hk-summon', bringToFrontForInput);
+  regAll(['CommandOrControl+Shift+P'], 'hk-summon', summonOrBack);
 
   // Настраиваемые глобальные хоткеи: приложение шлёт свои комбинации, мы перерегистрируем.
   // action → { channel, before }
@@ -2681,7 +3153,11 @@ app.whenReady().then(() => {
     focus:  { run: toggleFocusMode },
     fav:    { channel: 'hk-fav',     before: bringToFrontForInput },
     class:  { channel: 'hk-class',   before: bringToFrontForInput },
-    summon: { channel: 'hk-summon',  before: bringToFrontForInput },
+    summon: { channel: 'hk-summon',  before: summonOrBack },
+    // памятка офицера (по умолчанию Alt+M; вернули по просьбе пользователя 10.12.2026): открыть / спрятать, фокус у игры не берёт
+    memo:   { run: () => { if (memoShown()) memoHide(); else memoShow(); } },
+    subs:   { run: () => SUBS.toggle() },
+    hideAll: { run: hideAllToggle },
   };
   // Дефолтные акселераторы — чтобы снимать их перед установкой пользовательских
   let userHotkeyAccels = {
@@ -2689,6 +3165,9 @@ app.whenReady().then(() => {
     fav:    ['CommandOrControl+B', 'CommandOrControl+Shift+B', 'Alt+B'],
     class:  ['CommandOrControl+F', 'CommandOrControl+Shift+F', 'Alt+F'],
     summon: ['CommandOrControl+Shift+P', 'Alt+P'],   // Alt+P — запасной аварийного вызова: убрали клавишу — освободить и его
+    memo:   [],
+    subs:   [],
+    hideAll: [],
   };
   ipcMain.on('set-hotkeys', async (e, map) => {
     if (!map || typeof map !== 'object') return;
@@ -2755,7 +3234,7 @@ app.whenReady().then(() => {
     mainWindow.show();
     applyFocusMode(false);
     mainWindow.setAlwaysOnTop(true, 'screen-saver');
-    mainWindow.setAlwaysOnTop(userAlwaysTop);
+    pinMain(userAlwaysTop);
     mainWindow.focus();
   };
   try { globalShortcut.register('CommandOrControl+Shift+P', rescue) || globalShortcut.register('Alt+P', rescue); } catch (e) {}
@@ -2772,6 +3251,7 @@ app.on('before-quit', () => {
   for (const s of stickers) rememberPlace(s);
   savePlacesNow();
   if (aiOverlayWin && !aiOverlayWin.isDestroyed()) aiOverlayWin.destroy(); // гарантированно убираем оверлей
+  saveMemoPos();
   // Служба распознавания держит микрофон. Оставить её работать после выхода
   // значит оставить включённый микрофон без окна, которое об этом сообщает.
   voiceShutdown();
@@ -2781,6 +3261,6 @@ app.on('window-all-closed', () => {
 });
 
 // для проверки на настоящем main.js (test/focus_test.js): путь клавиши из игры
-module.exports = { toggleFocusMode, toggleAiOverlay,   // toggleAiOverlay — для проверки окна быстрого ИИ
+module.exports = { focusTab: () => TAB.win(), focusTabLevel: () => TAB.level(), toggleFocusMode, hideAllToggle, toggleAiOverlay,   // toggleAiOverlay — для проверки окна быстрого ИИ
   // для test/update_flow_test.js: скачивание обновления без GitHub
   _upd: { setLatest: (u) => { latestUpdate = u; }, download: () => ipcDownloadOnce(), cleanup: cleanupUpdateDir, dir: () => updateDir() } };

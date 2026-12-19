@@ -37,7 +37,20 @@ function cacheKey(app, version) {
 	return version + '-' + h.digest('hex').slice(0, 10);
 }
 
+// Маленькие размеры иконки — только обычным растром: сжатые PNG Windows показывает, а Chrome и
+// Brave — нет, и в их «Загрузках» у Protocol.exe был пустой значок (12.12.2026). PNG — лишь 256.
+function checkIcon(file) {
+	const d = fs.readFileSync(file), bad = [];
+	for (let i = 0; i < d.readUInt16LE(4); i++) {
+		const size = d[6 + 16 * i] || 256, at = d.readUInt32LE(18 + 16 * i);
+		if (size < 256 && d.readUInt32BE(at) === 0x89504e47) bad.push(size);
+	}
+	if (bad.length) throw new Error('в иконке размеры ' + bad.join(', ') + ' сжаты в PNG — браузер не покажет её в загрузках: ' + file);
+}
+
 async function build(opts) {
+	const icon = path.resolve(opts.icon || path.join(ROOT, 'icon.ico'));
+	checkIcon(icon);
 	const app = path.resolve(opts.app), out = path.resolve(opts.out);
 	const pkg = require(path.join(ROOT, 'package.json'));
 	const version = opts.version || pkg.version;
@@ -71,7 +84,7 @@ async function build(opts) {
 		execFileSync(nsis.path, [
 			'-V2', '-INPUTCHARSET', 'UTF8',
 			'-DARCHIVE=' + arch, '-DPLUGINS=' + plugins, '-DOUT=' + out,
-			'-DICON=' + path.resolve(opts.icon || path.join(ROOT, 'icon.ico')),
+			'-DICON=' + icon,
 			'-DKEY=' + key, '-DVER=' + version, '-DVER4=' + version.replace(/[^\d.]/g, '').split('.').concat(['0', '0', '0']).slice(0, 4).join('.'),
 			path.join(__dirname, 'portable.nsi')
 		], { stdio: opts.quiet ? 'ignore' : 'inherit', env: Object.assign({}, process.env, nsis.env || {}) });
@@ -81,7 +94,7 @@ async function build(opts) {
 	}
 }
 
-module.exports = { build, cacheKey, listFiles };
+module.exports = { build, cacheKey, listFiles, checkIcon };
 
 if (require.main === module) {
 	const t = Date.now();

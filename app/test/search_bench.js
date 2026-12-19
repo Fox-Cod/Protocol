@@ -28,6 +28,10 @@ const DATA = process.env.PROTOCOL_DATA ||
   [path.join(__dirname, '..', '..', 'Protocol-Data', 'data'), path.join(__dirname, '..', 'data')].find((d) => fs.existsSync(path.join(d, 'manifest.json')));
 
 global.window = {};
+require(path.join(__dirname, '..', 'search', 'proc_hints.js'));
+require(path.join(__dirname, '..', 'search', 'search_hints.js'));   // фразы игроков — как в приложении
+// и они же по смыслу (search_meaning.js) — как в приложении после первого поиска; PROTOCOL_NO_MEANING=1 — без него, как до загрузки
+const SM = process.env.PROTOCOL_NO_MEANING ? null : require(path.join(__dirname, '..', 'search', 'search_meaning.js'));
 require(path.join(__dirname, '..', 'ai_engine.js'));
 const ProtocolAI = global.window.ProtocolAI;
 

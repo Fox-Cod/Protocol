@@ -252,6 +252,213 @@
   }
 
   // ─── индекс одного сервера ───
+  // Номер статьи повторяется по главам (конституции, ПК Лос-Анджелеса — каждая глава
+  // с «Статьи 1», 08.12.2026): ссылка «ПК ст. 1» неоднозначна. Таким статьям — метка
+  // места «гл. III» / «разд. 2»; модель пишет её в ссылке («ПК ст. 1 (гл. III)»),
+  // сверка и окно открывают статью этого места.
+  // С разделами (поле part базы, 08.12.2026: «Общая часть → Раздел II → Глава I», как
+  // на форуме) одной главы мало: в своде законов Майами «Глава I» у каждого закона, у
+  // Чикаго «Глава I — Раздел 2» с нумерацией заново. Метка — самая короткая, что
+  // различает: «гл. III», иначе «разд. II, гл. I», «гл. I, разд. 2», «Особенная часть,
+  // разд. V, гл. 12» (lawLocs).
+  var ROMAN = { I: 1, V: 5, X: 10, L: 50, C: 100, D: 500, M: 1000 };
+  function romanInt(s) {
+    s = String(s || "").toUpperCase();
+    if (/^\d+$/.test(s)) return parseInt(s, 10);
+    if (!/^[IVXLCDM]+$/.test(s)) return 0;
+    var n = 0;
+    for (var i = 0; i < s.length; i++) {
+      var v = ROMAN[s[i]], nx = ROMAN[s[i + 1]] || 0;
+      n += v < nx ? -v : v;
+    }
+    return n;
+  }
+  // номер главы бывает набран кириллицей-двойником («Глава ХII», «Глава І»)
+  var LOOK = { "Х": "X", "х": "X", "І": "I", "і": "I", "С": "C", "с": "C", "М": "M", "м": "M" };
+  // номер места: «III», «12», «2.1» (Глава 2.1 — между второй и третьей), «I.1»
+  var NUM = "[0-9IVXLCDMivxlcdmХхІіСсМм]+(?:\\.\\d+)*";
+  function numTok(tok) { return String(tok || "").replace(/[ХхІіСсМм]/g, function (c) { return LOOK[c]; }).toUpperCase(); }
+  // «III» → 3, «2.1» → "2.1", «I.1» → "1.1"; не номер — 0
+  function numVal(tok) {
+    var m = /^([0-9IVXLCDM]+)((?:\.\d+)*)$/.exec(numTok(tok));
+    if (!m) return 0;
+    var head = romanInt(m[1]);
+    if (!head) return 0;
+    return m[2] ? head + m[2] : head;
+  }
+  var CH_HEAD = new RegExp("^\\s*(глава|раздел|chapter|section)\\s+(" + NUM + ")(?![0-9A-Za-zА-ЯЁа-яё])", "i");
+  // «Глава III. Задержание» → {kind: "гл", n: 3, tag: "гл. III"}; без номера — null
+  function chapId(title) {
+    var m = CH_HEAD.exec(String(title || ""));
+    if (!m) return null;
+    var tok = numTok(m[2]), n = numVal(tok);
+    var kind = /^(глава|chapter)$/i.test(m[1]) ? "гл" : "разд";
+    return n ? { kind: kind, n: n, tag: kind + ". " + tok } : null;
+  }
+  // Подраздел в названии главы: парсер склеивает уровни через « — »
+  // («Глава VI. Ордера — 2. Типы ордеров», «Глава I. Общая информация — Раздел 2. …»)
+  var SUB_HEAD = new RegExp("\\s[—–]\\s+(?:(раздел|подраздел|часть)\\s+(" + NUM + ")|(\\d+)\\.\\s)", "i");
+  function subId(title) {
+    var m = SUB_HEAD.exec(String(title || ""));
+    if (!m) return null;
+    if (m[3]) return { kind: "подразд", n: +m[3], tag: "подразд. " + m[3] };
+    var tok = numTok(m[2]), n = numVal(tok);
+    if (!n) return null;
+    var kind = /^раздел$/i.test(m[1]) ? "разд" : /^подраздел$/i.test(m[1]) ? "подразд" : "часть";
+    return { kind: kind, n: n, tag: (kind === "часть" ? "часть " : kind + ". ") + tok };
+  }
+  // Раздел (часть документа в базе): «Раздел II. Преступление» → «разд. II»,
+  // «Подраздел 3. …» → «подразд. 3», «Часть 2. Судопроизводство» → «часть 2»,
+  // «Общая часть» → «Общая часть», «Закон «О деятельности EMS»» (свод) → «О деятельности EMS».
+  // «КОДЕКС» — часть по умолчанию (документ без разделов), не раздел.
+  var SEC_HEAD = new RegExp("^\\s*(раздел|подраздел|часть|part)\\s+(" + NUM + ")(?![0-9A-Za-zА-ЯЁа-яё])", "i");
+  function secId(title) {
+    var t = String(title || "").replace(/\s+/g, " ").trim();
+    if (!t || /^кодекс$/i.test(t)) return null;
+    var m = SEC_HEAD.exec(t);
+    if (m) {
+      var tok = numTok(m[2]), n = numVal(tok);
+      if (!n) return null;
+      var w = m[1].toLowerCase(), kind = w === "раздел" ? "разд" : w === "подраздел" ? "подразд" : "часть";
+      return { kind: kind, n: n, tag: (kind === "часть" ? "часть " : kind + ". ") + tok };
+    }
+    m = /^(общая|особенная)\s+часть/i.exec(t);
+    if (m) { var o = m[1].toLowerCase(); return { kind: "часть", n: o, tag: (o === "общая" ? "Общая" : "Особенная") + " часть" }; }
+    m = /[«"“„]([^«»"“”„]{2,80})[»"”“]/.exec(t);
+    if (m) return nameId(m[1]);
+    return null;
+  }
+  // Название в кавычках — закон свода или, в крайнем случае, глава: на форуме бывают две
+  // «Глава VI» подряд (опечатка), и различает их только название. Сравнивается без
+  // регистра, «ё», точки в конце и дальше 60 знаков.
+  // кавычки и скобки из названия убираются: метка стоит в скобках, название — в «»
+  function nameShown(t) { return String(t || "").replace(/[«»"“”„()\[\]]/g, "").replace(/\s+/g, " ").trim().replace(/[.,;:\s]+$/, "").slice(0, 60).replace(/[.,;:\s]+$/, ""); }
+  function nameKey(t) { return nameShown(t).toLowerCase().replace(/ё/g, "е"); }
+  function nameId(t) {
+    var k = nameKey(t);
+    if (k.length < 2) return null;
+    var shown = nameShown(t);
+    return { kind: "имя", n: k, tag: "«" + shown + "»" };
+  }
+  // название главы без «Глава N.»: «Глава VI. Положение об актах» → «Положение об актах»
+  function chapName(title) {
+    var t = String(title || "").replace(CH_HEAD, "").replace(/^[\s.:—–-]+/, "");
+    return t ? nameId(t) : null;
+  }
+  // Метка из ссылки: «гл. III», «глава 3», «разд. II, гл. I», «Общая часть, разд. 2»,
+  // ««О деятельности EMS», гл. I» → список {kind, n}; не метка — null
+  var COMP = "(?:(?:[Гг]л|[Гг]лава|[Рр]азд|[Рр]аздел|[Пп]одразд|[Пп]одраздел)\\.?\\s*" + NUM +
+    "|[Чч]асть\\s*" + NUM + "|(?:[Оо]бщая|[Оо]собенная|ОБЩАЯ|ОСОБЕННАЯ)\\s+(?:[Чч]асть|ЧАСТЬ)|«[^«»()\\n]{2,80}»)";
+  var COMP_RE = new RegExp(COMP, "g");
+  function locRef(tag) {
+    var s = String(tag || "").trim(), out = [], m, last = 0;
+    if (!s) return null;
+    COMP_RE.lastIndex = 0;
+    while ((m = COMP_RE.exec(s))) {
+      if (!/^[\s,;]*$/.test(s.slice(last, m.index))) return null;   // между частями метки — только запятая
+      last = m.index + m[0].length;
+      var c = m[0], x;
+      if ((x = /^«(.+)»$/.exec(c))) { out.push({ kind: "имя", n: nameKey(x[1]) }); continue; }
+      if ((x = /^(общая|особенная)/i.exec(c))) { out.push({ kind: "часть", n: x[1].toLowerCase() }); continue; }
+      x = new RegExp("^([А-Яа-яЁё]+)\\.?\\s*(" + NUM + ")$").exec(c);
+      if (!x) return null;
+      var w = x[1].toLowerCase(), n = numVal(x[2]);
+      if (!n) return null;
+      out.push({ kind: /^гл/.test(w) ? "гл" : /^подразд/.test(w) ? "подразд" : /^разд/.test(w) ? "разд" : "часть", n: n });
+    }
+    if (!out.length || !/^[\s,;]*$/.test(s.slice(last))) return null;
+    return out;
+  }
+  // старое имя: метка из одной части
+  function chapRef(tag) { var r = locRef(tag); return r && r.length === 1 ? r[0] : null; }
+  // место (список частей) подходит под метку: каждая часть метки есть в месте
+  function locMatch(comps, tag) {
+    var want = typeof tag === "string" ? locRef(tag) : tag;
+    if (!want || !comps) return false;
+    return want.every(function (w) {
+      return comps.some(function (c) { return c && c.kind === w.kind && String(c.n) === String(w.n); });
+    });
+  }
+  // глава с таким названием — та, на которую указывает метка ссылки (без разделов)
+  function chapMatch(title, tag) { return locMatch([chapId(title), subId(title), chapName(title)], tag); }
+  function tagKey(tag) { var r = locRef(tag); return r ? r.map(function (c) { return c.kind + ":" + c.n; }).join(",") : ""; }
+
+  // Места статей документа. Для каждой главы: key — название главы (если оно в
+  // документе одно; иначе «Раздел › Глава», при полном повторе ещё « #2») — ключ правок,
+  // избранного и поиска; comps — [часть, раздел, глава, подраздел]. Для статьи с
+  // повторённым номером — метка tag. Вызывается и приложением (карточки, поиск), и
+  // индексом ИИ — метки совпадают.
+  var LOC_ORDER = ["C", "S", "CB", "SC", "B", "UC", "SCB", "USC", "USCB", "U", "US", "SB", "USB", "UB", "UCB",
+    "CN", "SCN", "CBN", "SCBN", "USCBN", "N", "SN"];
+  var _locs = typeof WeakMap === "function" ? new WeakMap() : null;
+  function lawLocs(law) {
+    if (!law) return null;
+    var got = _locs && _locs.get(law);
+    if (got) return got;
+    var chs = [], tcnt = {};
+    (law.parts || []).forEach(function (p) {
+      var S = secId(p.title), U = secId(p.upper);
+      (p.chapters || []).forEach(function (ch) {
+        var t = ch.title || "";
+        tcnt[t] = (tcnt[t] || 0) + 1;
+        chs.push({ ch: ch, title: t, part: S ? String(p.title || "") : "", upper: U ? String(p.upper || "") : "",
+          U: U, S: S, C: chapId(t), B: subId(t), N: chapName(t), partTitle: String(p.title || "") });
+      });
+    });
+    var used = {}, byArt = typeof Map === "function" ? new Map() : null, nums = {};
+    chs.forEach(function (c, ci) {
+      var k = c.title;
+      if (tcnt[k] > 1) k = (c.upper ? c.upper + " › " : "") + (c.partTitle || "") + " › " + c.title;
+      if (used[k]) { used[k]++; k = k + " #" + used[k]; } else used[k] = 1;
+      c.key = k; c.i = ci;
+      c.comps = [c.U, c.S, c.C, c.B, c.N];
+      var inCh = {};
+      (c.ch.articles || []).forEach(function (a) {
+        var n = String(a.num == null ? "" : a.num);
+        // номер дважды в одной главе (опечатка форума: «10.2 Регламент допроса», «10.2
+        // Продолжительность…») — у второй своё место « #2», иначе поиск и правки их сливали
+        inCh[n] = (inCh[n] || 0) + 1;
+        var e = { loc: n && inCh[n] > 1 ? k + " #" + inCh[n] : k, chapter: c.title, part: c.part, upper: c.upper, comps: c.comps, ci: ci, tag: "" };
+        if (byArt) byArt.set(a, e);
+        if (n) (nums[n] = nums[n] || []).push(e);
+      });
+    });
+    Object.keys(nums).forEach(function (n) {
+      var g = nums[n];
+      if (g.length < 2) return;
+      g.forEach(function (e) {
+        var c = chs[e.ci], have = { U: c.U, S: c.S, C: c.C, B: c.B, N: c.N }, pick = null, full = null;
+        for (var i = 0; i < LOC_ORDER.length && !pick; i++) {
+          var keys = LOC_ORDER[i].split("");
+          if (!keys.every(function (x) { return have[x]; })) continue;
+          var comps = ["U", "S", "C", "B", "N"].filter(function (x) { return keys.indexOf(x) >= 0; }).map(function (x) { return have[x]; });
+          if (!full && keys.indexOf("N") < 0 || full && keys.indexOf("N") < 0 && comps.length > full.length) full = comps;
+          var clash = g.some(function (o) { return o.ci !== e.ci && locMatch(o.comps, comps); });
+          if (!clash) pick = comps;
+        }
+        var use = pick || full;
+        e.tag = use ? use.map(function (x) { return x.tag; }).join(", ") : "";
+        e.dup = true;
+        e.sure = !!pick;
+      });
+    });
+    var res = { chapters: chs, byArt: byArt, count: {} };
+    Object.keys(nums).forEach(function (n) { res.count[n] = nums[n].length; });
+    if (_locs) _locs.set(law, res);
+    return res;
+  }
+  function artLoc(law, a) { var L = lawLocs(law); return (L && L.byArt) ? L.byArt.get(a) || null : null; }
+
+  // кусок ссылки «(гл. III)», «(разд. II, гл. I)» после номера — общий у сверки, частей и скобок
+  var CH_TAG = COMP + "(?:\\s*,?\\s*" + COMP + "){0,3}";
+  var CH_SRC = "\\(\\s*(" + CH_TAG + ")\\s*\\)";      // с группой — метка места
+  var CH_NC = "\\(\\s*" + CH_TAG + "\\s*\\)";         // без группы
+  // «[УК ст. 17.2]», «[ПК ст. 1 (гл. III)]» — модель копирует вид подборки; ссылка — без скобок
+  var UNBR = new RegExp("\\[\\s*([А-ЯЁA-Z][А-ЯЁA-Za-z]{0,5}\\s*(?:ст\\.?|п\\.?)\\s*\\d+(?:\\.\\d+)*(?:\\s*" + CH_NC + ")?(?:\\s*(?:ч\\.|п\\.)\\s*[\\dа-я]+)?)\\s*\\]", "g");
+  // метка в скобках в строке ссылки: «ПК ст.1 (разд. II, гл. I)» → {all: «(…)», tag}
+  var TAG_IN = new RegExp(CH_SRC);
+  function tagIn(s) { var m = TAG_IN.exec(String(s || "")); return m ? { all: m[0], tag: m[1].replace(/\s+/g, " ").trim() } : null; }
+
   function ServerIndex(server, codes) {
     this.server = server;
     this.docs = [];
@@ -269,15 +476,23 @@
     Object.keys(codes || {}).forEach(function (cid) {
       var code = codes[cid];
       var ce = { cid: cid, short: code.short || "", title: code.title || "", chapters: [] };
+      var abbr = String(code.abbr || "").toUpperCase().replace(/\s+/g, "");   // прежнее сокращение (law_shorts.js)
       self.codes.push(ce);
-      (code.parts || []).forEach(function (part) {
-        (part.chapters || []).forEach(function (ch) {
-          var che = { title: ch.title || "", docs: [] };
-          ce.chapters.push(che);
-          (ch.articles || []).forEach(function (art) {
-            che.docs.push(self.docs.length);
-            self._add(cid, code.short || "", code.title || "", ch.title || "", art);
-          });
+      var L = lawLocs(code);
+      (L ? L.chapters : []).forEach(function (c) {
+        var ch = c.ch;
+        // раздел — к названию главы в оглавлении, если такое название в документе не одно
+        var che = { title: ch.title || "", docs: [], sec: c.key !== c.title && c.S ? c.S.tag : "" };
+        ce.chapters.push(che);
+        (ch.articles || []).forEach(function (art) {
+          che.docs.push(self.docs.length);
+          var d = self._add(cid, code.short || "", code.title || "", ch.title || "", art);
+          var e = L.byArt ? L.byArt.get(art) : null;
+          d.loc = e ? e.loc : c.key;
+          d.lc = c.comps;
+          if (c.part) d.part = c.part;
+          if (abbr) d.code_abbr = abbr;
+          if (e && e.dup && d.num) { d.dup = true; if (e.tag) d.chTag = e.tag; }
         });
       });
     });
@@ -286,6 +501,7 @@
     this.docs.forEach(function (d) { total += d._len; });
     this.avgLen = n ? total / n : 0;
     this.N = n;
+    // номер повторяется в документе — метка места (d.chTag), см. lawLocs
   };
 
   ServerIndex.prototype._add = function (cid, short, ctitle, chap, art) {
@@ -315,6 +531,7 @@
       len += tf[t];
     }
     doc._len = len;
+    return doc;
   };
 
   // exact-сигналы
@@ -385,8 +602,175 @@
       .slice(0, top);
   };
 
+  // ─── фразы игроков (search_hints.js, 12.12.2026) ───
+  // «Наставил ствол на кассира» и «Разбой» не имеют ни одного общего слова, и поиск по
+  // словам такую статью не находил (набор B: 21 % в восьмёрке). К каждому названию статьи УК
+  // заранее написано по 8 фраз, какими это говорят в игре (с 12.12.2026 — и к дорожному и административному); они ищутся отдельным BM25, и
+  // его место складывается с местом обычного поиска. Название сверяется похожестью
+  // (Жаккар ≥ 0.6): у серверов одни и те же статьи названы чуть по-разному. Новой статьи в
+  // словаре нет — она ищется по-старому.
+  var HINT_W = 0.8, HINT_KEEP = 2, HINT_SIM = 0.6, HINT_TOP = 30, HINT_FADE = 1.6, HINT_EDGE = 1, HINT_POW = 2, HINT_HEAD = 10, HINT_MORE = 1.6;
+  // У каждого кодекса свой словарь (те же — SETS в tools/gen-hints.js): названия «Оскорбление» и
+  // «Клевета» есть и в УК, и в административном, а говорят о них по-разному. Третье — вес: на
+  // равных дорожные фразы («газанул», «подрезал») задвигали УК; 0.7 выбран по наборам A и C.
+  var HINT_SETS = [
+    ["ProtocolHints", function (d) { return String(d.code_short || "").toUpperCase() === "УК"; }, 1],
+    ["ProtocolHintsRoad", function (d) { return /дорожн/i.test(d.code_title || ""); }, 0.7],
+    ["ProtocolHintsAdm", function (d) { return /административн/i.test(d.code_title || "") && !/процессуальн|уголовн/i.test(d.code_title || ""); }, 0.7],
+    ["ProtocolHintsProc", function (d) { return /процессуальн/i.test(d.code_title || ""); }, 0.7]   // темы, proc_hints.js
+  ];
+  var _hintDicts = {};
+  function hintTitle(t) {
+    return String(t || "").replace(/[★]+/g, "").replace(/^(\s*(\([^)]{1,30}\)|\[[^\]]{1,40}\]|\*+|[.\/])\s*)+/, "").replace(/\s+/g, " ").trim().toLowerCase();
+  }
+  function uniqStems(t) { var o = {}; tokenize(t).forEach(function (x) { if (x) o[x] = 1; }); return Object.keys(o); }
+  function hintDict(name) {
+    var src = typeof window !== "undefined" && window[name];
+    if (_hintDicts[name] && _hintDicts[name].src === src) return _hintDicts[name];
+    var d = { src: src, by: {}, list: [], inv: {}, memo: {} };
+    if (Array.isArray(src)) d.list = d.themes = src.map(function (x) { return { re: x[0], text: x[1], tf: null, key: x[0].source }; });
+    else
+    Object.keys(src || {}).forEach(function (t, i) {
+      var e = { n: 0, tf: null, text: src[t], i: i, key: t }, st = uniqStems(t);
+      e.n = st.length; d.by[t] = e; d.list.push(e);
+      st.forEach(function (x) { (d.inv[x] = d.inv[x] || []).push(i); });
+    });
+    _hintDicts[name] = d;
+    return d;
+  }
+  function hintFor(d, title) {
+    var t = hintTitle(title);
+    if (d.by[t]) return d.by[t];
+    if (t in d.memo) return d.memo[t];
+    if (d.themes) return (d.memo[t] = d.themes.filter(function (x) { return x.re.test(t.slice(0, 200)); })[0] || null);
+    var st = uniqStems(t), common = {}, best = null, bs = 0;
+    st.forEach(function (x) { (d.inv[x] || []).forEach(function (i) { common[i] = (common[i] || 0) + 1; }); });
+    Object.keys(common).forEach(function (i) {
+      var e = d.list[i], j = common[i] / (st.length + e.n - common[i]);
+      if (j > bs) { bs = j; best = e; }
+    });
+    return (d.memo[t] = bs >= HINT_SIM ? best : null);
+  }
+  ServerIndex.prototype._hints = function () {
+    if (this._hintIdx) return this._hintIdx;
+    var docs = [], df = {}, total = 0;
+    this.docs.forEach(function (d) {
+      if (!d.num || String(d.code_id || "").indexOf("rules:") === 0) return;
+      var set = HINT_SETS.filter(function (x) { return x[1](d); })[0];
+      var D = set && hintDict(set[0]), e = D && D.list.length ? hintFor(D, d.title) : null;
+      if (!e) return;
+      if (!e.tf) { e.tf = {}; e.len = 0; tokenize(e.text).forEach(function (x) { if (x) { e.tf[x] = (e.tf[x] || 0) + 1; e.len++; } }); }
+      docs.push({ di: d._i, w: set[2], tf: e.tf, len: e.len }); total += e.len;
+      Object.keys(e.tf).forEach(function (x) { df[x] = (df[x] || 0) + 1; });
+    });
+    return (this._hintIdx = { docs: docs, df: df, avg: docs.length ? total / docs.length : 1 });
+  };
+  // Запрос словами закона («порядок задержания», «применение огнестрельного оружия») и так
+  // совпал с названием — фразы игроков его только сбивают. Какая доля запроса (по редкости
+  // слов) стоит в названии одной из первых статей обычного поиска: 1 — весь запрос.
+  ServerIndex.prototype._titleCover = function (query, first) {
+    var self = this, total = 0, best = 0, qs = uniqStems(query).map(function (t) {
+      var df = self.df[t] || 0, w = Math.log(1 + (self.N - df + 0.5) / (df + 0.5));
+      total += w; return [t, w];
+    });
+    first.forEach(function (o) {
+      var ti = self.docs[o[0]]._title || {}, c = 0;
+      qs.forEach(function (x) { if (ti[x[0]]) c += x[1]; });
+      if (c > best) best = c;
+    });
+    return total ? best / total : 0;
+  };
+  // Кто точнее знает слова вопроса — фраза игрока или сам текст закона. Фразы написаны только
+  // к УК: «припарковался на тротуаре» зацепило в них одно «тротуаре», а статья дорожного кодекса
+  // содержит оба слова — и уходила из пятёрки (12.12.2026). 1 — фраза не хуже текста, меньше — слабее.
+  // Фраза знает слов больше, чем текст, — вес выше, до HINT_MORE: «матерится на всю улицу»
+  // цепляло в законах «всю» и «улицу», и случайные статьи стояли выше верной.
+  ServerIndex.prototype._hintTrust = function (query, first, hintDi) {
+    var self = this, H = this._hints(), tf = {}, hc = 0, pc = 0;
+    H.docs.forEach(function (d) { if (d.di === hintDi) tf = d.tf; });
+    var qs = uniqStems(query).map(function (t) {
+      var df = self.df[t] || 0;
+      return [t, Math.log(1 + (self.N - df + 0.5) / (df + 0.5))];
+    });
+    qs.forEach(function (x) { if (tf[x[0]]) hc += x[1]; });
+    var by = {};
+    first.forEach(function (o) { by[o[0]] = 0; });
+    qs.forEach(function (x) {
+      (self.postings[x[0]] || []).forEach(function (p) { if (p[0] in by) by[p[0]] += x[1]; });
+    });
+    Object.keys(by).forEach(function (di) { if (by[di] > pc) pc = by[di]; });
+    if (hc > pc) return pc ? Math.min(HINT_MORE, hc / pc) : HINT_MORE;
+    if (!pc || hc >= pc * HINT_EDGE) return 1;
+    return Math.pow(hc / (pc * HINT_EDGE), HINT_POW);
+  };
+  // [[номер статьи в индексе, сила]], сильные первыми
+  ServerIndex.prototype.hintSearch = function (query) {
+    var H = this._hints(), N = H.docs.length, qs = uniqStems(query), k1 = 1.2, b = 0.5;
+    if (!N) return [];
+    return H.docs.map(function (d) {
+      var s = 0;
+      qs.forEach(function (t) {
+        var f = d.tf[t];
+        if (f) s += Math.log(1 + (N - H.df[t] + 0.5) / (H.df[t] + 0.5)) * f * (k1 + 1) / (f + k1 * (1 - b + b * d.len / H.avg));
+      });
+      return [d.di, s * d.w];
+    }).filter(function (x) { return x[1] > 0; }).sort(function (a, b) { return b[1] - a[1] || a[0] - b[0]; }).slice(0, HINT_TOP);
+  };
+
+  // ─── фразы игроков по смыслу (search_meaning.js, 19.12.2026) ───
+  // Фразы выше ищутся по словам: «наставил ствол на кассира» с ними общих слов не имеет. Здесь вопрос сравнивается с
+  // теми же фразами (УК, ДК, АК и темы ПК) языковой моделью voice_meaning.js: близость статьи — среднее MEAN_PAIR самых
+  // близких её фраз, MEAN_TOP лучших статей сливаются с обычным поиском местами: 1/(MEAN_K + место) от каждого.
+  // Все кодексы — одним списком и с равным голосом: смысл одного УК задвигал вопросы о ДК, АК и ПК (набор C 91 → 40 %
+  // в пятёрке), вес УК выше — то же, слабее. Подобрано по A, F1, C, G (test/search_bench*.js); отложенные B, F2, D, E —
+  // B 72 → 92 %, E 86 → 94 % в восьмёрке. Нет модели или файла — поиск как раньше (с ними запрос +~20 мс: перевод
+  // вопроса в числа). Только в searchBalanced от MEAN_MIN законов: там, где выдачу видит человек или ИИ.
+  var MEAN_W = 1, MEAN_K = 20, MEAN_TOP = 40, MEAN_PAIR = 2, MEAN_MIN = 6;
+  function meaningApi() { var m = typeof window !== "undefined" && window.SearchMeaning; return m && m.ready() ? m : null; }
+  ServerIndex.prototype._meanIdx = function (SM) {
+    if (this._meanFor === SM && this._meanList) return this._meanList;
+    var list = [];
+    this.docs.forEach(function (d) {
+      if (!d.num || String(d.code_id || "").indexOf("rules:") === 0) return;
+      var set = HINT_SETS.filter(function (x) { return x[1](d); })[0];
+      var D = set && hintDict(set[0]), e = D && D.list.length ? hintFor(D, d.title) : null;
+      var r = e && SM.rows(set[0], e.key, e.text);
+      if (r) list.push({ di: d._i, at: r[0], n: r[1] });
+    });
+    this._meanFor = SM;
+    return (this._meanList = list);
+  };
+  // [[номер статьи в индексе, близость]], близкие первыми; [] — нет модели
+  ServerIndex.prototype.meaningSearch = function (query) {
+    var SM = meaningApi(), v = SM && SM.vector(query);
+    if (!v) return [];
+    return this._meanIdx(SM).map(function (x) {
+      var best = [];
+      for (var i = 0; i < x.n; i++) best.push(SM.dot(x.at + i, v));
+      best.sort(function (a, b) { return b - a; });
+      var k = Math.min(MEAN_PAIR, best.length), s = 0;
+      for (i = 0; i < k; i++) s += best[i];
+      return [x.di, s / k];
+    }).sort(function (a, b) { return b[1] - a[1] || a[0] - b[0]; }).slice(0, MEAN_TOP);
+  };
+  // Законы обычного поиска (уже по порядку) + смысл → новый порядок. Статья, которую нашёл только смысл, — в layers.meaning
+  ServerIndex.prototype._meanFuse = function (query, laws) {
+    var mean = this.meaningSearch(query);
+    if (!mean.length) return laws;
+    var self = this, by = {}, out = [];
+    laws.forEach(function (h, i) { var e = { h: h, s: 1 / (MEAN_K + i + 1), i: i }; by[h.doc._i] = e; out.push(e); });
+    mean.forEach(function (m, r) {
+      var e = by[m[0]], near = Math.round(m[1] * 1e3) / 1e3;
+      if (!e) { e = by[m[0]] = { h: { doc: self.docs[m[0]], score: 0, layers: { meaning: near } }, s: 0, i: 1e9 }; out.push(e); }
+      else e.h.layers = Object.assign({}, e.h.layers, { meaning: near });
+      e.s += MEAN_W / (MEAN_K + r + 1);
+    });
+    return out.sort(function (a, b) { return b.s - a.s || a.i - b.i; }).map(function (e) { return e.h; });
+  };
+
   // слияние (exact доминирует, bm25 доранжирует по силе)
-  ServerIndex.prototype.search = function (query, top) {
+  // opts.hints === false — без фраз игроков (вопрос о порядке, определении, правилах)
+  ServerIndex.prototype.search = function (query, top, opts) {
     top = top || 10;
     var exactHits = this.exact(query);
     var bmHits = this.bm25(query);
@@ -419,9 +803,32 @@
       });
 
     var out = [], self = this;
+    // фразы игроков — только к словам: назван номер статьи — он и нужен
+    var hints = (opts && opts.hints === false) || /\d\.\d/.test(query) ? [] : this.hintSearch(query);
+    if (hints.length) {
+      order = order.slice(0, top);
+      var at = {};
+      order.forEach(function (o, i) { at[o[0]] = i; o[3] = i; });   // o[3] — место в обычном поиске
+      var w = HINT_W * Math.min(1, HINT_FADE * (1 - this._titleCover(query, order.slice(0, 5))));
+      var trust = this._hintTrust(query, order.slice(0, 5), hints[0][0]);
+      hints.forEach(function (h, r) {
+        var add = w * (1 / (60 + r) + 0.02 * h[1] / hints[0][1]);
+        var o = at[h[0]] != null ? order[at[h[0]]] : null;
+        if (!o) order.push(o = [h[0], { hint: 1 }, 0]);
+        o[4] = o[2] + add * Math.max(1, trust);          // с полным весом фраз — для хвоста
+        o[2] += add * trust;
+      });
+      // Верх — с оглядкой на то, кто точнее (_hintTrust); хвост, который читает ИИ, — с полным
+      // весом: с осторожным и там набор B терял в тридцатке 6 пунктов.
+      order.sort(function (a, b) { return b[2] - a[2]; });
+      if (trust < 1) order = order.slice(0, HINT_HEAD).concat(order.slice(HINT_HEAD).sort(function (a, b) {
+        return (b[4] || b[2]) - (a[4] || a[2]);
+      }));
+    }
     order.slice(0, top).forEach(function (o) {
-      var d = self.docs[o[0]];
-      out.push({ doc: d, score: Math.round(o[2] * 1e4) / 1e4, layers: o[1] });
+      var d = self.docs[o[0]], hit = { doc: d, score: Math.round(o[2] * 1e4) / 1e4, layers: o[1] };
+      if (o[3] != null) hit.was = o[3];
+      out.push(hit);
     });
     return out;
   };
@@ -460,13 +867,29 @@
     return top.concat(later);
   }
 
-  ServerIndex.prototype.searchBalanced = function (query, quotaLaws, quotaRules) {
+  // Два первых закона обычного поиска остаются в восьмёрке (и в квоте), даже если фразы
+  // игроков подняли выше другие статьи: «повторное преступление» → «Рецидив преступлений».
+  function keepFirst(hits, quota) {
+    var lim = Math.min(8, quota);
+    if (lim < 6) return hits;
+    var first = hits.filter(function (h) { return h.was != null; }).sort(function (a, b) { return a.was - b.was; }).slice(0, HINT_KEEP);
+    first.reverse().forEach(function (h) {
+      var i = hits.indexOf(h);
+      if (i >= lim) { hits.splice(i, 1); hits.splice(lim - 1, 0, h); }
+    });
+    return hits;
+  }
+
+  ServerIndex.prototype.searchBalanced = function (query, quotaLaws, quotaRules, opts) {
     quotaLaws = quotaLaws || 24; quotaRules = quotaRules || 6;
-    var pool = this.search(query, (quotaLaws + quotaRules) * 3);
+    var pool = this.search(query, (quotaLaws + quotaRules) * 3, opts);
     var laws = [], rules = [];
-    diversify(pool.filter(function (h) {
+    var lawPool = keepFirst(diversify(pool.filter(function (h) {
       return String(h.doc.code_id || "").indexOf("rules:") !== 0;
-    })).concat(pool.filter(function (h) {
+    })), quotaLaws);
+    // по смыслу — к словам; назван номер статьи или вопрос о порядке и правилах (hints: false) — нет
+    if (quotaLaws >= MEAN_MIN && !(opts && (opts.hints === false || opts.meaning === false)) && !/\d\.\d/.test(query)) lawPool = this._meanFuse(query, lawPool);
+    lawPool.concat(pool.filter(function (h) {
       return String(h.doc.code_id || "").indexOf("rules:") === 0;
     })).forEach(function (h) {
       var isRule = String(h.doc.code_id || "").indexOf("rules:") === 0;
@@ -513,8 +936,8 @@
   function formatArticles(found) {
     return found.map(function (r) {
       var d = r.doc;
-      var head = d.num ? "[" + d.code_short + " ст." + d.num + "] " + d.title
-        : "[" + d.code_short + ", " + (d.chapter || "") + " — вступление, без номера]";
+      var head = d.num ? "[" + d.code_short + " ст." + d.num + (d.chTag ? " (" + d.chTag + ")" : "") + "] " + d.title
+        : "[" + d.code_short + ", " + (d.loc || d.chapter || "") + " — вступление, без номера]";
       var body = (d.parts || []).map(function (p) {
         return p.t ? "    " + (p.n || "") + ": " + p.t : "";
       }).filter(Boolean).join("\n");
@@ -544,7 +967,8 @@
     var acc = {}, self = this;
     function add(r, weight) {
       // у вступления главы (поле intro) номера нет — различаем по главе
-      var key = r.doc.code_id + ":" + (r.doc.num || "intro:" + r.doc.chapter);
+      // у вступления номера нет, а номер бывает повторён по главам — различаем по главе
+      var key = r.doc.code_id + ":" + (r.doc.num || "intro") + "@" + (r.doc.loc || r.doc.chapter);
       var bm = r.layers.bm25 || 0, ex = r.layers.exact || 0;
       var s = r.score + 0.001 * bm + 0.01 * ex;
       if (acc[key]) {
@@ -610,7 +1034,8 @@
     var s = String(t || "").replace(/★+/g, "").replace(/\((?:F|M|R|N\/S|F\/R)\)/g, "")
       .replace(/\[[^\]]*\]/g, "").replace(/[«»"“”„]/g, "")
       .replace(/^\s*(?:глава|раздел|часть)\s+[IVXLCDM\d]+\.?\s*[-–—.:]?\s*/i, "")
-      .replace(/\s*(?:в\s+)?штат[аеу]?\s+(?:San[\s-]*Andreas|Сан[\s-]*Андреас)/gi, "")
+      // пробел перед «в» обязателен: без него «в» бралась от «ордеров штата…» — «О системе ордеро» (16.12.2026)
+      .replace(/(?:\s+(?:в|на\s+территории))?\s+штат[аеу]?\s+(?:San[\s-]*Andreas|Сан[\s-]*Андреас)/gi, "")
       .replace(/\s+/g, " ").trim();
     // ЗАГЛАВНЫЕ ЦЕЛИКОМ — в обычные: короче для модели и не кричит
     if (s && s === s.toUpperCase() && /[А-ЯЁA-Z]{4}/.test(s)) s = s.charAt(0) + s.slice(1).toLowerCase();
@@ -638,8 +1063,9 @@
       var item = { label: label, rule: isRuleCode(c.cid), title: c.title, chs: [] };
       if (chs.length >= TOC_CHAP_MIN) chs.forEach(function (ch, i) {
         refs[label + "/" + (i + 1)] = ch.docs;
-        // глава без названия — по первой статье
-        item.chs.push(ch.title || (self.docs[ch.docs[0]] || {}).title || "");
+        // глава без названия — по первой статье; название повторяется в документе
+        // (свод законов: «Глава I. Общие положения» у каждого) — с разделом впереди
+        item.chs.push((ch.sec ? ch.sec + " › " : "") + (ch.title || (self.docs[ch.docs[0]] || {}).title || ""));
       });
       lines.push(item);
     });
@@ -695,6 +1121,17 @@
   // кодексы с наказанием (для страховки «наказывающая статья в подборке»)
   var PENAL_RE = /уголовн|административн|правонарушен|дорожн/i, PEN_MIN = 0.3;
   // вопрос о значении слова (см. ask: define без этих слов — ситуация)
+  // Alt+Q: вопрос о том, КАК носят оружие («за спиной», «в руке», «с лицензией в кобуре»).
+  // Только к нему дописывается AI_SYS.carryRule: в общем промпте правило «сверь с условием»
+  // приписывало оружие человеку в маске, а его смягчение теряло ограбление (замер 12.12.2026).
+  // Назван другой поступок (наставил, ограбил, стрелял, продал) — правило не нужно.
+  var CARRY_GUN = /(^|[^а-яё])(оружи|пистолет|ствол|пушк|автомат(а|ом|ы|ами)?(?![а-яё])|винтовк|дробовик|револьвер|ружь|карабин)/i;
+  var CARRY_HOW = /за спин|на спин|в рук|на виду|на пояс|за пояс|на плеч|кобур|в сумк|под (курт|одежд|пиджак)|открыт|скрыт|(^|[^а-яё])(нос[ия]|ношу|ношен|ход[ия]|гуля|разгулива|держит|лиценз)/i;
+  var CARRY_ACT = /настав|направ|навел|навёл|угрож|напа[лд]|стрел|выстр|ограб|граб|отобр|отня|забрал|уби[лтв]|рани|удар|бил|прода|купи|торгу|укра|стащ|наш[ёе]л|обыск|изъя|потер/i;
+  function carryQuestion(q) {
+    q = String(q || "");
+    return CARRY_GUN.test(q) && CARRY_HOW.test(q) && !CARRY_ACT.test(q);
+  }
   var DEFINE_CUE = /что\s+(так|значит|означа|это|за\s)|кто\s+(так|это|он|она|они)|(это|значит)\s+кто|значени|определени|понят(ие|ия|и[ея])|термин|расшифр|смысл|слов[оа](?![а-яё])/i;
   ServerIndex.prototype.gather = function (question, plan, opts) {
     opts = opts || {};
@@ -711,7 +1148,10 @@
         add(di, CH_BONUS - ri * 0.02 + (bmS[di] || 0));
       });
     });
-    var glob = this.searchBalanced(q, opts.overlay ? 10 : 24, plan && plan.kind === "rules" ? 10 : 5);
+    // фразы игроков — о деяниях: вопросу о порядке, определении или правилах они мешают
+    var kind0 = opts.kind || (plan && plan.kind) || "qualify";
+    var so = { hints: opts.isCase || kind0 === "qualify" };
+    var glob = this.searchBalanced(q, opts.overlay ? 10 : 24, plan && plan.kind === "rules" ? 10 : 5, so);
     // Самые сильные совпадения поиска попадают в подборку всегда, какую бы
     // главу ни выбрала модель: она видит только названия глав и может
     // ошибиться (нападение на полицейского — «против власти» вместо «против
@@ -760,7 +1200,7 @@
     // Слова самого вопроса — отдельно: термины плана их разбавляют, а в них
     // бывает самое точное («что такое субъект» → «Субъекты задержания»).
     if (plan && plan.terms && plan.terms.length) {
-      var own = this.searchBalanced(String(question || ""), 6, 2);
+      var own = this.searchBalanced(String(question || ""), 6, 2, so);
       // Верх этого поиска весит как верх основного: слова игрока, совпавшие с
       // названием статьи, — самый надёжный сигнал из всех («порядок
       // задержания» → «Порядок задержания правомочным лицом»).
@@ -833,37 +1273,67 @@
   };
   function defaultCtxLine(d) {
     // вступление главы — без «ст.»: номера нет, и модель не должна его придумать
-    if (!d.num) return "[" + String(d.code_short || "").toUpperCase() + ", " + (d.chapter || "") +
+    if (!d.num) return "[" + String(d.code_short || "").toUpperCase() + ", " + (d.loc || d.chapter || "") +
       " — вступление, без номера] " + (d.parts || []).map(function (p) { return p.t || ""; }).join("\n");
     var kind = isRuleCode(d.code_id) ? "п." : "ст.";
     var body = (d.parts || []).map(function (p) { return (p.n || "") + ": " + (p.t || ""); }).join("\n");
-    return "[" + String(d.code_short || "").toUpperCase() + " " + kind + " " + d.num + "] " + d.title + (body ? "\n" + body : "");
+    return "[" + String(d.code_short || "").toUpperCase() + " " + kind + " " + d.num + (d.chTag ? " (" + d.chTag + ")" : "") + "] " + d.title + (body ? "\n" + body : "");
   }
 
   // Сверка ссылок ответа с базой. Модель могут подвести и память, и спешка:
   // номер, которого в базе нет, не должен выглядеть как настоящий — его
   // применят в сцене не глядя. Проверяются только коды, которые у сервера
   // есть: «УК 10.5», «ПК ст. 17», «ОПП п. 2.1».
+  // статьи с номером, стоящие в месте из метки ссылки; точная метка — первой
+  // («гл. VII» подходит и к «Глава VII», и к «Глава VII — 2. …» — первая точнее)
+  function docsAt(docs, tag) {
+    var want = locRef(tag);
+    if (!want) return [];
+    var k = tagKey(tag), hit = docs.filter(function (d) { return locMatch(d.lc || [chapId(d.chapter), subId(d.chapter), chapName(d.chapter)], want); });
+    var exact = hit.filter(function (d) { return d.chTag && tagKey(d.chTag) === k; });
+    return exact.concat(hit.filter(function (d) { return exact.indexOf(d) < 0; }));
+  }
+
   ServerIndex.prototype.citeRefs = function (text) {
     var self = this;
     if (!this._shorts) {
       this._shorts = {};
       this.docs.forEach(function (d) {
         var c = String(d.code_short || "").toUpperCase().replace(/\s+/g, "");
-        if (c) (self._shorts[c] = self._shorts[c] || {})[String(d.num)] = d;
+        // все статьи с номером: номер бывает повторён по главам (08.12.2026)
+        if (c) { var m0 = self._shorts[c] = self._shorts[c] || {}, n0 = String(d.num); (m0[n0] = m0[n0] || []).push(d); }
       });
+      // Прежнее сокращение, общее у нескольких документов («КШСА», law_shorts.js): модель
+      // берёт его из истории чата, игрок — по привычке. Номер сверяется со всеми тёзками.
+      var old = {};
+      this.docs.forEach(function (d) {
+        if (!d.code_abbr || self._shorts[d.code_abbr]) return;
+        var m1 = old[d.code_abbr] = old[d.code_abbr] || {}, n1 = String(d.num); (m1[n1] = m1[n1] || []).push(d);
+      });
+      Object.keys(old).forEach(function (c) { self._shorts[c] = old[c]; });
     }
-    var re = /(^|[^А-ЯЁA-Za-zа-яё])([А-ЯЁA-Z][А-ЯЁA-Za-z]{0,5})\s*(?:ст\.?|стать[яиюеё]|п\.?|пункт)?\s*(\d+(?:\.\d+)*)/g;
+    // «ПК ст. 1 (гл. III)» — глава после номера необязательна
+    var re = new RegExp("(^|[^А-ЯЁA-Za-zа-яё])([А-ЯЁA-Z][А-ЯЁA-Za-z]{0,5})\\s*(?:ст\\.?|стать[яиюеё]|п\\.?|пункт)?\\s*(\\d+(?:\\.\\d+)*)(?:\\s*" + CH_SRC + ")?", "g");
     var out = [], seen = {}, m;
     var s = String(text || "");
     while ((m = re.exec(s))) {
-      var code = m[2].toUpperCase(), num = m[3].replace(/\.$/, "");
+      var code = m[2].toUpperCase(), num = m[3].replace(/\.$/, ""), chIn = m[4] ? m[4].replace(/\s+/g, " ").trim() : "";
       var nums = self._shorts[code];
       if (!nums) continue;
-      var key = code + " " + num;
+      var docs = nums[num] || [], doc = docs[0] || null, ok = !!docs.length, ch = "";
+      if (chIn && docs.length) {
+        var hit = docsAt(docs, chIn)[0];
+        if (hit) { doc = hit; ch = hit.chTag || chIn; }
+        // номер повторяется, а такого места с ним нет — выдуманная ссылка;
+        // номер единственный — статья однозначна, глава лишняя
+        else if (docs.length > 1) ok = false;
+      }
+      var label = code + " " + num + (chIn ? " (" + chIn + ")" : "");
+      var key = code + " " + num + "|" + (chIn ? tagKey(chIn) || chIn : "");
       if (seen[key]) continue;
       seen[key] = 1;
-      out.push({ code: code, num: num, ok: !!nums[num], doc: nums[num] || null });
+      // ch — глава, сверенная с базой (метка «гл. III»); chIn — как написала модель
+      out.push({ code: code, num: num, ch: ch, chIn: chIn, label: label, ok: ok, doc: ok ? doc : null });
     }
     return out;
   };
@@ -878,17 +1348,24 @@
     var self = this;
     if (!this._byNum2) {
       this._byNum2 = {};
+      var own = {};
+      this.docs.forEach(function (d) { own[String(d.code_short || "").toUpperCase().replace(/\s+/g, "")] = 1; });
       this.docs.forEach(function (d) {
         var c = String(d.code_short || "").toUpperCase().replace(/\s+/g, "");
-        if (c && d.num) (self._byNum2[c + " " + d.num] = self._byNum2[c + " " + d.num] || []).push(d);
+        [c, d.code_abbr && !own[d.code_abbr] ? d.code_abbr : ""].forEach(function (x) { if (x && d.num) (self._byNum2[x + " " + d.num] = self._byNum2[x + " " + d.num] || []).push(d); });
       });
     }
     var dropped = [];
     // часть — целиком, с точками («ч. 1.2»): иначе из «ч. 3.4» осталось бы «.4» у номера статьи
-    var re = /(^|[^А-ЯЁA-Za-zа-яё])([А-ЯЁA-Z][А-ЯЁA-Za-z]{0,5})(\s*(?:ст\.?|стать[яиюеё]|п\.?|пункт)?\s*)(\d+(?:\.\d+)*)(\s*,?\s*(?:ч\.?|часть)\s*)(\d+(?:\.\d+)*)(?![\d.]*\d)/g;
-    var out = String(text || "").replace(re, function (all, pre, code, mid, num, sep, part) {
+    // «ПК ст. 1 (гл. III) ч. 2» — глава между номером и частью (08.12.2026)
+    var re = new RegExp("(^|[^А-ЯЁA-Za-zа-яё])([А-ЯЁA-Z][А-ЯЁA-Za-z]{0,5})(\\s*(?:ст\\.?|стать[яиюеё]|п\\.?|пункт)?\\s*)(\\d+(?:\\.\\d+)*)((?:\\s*" + CH_NC + ")?)(\\s*,?\\s*(?:ч\\.?|часть)\\s*)(\\d+(?:\\.\\d+)*)(?![\\d.]*\\d)", "g");
+    var out = String(text || "").replace(re, function (all, pre, code, mid, num, chg, sep, part) {
       var docs = self._byNum2[code.toUpperCase() + " " + num.replace(/\.$/, "")];
       if (!docs) return all;                   // статьи нет — это дело citeRefs (пометка «нет в базе»)
+      // глава названа — часть ищется в статье этой главы
+      var chIn = chg ? chg.replace(/^\s*\(\s*|\s*\)\s*$/g, "") : "";
+      var inCh = chIn ? docsAt(docs, chIn) : [];
+      if (inCh.length) docs = inCh;
       // «ч. 1» есть, если есть метка «ч. 1» или «ч. 1.2»; «ч. 1.2» — только точная метка
       var has = docs.some(function (d) {
         return (d.parts || []).some(function (p) {
@@ -898,15 +1375,15 @@
         });
       });
       if (has) return all;
-      dropped.push(code.toUpperCase() + " " + num + " ч. " + part);
-      return pre + code + mid + num;
+      dropped.push(code.toUpperCase() + " " + num + (chIn ? " (" + chIn + ")" : "") + " ч. " + part);
+      return pre + code + mid + num + chg;
     });
     return { text: out, dropped: dropped };
   };
 
   // «[УК ст. 17.2]» — модель копирует вид подборки; ссылка — без скобок
   function unbracket(text) {
-    return String(text || "").replace(/\[\s*([А-ЯЁA-Z][А-ЯЁA-Za-z]{0,5}\s*(?:ст\.?|п\.?)\s*\d+(?:\.\d+)*(?:\s*(?:ч\.|п\.)\s*[\dа-я]+)?)\s*\]/g, "$1");
+    return String(text || "").replace(UNBR, "$1");
   }
 
   function withTimeout(p, ms, what) {
@@ -928,6 +1405,8 @@
   async function ask(o) {
     var idx = o.index, toc = idx.toc(), ms = {}, plan = null, t0 = Date.now();
     var dialog = o.dialog || "";
+    // Смысл фраз (search_meaning.js) окно берёт при первом вопросе: файл и модель грузятся, пока думает план
+    var SMl = typeof window !== "undefined" && window.SearchMeaning, meanWait = SMl && SMl.load ? SMl.load() : null;
     var key = dialog ? null : String(o.question || "").toLowerCase().trim();
     if (key && o.cache && o.cache[key]) plan = o.cache[key];
     else if (o.sys.plan) {
@@ -944,6 +1423,7 @@
       } catch (e) { plan = null; ms.planErr = String(e && e.message || e); }
     }
     ms.plan = Date.now() - t0;
+    if (meanWait) { try { await withTimeout(meanWait, 1500, "смысл не загрузился"); } catch (e) {} }
     var kind = plan ? plan.kind : "qualify";
     // «Определение» — только если о значении слова и спрашивают (02.12.2026): план
     // (5.4 mini) принял «У гражданина оружия за спиной» за define, и Alt+Q ответил
@@ -971,6 +1451,8 @@
         : "(статей к этому вопросу не нашлось — ответь по сути; номеров статей не называй)");
       // Alt+Q, «что значит слово»: строка простыми словами в конце (AI_SYS.plainSay)
       if (o.overlay && kind === "define" && o.sys.plainSay) user += "\n\n" + o.sys.plainSay;
+      // Alt+Q, «как носит оружие»: сверить с условием разрешающей статьи (AI_SYS.carryRule)
+      if (o.overlay && kind === "qualify" && o.sys.carryRule && carryQuestion(o.question)) user += "\n\n" + o.sys.carryRule;
     }
     build();
     var t1 = Date.now(), text = "", err = null;
@@ -1020,7 +1502,7 @@
           });
         });
         var fixed = String(await withTimeout(o.llm(sys, user + "\n\nТВОЙ ОТВЕТ:\n" + text + "\n\nВ ответе номера, которых в списке нет: " +
-          bad.map(function (c) { return c.code + " " + c.num; }).join(", ") + "." +
+          bad.map(function (c) { return c.label || (c.code + " " + c.num); }).join(", ") + "." +
           (near.length ? " Похожие номера, которые в списке есть: " + near.slice(0, 6).join("; ") + "." : "") +
           " Часть статьи («ч. 2») — не отдельный номер. Перепиши ответ целиком в том же формате, бери номера только из списка. Подходящей нет — так и скажи."),
           o.answerTimeout || 45000, "исправление не пришло") || "").trim();
@@ -1049,5 +1531,18 @@
     parsePlan: parsePlan,
     cleanTitle: cleanTitle,
     KIND_RU: KIND_RU,
+    chapId: chapId,
+    chapRef: chapRef,
+    chapMatch: chapMatch,
+    subId: subId,
+    secId: secId,
+    locRef: locRef,
+    locMatch: locMatch,
+    tagKey: tagKey,
+    tagIn: tagIn,
+    lawLocs: lawLocs,
+    artLoc: artLoc,
+    CH_TAG: CH_TAG,
+    defaultCtxLine: defaultCtxLine,
   };
 })();

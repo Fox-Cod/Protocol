@@ -278,6 +278,9 @@
     background:rgba(0,0,0,.22);border-radius:8px;padding:6px 9px;
     -webkit-user-select:text;user-select:text}
   #askA:empty{display:none}
+  /* что сделать самому — не реплика: мельче и другим цветом, чтобы не прочесть вслух */
+  #askTip{margin-top:5px;padding-left:8px;border-left:2px solid var(--warn);font:500 10.5px/1.4 'Inter',sans-serif;color:var(--ink2)}
+  #askTip:empty{display:none}
   #askA.ai{box-shadow:inset 2px 0 0 var(--ok)}
   #askSrc{display:flex;align-items:center;gap:5px;margin-top:5px;font:600 8.5px/1.2 'Inter',sans-serif;color:var(--faint)}
   #askSrc .tag{font:800 7.5px/1 'Inter',sans-serif;letter-spacing:.08em;text-transform:uppercase;border-radius:999px;padding:3px 5px;
@@ -343,6 +346,11 @@
   .fl{font:500 10px/1.4 'Inter',sans-serif;color:var(--ink2);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
   .fl.o1{opacity:.8} .fl.o2{opacity:.65} .fl.o3{opacity:.5} .fl.o4{opacity:.4}
   .fl:last-child{color:var(--ink)}
+  /* фраза, которая ещё звучит: растёт по слову, поэтому не обрезается; место под идущие следом слова уже занято */
+  .fl.open{-webkit-line-clamp:unset}
+  .fl .rest{visibility:hidden}
+  .fl .new{animation:flnew .2s ease}
+  @keyframes flnew{from{opacity:0}}
   .fl .at{color:#5f5c78;font:600 8.5px/1 var(--mono);margin-right:4px}
   .fl .tr{margin-right:4px;font-weight:800}
   /* цвет голоса (12.11.2026): «Неизвестный» в окне не подписан, а точка различает, кто говорит */
@@ -382,12 +390,14 @@
 
   .hide{display:none!important}
   /* «Фокус игры»: окно сквозное для мыши целиком (решает main.js). Внешне —
-     только синяя рамка; кольцо рисуется ВНУТРЬ, иначе обрежется краем окна. */
-  body.nofocus #panel{border-color:#3b82f6;box-shadow:inset 0 0 0 1px #3b82f6}
+     рамка уходит, внизу — синяя чёрточка (focus_mark.js, 16.12.2026). */
+  #panel{transition:border-color .35s} body.nofocus #panel{border-color:transparent}
 </style>
 </head>
 <body>
-<script src="appear.js"></script>
+<script src="../ui/appear.js"></script>
+<script src="../subs/subs_lines.js"></script>
+<script src="../ui/focus_mark.js"></script>
 <script>
   // мигание индикаторов (html.blnk в стилях): одно переключение раз в 0,5 с вместо 60 кадров в секунду
   (function () {
@@ -417,6 +427,7 @@
     <div class="row"><label>Цвет текста</label><button class="opt on" id="cWhite">⚪ Белый</button><button class="opt" id="cBlack">⚫ Чёрный</button></div>
     <div class="row"><label>Размер шрифта</label><button class="opt" id="zMinus" title="Меньше">А−</button><span id="zoomV">12</span><button class="opt" id="zPlus" title="Больше">А+</button></div>
     <div class="row"><label>Реплики внизу</label><button class="opt" id="sMinus" title="Меньше реплик">−</button><span id="subsV">3</span><button class="opt" id="sPlus" title="Больше реплик">+</button></div>
+    <div class="row"><label>Текст реплик</label><button class="opt on" id="wLive" title="Слова появляются, пока человек говорит. Для модели GigaAM; процессор занят чуть больше. Выводы — всё равно только по законченным репликам">По словам</button><button class="opt" id="wDone" title="Реплика появляется целиком, когда её договорили">Целиком</button></div>
     <div class="row"><label>Шапка</label><button class="opt on" id="hAlways">Всегда</button><button class="opt" id="hHover" title="Шапка скрыта и появляется при наведении на полоску сверху окна">При наведении</button></div>
   </div>
 
@@ -451,6 +462,7 @@
       <div id="askCur">
         <div id="askQ"></div>
         <div id="askA"></div>
+        <div id="askTip" title="Подсказка вам — вслух не читать"></div>
         <div id="askSrc"></div>
       </div>
     </div>
@@ -464,7 +476,7 @@
   </div>
 
   <div id="foot" class="empty">
-    <div id="subs"></div>
+    <div id="subs" data-noappear></div>
   </div>
 
   <div class="grip" id="gripR" data-grip="r"></div>
@@ -736,13 +748,14 @@
     E('ask').className = 'blk' + (q ? (nowOn ? ' compact' : '') : isDone && !stopped ? ' idle' : ' hide');
     E('askIdle').className = q ? 'hide' : '';
     E('askCur').className = q ? '' : 'hide';
-    E('askWho').textContent = q ? (q.who ? q.who + ' спрашивает' : 'Вас спросили') : 'Вопросы адвоката';
+    E('askWho').textContent = q ? (q.who ? q.who + (/\?/.test(q.text) ? ' спрашивает' : ' говорит') : 'Вас спросили') : 'Вопросы адвоката';
     E('askAt').textContent = q ? (q.at || '') : '';
     if (q) {
       var useAi = q.aiState === 'ready' && q.ai;
       E('askQ').textContent = '«' + q.text + '»';
       E('askA').textContent = useAi ? q.ai : (q.answer || '');
       E('askA').className = useAi ? 'ai' : '';
+      E('askTip').textContent = q.tip || '';
       var src = useAi ? ['ai', 'ИИ', 'по фактам этой сцены']
         : q.aiState === 'wait' ? ['wait', 'по записи', 'ИИ уточняет…']
         : q.aiState === 'rejected' ? ['', 'по записи', 'ответ ИИ отброшен: сослался не на запись']
@@ -759,27 +772,84 @@
 
     renderTimers();
 
+    // «Сбросить сцену» — реплик не осталось; новая запись — голоса служба считает заново
+    if (lastScene && (lastScene.feed || []).length && !(d.feed || []).length) liveReset();
+    if (LN && d.starting && !(lastScene && lastScene.starting)) LN.newVoices();
     lastScene = d;
     renderSubs();
   }
 
   // субтитры: сколько — настройка (0 — подвала нет), свежая внизу; подпись — только
   // известная роль. Распознавание при этом идёт как шло: от него зависят этапы и подсказки.
-  var lastScene = null;
+  //
+  // «По словам» (15.12.2026): фраза приходит от службы, пока звучит, и растёт на своей строке
+  // (subs_lines.js — те же правила, что у субтитров игры). Это только текст: разбор о ней не
+  // знает, пока её не договорят. Подпись, цвет и всё, что было до включения, — из сводки.
+  var lastScene = null, rowDom = {}, seenN = {}, rowT = null;
+  var LN = window.SubsLines ? window.SubsLines.make({ keep: true }) : null;
+  function wantLive() { return !!(LN && look.live !== false && look.subs); }
+  function liveReset() { if (LN) LN.reset(); seenN = {}; }
+  function hhmm(ms) { var t = new Date(ms); return ('0' + t.getHours()).slice(-2) + ':' + ('0' + t.getMinutes()).slice(-2); }
+  function subRows(d) {
+    var feed = d.feed || [], out = [], i;
+    var live = wantLive() ? LN.view(Date.now()) : [];
+    for (i = 0; i < feed.length && !(live.length && seenN[feed[i].n]); i++) out.push({ key: 'n' + feed[i].n + '/' + feed[i].at, x: feed[i], text: feed[i].text, rest: '' });
+    live.forEach(function (r) {
+      var t = r.track === 'you' ? { who: 'Вы', role: 'officer' } : (r.spk && d.tags && d.tags[r.spk]) || {};
+      out.push({ key: r.id, text: r.text, rest: r.rest, live: r.live, x: { track: r.track, who: t.who, role: t.role,
+        c: r.track !== 'you' && r.spk ? t.c : null, sure: !r.shaky, at: d.svc && r.t0 != null ? hhmm(d.svc + r.t0 * 1000) : '' } });
+    });
+    return look.subs ? out.slice(-look.subs) : [];
+  }
+  function paintRow(n, r, age, open) {
+    var x = r.x, cls = 'fl' + (age ? ' o' + age : '') + (open ? ' open' : '');
+    if (n.className !== cls) n.className = cls;
+    var meta = '<span class="at">' + esc(x.at) + '</span>'
+      + (x.c != null ? '<i class="vd vc' + (Number(x.c) % 6) + '"></i>' : '')
+      + (x.who ? '<span class="' + esc(trackClass(x)) + '">' + esc(trackLabel(x)) + '</span>' : '');
+    if (n._m !== meta) { n._m = meta; n.childNodes[0].innerHTML = meta; }
+    var tx = n.childNodes[1], shaky = x.sure ? '' : 'shaky';
+    if (tx.className !== shaky) tx.className = shaky;
+    if (n._t !== r.text) {
+      var was = n._t || '';
+      n._t = r.text;
+      tx.textContent = was && r.text.indexOf(was) === 0 ? was : r.text;
+      if (was && tx.textContent === was) { var w = document.createElement('span'); w.className = 'new'; w.textContent = r.text.slice(was.length); tx.appendChild(w); }
+    }
+    var rest = r.rest ? ' ' + r.rest : '';
+    if (n.childNodes[2].textContent !== rest) n.childNodes[2].textContent = rest;
+  }
   function renderSubs() {
     var d = lastScene;
     if (!d) return;
-    var count = look.subs;
-    var subs = count ? (d.feed || []).slice(-count) : [];
-    E('subs').innerHTML = subs.map(function (x, i) {
-      var age = subs.length - 1 - i;
-      return '<div class="fl' + (age ? ' o' + age : '') + '"><span class="at">' + esc(x.at) + '</span>'
-        + (x.c != null ? '<i class="vd vc' + (Number(x.c) % 6) + '"></i>' : '')
-        + (x.who ? '<span class="' + esc(trackClass(x)) + '">' + esc(trackLabel(x)) + '</span>' : '')
-        + '<span class="' + (x.sure ? '' : 'shaky') + '">' + esc(x.text) + '</span></div>';
-    }).join('') || (d.running && count ? '<div class="fl o2">тишина</div>' : '');
-    E('foot').className = E('subs').innerHTML ? '' : 'empty';
+    var box = E('subs'), rows = subRows(d), seen = {};
+    if (!rows.length && d.running && look.subs) rows = [{ key: 'quiet', quiet: 1 }];
+    rows.forEach(function (r, i) {
+      var n = rowDom[r.key], age = rows.length - 1 - i;
+      if (!n) {
+        n = rowDom[r.key] = document.createElement('div');
+        if (r.quiet) { n.className = 'fl o2'; n.textContent = 'тишина'; }
+        else { for (var k = 0; k < 3; k++) n.appendChild(document.createElement('span')); n.childNodes[2].className = 'rest'; }
+      }
+      seen[r.key] = 1;
+      if (!r.quiet) paintRow(n, r, age, r.live || !!r.rest || (!age && r.key.charAt(0) === 'r'));
+      if (box.childNodes[i] !== n) box.insertBefore(n, box.childNodes[i] || null);
+    });
+    Object.keys(rowDom).forEach(function (k) { if (!seen[k]) { rowDom[k].remove(); delete rowDom[k]; } });
+    E('foot').className = rows.length ? '' : 'empty';
+    clearTimeout(rowT);
+    if (wantLive() && LN.busy()) rowT = setTimeout(renderSubs, LN.wait(Date.now()));
   }
+  if (api.onItems) api.onItems(function (items) {
+    if (!wantLive()) return;
+    items.forEach(function (x) {
+      if (x.seg != null) x.seg = x.track + x.seg;     // у микрофона и игры метки фраз могут совпасть
+      if (x.kind === 'part') x.t0 = Number(String(x.seg).replace(/^\D+/, ''));
+      if (x.kind === 'utt' && x.n != null) seenN[x.n] = 1;
+      LN.feed(x, Date.now());
+    });
+    renderSubs();
+  });
 
   // ── мышь: щелчки уходят в игру, окно забирает их только под кнопками ──
   var through = true;
@@ -799,9 +869,11 @@
     return false;
   }
   var noFocus = false;
+  FocusMark.setup(function () { return { radius: 14 }; });
   if (api.onNoFocus) api.onNoFocus(function (v) {
     noFocus = v;
     document.body.classList.toggle('nofocus', v);
+    FocusMark.set(v);
     if (v) { through = true; drag = null; size = null; document.body.classList.remove('headshow'); }
   });
   document.addEventListener('mousemove', function (e) {
@@ -872,6 +944,7 @@
   // остальное тело масштабируется вместе с ним (zoom = размер / 12).
   var FONT_BASE = 12, FONT_MIN = 10, FONT_MAX = 26;
   var SUBS_MIN = 0, SUBS_MAX = 5, SUBS_DEFAULT = 3;
+  var liveAsked = null;                      // что сказано службе: нужен ли текст по словам
   var look = { opacity: 96, dark: false };   // fontSize — после чтения сохранённого (см. applyLook)
   try { var sv = JSON.parse(localStorage.getItem(LOOK_KEY) || 'null'); if (sv) look = Object.assign(look, sv); } catch (e) {}
   function applyLook() {
@@ -896,6 +969,13 @@
     E('subsV').textContent = look.subs ? String(look.subs) : 'выкл';
     E('sMinus').disabled = look.subs <= SUBS_MIN;
     E('sPlus').disabled = look.subs >= SUBS_MAX;
+    E('wLive').classList.toggle('on', look.live !== false);
+    E('wDone').classList.toggle('on', look.live === false);
+    if (liveAsked !== wantLive()) {
+      liveAsked = wantLive();
+      if (!liveAsked) liveReset();
+      if (api.live) api.live(liveAsked);
+    }
     renderSubs();
   }
   function saveLook() { applyLook(); try { localStorage.setItem(LOOK_KEY, JSON.stringify(look)); } catch (e) {} }
@@ -932,6 +1012,8 @@
   E('zPlus').addEventListener('click', function () { look.fontSize += 1; saveLook(); });
   E('sMinus').addEventListener('click', function () { look.subs -= 1; saveLook(); });
   E('sPlus').addEventListener('click', function () { look.subs += 1; saveLook(); });
+  E('wLive').addEventListener('click', function () { look.live = true; saveLook(); });
+  E('wDone').addEventListener('click', function () { look.live = false; saveLook(); });
   // другое окно Bodycam (или переоткрытое) поменяло вид — подхватываем
   window.addEventListener('storage', function (e) {
     if (e.key !== LOOK_KEY) return;

@@ -46,6 +46,11 @@ if hasattr(sys.stdout, 'reconfigure'):
     sys.stdout.reconfigure(encoding='utf-8', errors='replace')
     sys.stderr.reconfigure(encoding='utf-8', errors='replace')
 
+# Память (12.12.2026, у игроков слабые ПК). OpenBLAS внутри numpy заранее выделяет буфер
+# на каждый поток процессора — почти 500 МБ впустую: тяжёлую математику считает
+# onnxruntime, а здесь — пара умножений. Ставить до первого import numpy.
+os.environ.setdefault('OPENBLAS_NUM_THREADS', '1')
+
 SR = 16000
 HERE = os.path.dirname(os.path.abspath(__file__))
 # Встраиваемый Python установленного Bodycam (pythonXY._pth) НЕ кладёт папку
@@ -87,10 +92,20 @@ def _preload_cuda():
                     pass
 
 
-_preload_cuda()
-
 import numpy as np                                    # noqa: E402
-from faster_whisper import WhisperModel               # noqa: E402
+
+_whisper = None
+
+
+def whisper_class():
+    """Whisper и библиотеки CUDA — только когда выбран он: GigaAM считает на процессоре,
+    а вместе они занимали ещё 200 МБ памяти и грузились при каждом запуске службы."""
+    global _whisper
+    if _whisper is None:
+        _preload_cuda()
+        from faster_whisper import WhisperModel
+        _whisper = WhisperModel
+    return _whisper
 
 
 # ── приведение частоты ──────────────────────────────────────────────────────
@@ -140,6 +155,11 @@ class Segmenter:
     DIP = 0.35                       # заминка: тише обычного уровня реплики во столько раз
     DIP_FRAMES = 5                   # и не короче 150 мс: короче — смычка согласной внутри слова
     LOOK_BACK = 5.0                  # где искать тихое место для жёсткого разреза
+    LIVE_K = 3.0                     # речь — громче фона во столько раз
+    LIVE_MIN = 0.006                 # и не тише этого (иначе шорох тишины — «речь»)
+    KEEP_K = None                    # уже идёт речь — продолжать, пока громче фона во столько раз
+    KEEP_SOFT = None                 # …и только у тихой фразы: её громкие кадры не громче фона во столько раз
+    PRE_ROLL = 0.0                   # столько звука до первого громкого кадра — в начало фразы
 
     def __init__(self):
         self.tail = np.zeros(0, dtype=np.float32)
@@ -150,6 +170,14 @@ class Segmenter:
         self.floor = 0.004
         self.t = 0.0
         self.start_t = 0.0
+        self.pre = []                # тишина перед фразой: (кадр, громкость)
+
+    def _soft(self):
+        """Фраза сама тихая? Громкой держаться дольше незачем: она тянулась бы до чужого ответа."""
+        if not self.KEEP_SOFT:
+            return True
+        lv = sorted(self.lv[-100:])
+        return lv[int(0.9 * len(lv))] < self.floor * self.KEEP_SOFT if lv else True
 
     def push(self, chunk):
         """Отдаёт список готовых реплик (начало, конец, звук)."""
@@ -165,13 +193,15 @@ class Segmenter:
             # фон запоминаем медленно и только по тишине
             if not self.speaking:
                 self.floor = 0.995 * self.floor + 0.005 * lvl
-            live = lvl > max(self.floor * 3.0, 0.006)
+            k = self.KEEP_K if (self.speaking and self.KEEP_K and self._soft()) else self.LIVE_K
+            live = lvl > max(self.floor * k, self.LIVE_MIN)
             if live:
                 if not self.speaking:
                     self.speaking = True
-                    self.start_t = self.t - dur
-                    self.cur = []
-                    self.lv = []
+                    self.cur = [f for f, _ in self.pre]
+                    self.lv = [v for _, v in self.pre]
+                    self.start_t = self.t - dur * (len(self.pre) + 1)
+                    self.pre = []
                 self.silence = 0.0
                 self.cur.append(fr)
                 self.lv.append(lvl)
@@ -183,6 +213,10 @@ class Segmenter:
                     out.append(self._close())
                     continue
             if not self.speaking:
+                if self.PRE_ROLL > 0:
+                    self.pre.append((fr, lvl))
+                    if len(self.pre) > int(self.PRE_ROLL * SR / self.FRAME):
+                        self.pre.pop(0)
                 continue
             length = self.t - self.start_t
             if length >= self.SOFT_LEN and len(self.lv) > 40:
@@ -196,6 +230,19 @@ class Segmenter:
             if length >= self.MAX_LEN:
                 out.append(self._close(self._quietest()))
         return [o for o in out if o]
+
+    def cut(self, at):
+        """Закрыть фразу на секунде at от её начала — там сменился голос (субтитры):
+        в самом тихом месте рядом, чтобы не разрезать слово. Остальное — новая фраза."""
+        if not self.speaking or len(self.lv) < 20:
+            return None
+        per = self.FRAME / float(SR)
+        k, w = int(at / per), int(0.3 / per)
+        lo, hi = max(10, k - w), min(len(self.lv) - 5, k + w)
+        if hi <= lo:
+            return None
+        lv = np.convolve(np.asarray(self.lv, dtype=np.float32), np.ones(3, dtype=np.float32) / 3, mode='same')
+        return self._close(lo + int(np.argmin(lv[lo:hi])) + 1)
 
     def _quietest(self):
         """Номер кадра, на котором резать: самое тихое место (150 мс) за LOOK_BACK секунд."""
@@ -353,7 +400,7 @@ class Speakers:
             return
         try:
             import sherpa_onnx as so
-            cfg = so.SpeakerEmbeddingExtractorConfig(model=SPK_MODEL, num_threads=2, provider='cpu')
+            cfg = so.SpeakerEmbeddingExtractorConfig(model=SPK_MODEL, num_threads=1, provider='cpu')
             self.ex = so.SpeakerEmbeddingExtractor(cfg)
         except Exception as e:
             log('голоса не различаются: %s' % str(e)[:120])
@@ -368,6 +415,13 @@ class Speakers:
     def _sh(self):
         """Сдвиг всех порогов вместе с THR."""
         return self.THR - self.BASE
+
+    def strict(self):
+        """«Субтитры игры»: два человека одним цветом хуже, чем один — двумя. Замер на семи
+        живых голосах (2–6 в сцене, с шумом): свой голос у 96 % речи против 94 %."""
+        self.THR, self.BASE = self.THR + 0.03, self.BASE + 0.03
+        self.MERGE_AT = tuple(x + 0.05 for x in self.MERGE_AT)
+        return self
 
     def _thr(self, dur, n):
         """Порог «тот же человек»: dur — секунд речи в реплике, n — реплик в голосе."""
@@ -587,74 +641,15 @@ class Speakers:
         непохожее место вокруг. И окнами по 1 с: вставка «вошёл — вышел» (два
         провала < INS_THR) и одна смена (ONE_CUT) — хвост, начало, короткая
         строка. short=False («Деление реплик: по голосам») — только окна 1.5 с."""
-        low_len = self.RUN_MIN if (short and self.ONE_CUT) else self.WIN_MIN
-        if self.ex is None or aud is None or len(aud) < SR * low_len:
+        got = self.changes(aud, short)
+        if got is None:
             return None
-        n, h = int(self.WIN * SR), int(self.HOP * SR)
-        try:
-            E = [self.embed(aud[k:k + n]) for k in range(0, len(aud) - n + 1, h)]
-        except Exception:
-            return None
-        if not E:
-            return None
+        sup, cuts = got
+        if sup:
+            return sup
         dur = len(aud) / SR
-        cps = []
-        for i in range(1, len(E) - 3):
-            left, right = E[i - 1] + E[i], E[i + 2] + E[i + 3]
-            d = float((left / (np.linalg.norm(left) + 1e-9)) @ (right / (np.linalg.norm(right) + 1e-9)))
-            cps.append((i * self.HOP + self.WIN, d))       # конец окна i = начало окна i+2
-        cuts = []
-        for k, (t, d) in enumerate(cps):
-            if d >= self.CP_THR:
-                continue
-            if (k > 0 and cps[k - 1][1] < d) or (k + 1 < len(cps) and cps[k + 1][1] <= d):
-                continue                                    # не самое непохожее место вокруг
-            if t < self.SEG_MIN or dur - t < self.SEG_MIN or (cuts and t - cuts[-1] < self.SEG_MIN):
-                continue
-            cuts.append(t)
-        # Окна по 1 с, шаг 0.25 (с шагом 0.5 провал то находился, то нет —
-        # смотря где GigaAM начал фразу внутри куска)
-        try:
-            n1, h1 = int(1.0 * SR), int(0.25 * SR)
-            E1 = [self.embed(aud[k:k + n1]) for k in range(0, len(aud) - n1 + 1, h1)] if short else []
-        except Exception:
-            E1 = []
-        if len(E1) >= 3:
-            sup = self._by_known(E1, dur)
-            if sup:
-                return sup
-        dips = []
-        for k in range(4, len(E1) - 1):          # точка t = k·0.25: окна до кончаются в t, после — начинаются
-            left = E1[k - 4] + (E1[k - 5] if k >= 5 else 0)
-            right = E1[k] + E1[k + 1]
-            d = float((left / (np.linalg.norm(left) + 1e-9)) @ (right / (np.linalg.norm(right) + 1e-9)))
-            dips.append((k * 0.25, d))
-        # Короткая вставка чужим голосом (1–2.5 с, запись 06.11): нужны ДВА глубоких
-        # провала подряд — одиночный провал коротких окон бывает и без смены голоса
-        low = [t for k, (t, d) in enumerate(dips) if d < self.INS_THR
-               and d <= min(x[1] for x in dips[max(0, k - 2):k + 3])]
-        for x, y in zip(low, low[1:]):
-            if self.INS_GAP[0] <= y - x <= self.INS_GAP[1] and x >= 0.8 and dur - y >= 0.8 \
-                    and all(abs(x - c) > 0.8 and abs(y - c) > 0.8 for c in cuts):
-                cuts += [x, y]
-        # Одна смена, которую окна по 1.5 с не видят (им нужно ~2 с с каждой стороны):
-        # самое непохожее место по окнам 1 с — и только если стороны целиком тоже
-        # непохожи и это не один и тот же знакомый голос (иначе разрез ложный, а
-        # запрет соседу по разрезу завёл бы половине строки новый голос)
-        if self.ONE_CUT and short and not cuts and dips:
-            t, d = min(dips, key=lambda td: td[1])
-            if d < self.CP1_THR and t >= 0.9 and dur - t >= 0.9:
-                try:
-                    L, R = self.embed(aud[:int(t * SR)]), self.embed(aud[int(t * SR):])
-                    jl, _ = self._match(L, t, can_new=False, upd=False)
-                    jr, _ = self._match(R, dur - t, can_new=False, upd=False)
-                    if float(L @ R) < self.SIDE_THR and not (jl is not None and jl == jr):
-                        cuts = [t]
-                except Exception:
-                    pass
         if not cuts and dur < self.WIN_MIN:
             return None                     # без смены короткая строка — через who()
-        cuts.sort()
         if not cuts:
             try:
                 j, sim = self._match(self.embed(aud), self._speech(aud), upd=self._pure(aud))
@@ -681,15 +676,104 @@ class Speakers:
             prev = j
         return [(a, b, self.root(j), sim) for a, b, j, sim in out]
 
-    def who(self, aud, fallback=False):
+    def changes(self, aud, short=True, cache=None):
+        """Где в куске сменился голос: (части по знакомым голосам или None, [секунды
+        разрезов]). Центры не трогает. None — различать нечем или кусок короток.
+        cache — отпечатки окон растущего куска (субтитры): начало у него одно, и
+        уже посчитанные окна не считаются снова."""
+        low_len = self.RUN_MIN if (short and self.ONE_CUT) else self.WIN_MIN
+        if self.ex is None or aud is None or len(aud) < SR * low_len:
+            return None
+
+        def win(k, ln):
+            if cache is None:
+                return self.embed(aud[k:k + ln])
+            if (k, ln) not in cache:
+                cache[(k, ln)] = self.embed(aud[k:k + ln])
+            return cache[(k, ln)]
+
+        n, h = int(self.WIN * SR), int(self.HOP * SR)
+        try:
+            E = [win(k, n) for k in range(0, len(aud) - n + 1, h)]
+        except Exception:
+            return None
+        if not E:
+            return None
+        dur = len(aud) / SR
+        cps = []
+        for i in range(1, len(E) - 3):
+            left, right = E[i - 1] + E[i], E[i + 2] + E[i + 3]
+            d = float((left / (np.linalg.norm(left) + 1e-9)) @ (right / (np.linalg.norm(right) + 1e-9)))
+            cps.append((i * self.HOP + self.WIN, d))       # конец окна i = начало окна i+2
+        cuts = []
+        for k, (t, d) in enumerate(cps):
+            if d >= self.CP_THR:
+                continue
+            if (k > 0 and cps[k - 1][1] < d) or (k + 1 < len(cps) and cps[k + 1][1] <= d):
+                continue                                    # не самое непохожее место вокруг
+            if t < self.SEG_MIN or dur - t < self.SEG_MIN or (cuts and t - cuts[-1] < self.SEG_MIN):
+                continue
+            cuts.append(t)
+        # Окна по 1 с, шаг 0.25 (с шагом 0.5 провал то находился, то нет —
+        # смотря где GigaAM начал фразу внутри куска)
+        try:
+            n1, h1 = int(1.0 * SR), int(0.25 * SR)
+            E1 = [win(k, n1) for k in range(0, len(aud) - n1 + 1, h1)] if short else []
+        except Exception:
+            E1 = []
+        if len(E1) >= 3:
+            sup = self._by_known(E1, dur)
+            if sup:
+                return sup, []
+        dips = []
+        for k in range(4, len(E1) - 1):          # точка t = k·0.25: окна до кончаются в t, после — начинаются
+            left = E1[k - 4] + (E1[k - 5] if k >= 5 else 0)
+            right = E1[k] + E1[k + 1]
+            d = float((left / (np.linalg.norm(left) + 1e-9)) @ (right / (np.linalg.norm(right) + 1e-9)))
+            dips.append((k * 0.25, d))
+        # Короткая вставка чужим голосом (1–2.5 с, запись 06.11): нужны ДВА глубоких
+        # провала подряд — одиночный провал коротких окон бывает и без смены голоса
+        low = [t for k, (t, d) in enumerate(dips) if d < self.INS_THR
+               and d <= min(x[1] for x in dips[max(0, k - 2):k + 3])]
+        for x, y in zip(low, low[1:]):
+            if self.INS_GAP[0] <= y - x <= self.INS_GAP[1] and x >= 0.8 and dur - y >= 0.8 \
+                    and all(abs(x - c) > 0.8 and abs(y - c) > 0.8 for c in cuts):
+                cuts += [x, y]
+        # Одна смена, которую окна по 1.5 с не видят (им нужно ~2 с с каждой стороны):
+        # самое непохожее место по окнам 1 с — и только если стороны целиком тоже
+        # непохожи и это не один и тот же знакомый голос (иначе разрез ложный, а
+        # запрет соседу по разрезу завёл бы половине строки новый голос)
+        if self.ONE_CUT and short and not cuts and dips:
+            t, d = min(dips, key=lambda td: td[1])
+            if d < self.CP1_THR and t >= 0.9 and dur - t >= 0.9:
+                try:
+                    k = int(t * SR)
+                    if cache is None:
+                        L, R = self.embed(aud[:k]), self.embed(aud[k:])
+                    else:           # растущая фраза: стороны — ближние 3 с, чтобы проход не дорожал с длиной
+                        a = max(0, k - 3 * SR)
+                        L, R = win(a, k - a), win(k, min(len(aud) - k, 3 * SR))
+                    jl, _ = self._match(L, t, can_new=False, upd=False)
+                    jr, _ = self._match(R, dur - t, can_new=False, upd=False)
+                    if float(L @ R) < self.SIDE_THR and not (jl is not None and jl == jr):
+                        cuts = [t]
+                except Exception:
+                    pass
+        cuts.sort()
+        return None, cuts
+
+    def who(self, aud, fallback=False, excl=None):
         """Метка голоса ('S1', 'S2'…) и сходство — или (None, 0).
 
         fallback=True — отпечаток всего куска между паузами для реплики, у
         которой своего голоса не вышло: там бывают несколько человек, поэтому
         он только ищет ближайший известный голос — не пополняет его и нового
-        не заводит (кроме самого начала сцены, когда голосов ещё нет)."""
+        не заводит (кроме самого начала сцены, когда голосов ещё нет).
+
+        excl — метка голоса, которым это быть не может: сосед по разрезу (Turns)."""
         if self.ex is None or aud is None:
             return None, 0.0
+        ex = self.root(int(excl[1:]) - 1) if excl else None
         if len(aud) < SR * self.MIN_SEC:
             if fallback or len(aud) < SR * self.SHORT_MIN or not self.cent:
                 return None, 0.0
@@ -698,7 +782,9 @@ class Speakers:
             except Exception:
                 return None, 0.0
             sims = sorted(((float((c[0] / (np.linalg.norm(c[0]) + 1e-9)) @ e), i)
-                           for i, c in enumerate(self.cent) if c is not None), reverse=True)
+                           for i, c in enumerate(self.cent) if c is not None and i != ex), reverse=True)
+            if not sims:
+                return None, 0.0
             v, i = sims[0]
             v2 = sims[1][0] if len(sims) > 1 else -1.0
             # короткий отпечаток шумит: голос — только уверенный и с отрывом от второго
@@ -712,10 +798,37 @@ class Speakers:
                     self.cent.append([e.copy(), 1])
                     i = len(self.cent) - 1
             else:
-                i, sim = self._match(e, self._speech(aud), upd=self._pure(aud))
+                i, sim = self._match(e, self._speech(aud), upd=self._pure(aud), excl=ex)
         except Exception:
             return None, 0.0
         return ('S%d' % (self.root(i) + 1), sim) if i is not None else (None, 0.0)
+
+
+    LIKE_MIN, LIKE_GAP = 0.36, 0.05
+
+    def likely(self, aud, excl=None):
+        """Короткий ответ, до порога не дотянул: самый похожий из знакомых, если он ближе
+        второго, — иначе без голоса. Ничего не пополняет (субтитры)."""
+        if self.ex is None or len(aud) < SR * 0.4:
+            return None, 0.0
+        ex = self.root(int(excl[1:]) - 1) if excl else None
+        e = self.embed(aud)
+        sims = sorted(((float((c[0] / (np.linalg.norm(c[0]) + 1e-9)) @ e), i)
+                       for i, c in enumerate(self.cent) if c is not None and i != ex), reverse=True)
+        if not sims or sims[0][0] < self.LIKE_MIN or (len(sims) > 1 and sims[0][0] - sims[1][0] < self.LIKE_GAP):
+            return None, 0.0
+        return 'S%d' % (sims[0][1] + 1), sims[0][0]
+
+    def guess(self, aud):
+        """Голос фразы, которая ещё звучит (субтитры): только среди знакомых, ничего
+        не пополняет и нового голоса не заводит. Метка или None."""
+        if self.ex is None or aud is None or len(aud) < SR * self.MIN_SEC:
+            return None
+        try:
+            i, _ = self._match(self.embed(aud), self._speech(aud), can_new=False, upd=False)
+        except Exception:
+            return None
+        return 'S%d' % (self.root(i) + 1) if i is not None else None
 
 
 # ── захват звука ────────────────────────────────────────────────────────────
@@ -898,10 +1011,10 @@ MODELS = {
     'gigaam-v3':      {'repo': 'istupakov/gigaam-v3-onnx', 'dl': 0.23, 'engine': 'gigaam',
                        'mark': 'v3_e2e_rnnt_encoder.int8.onnx'},
 }
-# Сколько потоков процессора отдать GigaAM. Игре процессор тоже нужен; два
-# потока разбирают десятисекундную фразу за 0,3 с (один — за 0,4, все 16 — не
-# быстрее четырёх).
-GIGAAM_THREADS = 2
+# Сколько потоков процессора отдать GigaAM. Один (15.12.2026; было два): второй ускорял
+# трёхсекундный кусок на 17 мс (94 против 111), а процессора уходило 278 мс вместо 111 —
+# потоки onnxruntime ждут друг друга вхолостую. Игре процессор нужнее.
+GIGAAM_THREADS = 1
 
 
 # Установленный Bodycam (4.0): модели речи — в его папке, по одной на
@@ -940,8 +1053,29 @@ def load_gigaam(path):
     so = rt.SessionOptions()
     so.intra_op_num_threads = GIGAAM_THREADS
     so.inter_op_num_threads = 1
+    so.add_session_config_entry('session.intra_op.allow_spinning', '0')
+    so.enable_cpu_mem_arena = False      # память после длинной фразы возвращается; медленнее на 3 %
     return onnx_asr.load_model('gigaam-v3-e2e-rnnt', path, quantization='int8',
                                providers=['CPUExecutionProvider'], sess_options=so).with_timestamps()
+
+
+_gigaam, _gigaam_lock = None, threading.Lock()
+
+
+def shared_gigaam():
+    """Одна GigaAM на всю службу: Bodycam, субтитры и голосовой вопрос держали каждый
+    свою, по 270 МБ. Вызовы из разных потоков onnxruntime допускает."""
+    global _gigaam
+    with _gigaam_lock:
+        if _gigaam is None:
+            _gigaam = load_gigaam(model_path('gigaam-v3'))
+        return _gigaam
+
+
+def drop_gigaam():
+    global _gigaam
+    with _gigaam_lock:
+        _gigaam = None
 
 
 # Уверенность GigaAM — средний логарифм вероятности токенов. На записи
@@ -989,6 +1123,154 @@ def gigaam_pieces(res, dur, want_tokens=False):
     return out
 
 
+def gigaam_words(toks):
+    """Целые слова: GigaAM отдаёт кусочки («кро» + «ме»), и разрез по кусочкам рвал
+    слово пополам. Слово — от кусочка с пробелом впереди."""
+    words = []
+    for t, tk, lp in toks:
+        if not words or tk[:1].isspace() or not tk.strip():
+            words.append([(t, tk, lp)])
+        else:
+            words[-1].append((t, tk, lp))
+    return words
+
+
+class Turns:
+    """Чужой короткий ответ, прилипший к краю строки (субтитры, 12.12.2026).
+
+    Speakers сравнивает куски от секунды, а в игре отвечают за полсекунды: на сценах,
+    похожих на игру (короткие ответы, перебивания, разная громкость, сжатие голосового
+    чата), двое сходились в каждой седьмой строке. Здесь каждый стык слов получает
+    вероятность «тут сменился человек»: сеть pyannote/segmentation-3.0 (MIT, 1.5 МБ,
+    ~2 мс на секунду звука) говорит, кто звучит слева и справа, а у лучших стыков
+    сверяются и отпечатки голосов. Веса — логистическая регрессия по 88 придуманным
+    сценам из семи живых голосов; на отложенных — находит 65 % склеек, зря режет 2 % строк."""
+    FILE = os.path.join(HERE, 'turns.int8.onnx')
+    SETS = ((), (0,), (1,), (2,), (0, 1), (0, 2), (1, 2))     # классы сети: кто звучит
+    STEP, OFF = 270.0 / SR, 495.5 / SR                        # кадр сети и середина первого
+    MIN_SIDE = 0.4         # часть короче — не реплика
+    TOP = 3                # у скольких стыков считать голос (настоящая смена среди них в 98 %)
+    P = 0.3                # субтитры
+    P_CAM = 0.5            # Bodycam: лишний разрез рвёт фразу, по которой ищутся статьи и права
+    W = (-2.807, -6.714, 1.127, 1.485, -1.701, 4.906, 3.868, 3.969, 1.495, -1.889)
+
+    def __init__(self, log):
+        self.net = None
+        try:
+            import onnxruntime as ort
+            o = ort.SessionOptions()
+            o.intra_op_num_threads = 1
+            self.net = ort.InferenceSession(self.FILE, o, providers=['CPUExecutionProvider'])
+        except Exception as e:
+            log('короткие ответы в одной строке не разделяются: %s' % str(e)[:120])
+
+    def active(self, aud):
+        """Кто звучит по кадрам: [кадры × 3 говорящих], 0…1."""
+        x = np.pad(aud, (0, max(0, SR - len(aud)))).astype(np.float32)
+        p = np.exp(self.net.run(None, {self.net.get_inputs()[0].name: x[None, None]})[0][0])
+        A = np.zeros((len(p), 3), dtype=np.float32)
+        for k, who in enumerate(self.SETS):
+            for j in who:
+                A[:, j] += p[:, k]
+        return A
+
+    def best(self, aud, a, b, words, A, rms, speakers, emb=None, top=None):
+        """Самый вероятный стык: (вероятность, номер слова после него, секунда) или None."""
+        ref = np.percentile(rms[int(a / 0.02):max(int(a / 0.02) + 5, int(b / 0.02))], 90) + 1e-9
+        cand = []
+        for i in range(1, len(words)):
+            # место — самое тихое между концом прошлого слова и началом этого
+            lo = int((words[i - 1][-1][0] + 0.04) / 0.02)
+            q = rms[lo:max(lo + 1, int((words[i][0][0] + 0.06) / 0.02) + 1)]
+            if not len(q):
+                continue
+            t = (lo + int(q.argmin()) + 0.5) * 0.02
+            if t - a < self.MIN_SIDE or b - t < self.MIN_SIDE:
+                continue
+            f = int((t - self.OFF) / self.STEP)
+
+            def swap(n):          # слева один, справа другой — на n кадрах
+                L, R = A[max(0, f - n):max(1, f - 2)], A[f + 2:f + n]
+                if not len(R):
+                    return 0.0
+                d = L.mean(axis=0) - R.mean(axis=0)
+                return float(max(d.max(), 0) * max(-d.min(), 0)) ** 0.5
+            end = float(''.join(x[1] for x in words[i - 1]).rstrip()[-1:] in tuple('.?!…'))
+            s1, s2, dip = swap(22), swap(60), min(float(q.min() / ref), 1.0)
+            cand.append((s1 + s2 + 0.3 * end - 0.3 * dip, i, t, s1, s2, end, dip))
+        cand.sort(reverse=True)
+        C = [c[0] / (np.linalg.norm(c[0]) + 1e-9) for c in speakers.cent if c is not None]
+        got = None
+        for _, i, t, s1, s2, end, dip in cand[:top or self.TOP]:
+            # ближние к стыку 2 с: вставка в середине видна по очереди с двух сторон
+            L, R = aud[int(max(a, t - 2) * SR):int(t * SR)], aud[int(t * SR):int(min(b, t + 2) * SR)]
+            eL, eR = emb(max(a, t - 2), t) if emb else speakers.embed(L), emb(t, min(b, t + 2)) if emb else speakers.embed(R)
+            d, lL, lR, gmin = float(eL @ eR), len(L) / SR, len(R) / SR, 0.0
+            if len(C) >= 2:       # лучшая пара разных знакомых голосов: насколько каждый ближе к своей стороне
+                sL, sR = np.stack(C) @ eL, np.stack(C) @ eR
+                P = lL * sL[:, None] + lR * sR[None]
+                np.fill_diagonal(P, -9)
+                x, y = np.unravel_index(int(P.argmax()), P.shape)
+                gmin = min(float(sL[x] - sL[y]), float(sR[y] - sR[x]))
+            v = (1.0, d, min(lL, 1.5), min(lR, 1.5), d * min(1.5, lL, lR), gmin, s1, s2, end, dip)
+            p = 1 / (1 + np.exp(-sum(w * x for w, x in zip(self.W, v))))
+            if got is None or p > got[0]:
+                got = (p, i, t)
+        return got
+
+    def levels(self, aud):
+        n = int(0.02 * SR)
+        k = len(aud) // n
+        return np.sqrt((aud[:k * n].reshape(k, n) ** 2).mean(axis=1) + 1e-12)
+
+    TOP_LIVE = 2           # пока фраза звучит — дешевле: ошибку поправит законченная
+    LIVE_P = 0.6           # фразу, которая ещё звучит, режем только уверенно: назад не склеить
+
+    def live(self, aud, pieces, speakers, cache, off=0.0):
+        """Самый вероятный стык двух людей в звучащей фразе: (вероятность, слово, секунда) или
+        None. cache — отпечатки сторон по секундам фразы: у растущей фразы они повторяются."""
+        try:
+            toks = [t for p in pieces for t in p[4]]
+            dur = len(aud) / SR
+            if self.net is None or speakers.ex is None or not toks or dur < 1.0:
+                return None
+
+            def emb(a, b):
+                k = (round(off + a, 1), round(off + b, 1))
+                if k not in cache:
+                    cache[k] = speakers.embed(aud[int(a * SR):int(b * SR)])
+                return cache[k]
+            return self.best(aud, 0.0, dur, gigaam_words(toks), self.active(aud), self.levels(aud), speakers, emb, self.TOP_LIVE)
+        except Exception:
+            return None
+
+    def split(self, aud, piece, speakers, p=None):
+        """Реплика GigaAM (с токенами) → [реплика, …] по людям; одна — смены нет."""
+        if self.net is None or speakers.ex is None or piece[1] - piece[0] < 1.0:
+            return [piece]
+        try:
+            A, rms = self.active(aud), self.levels(aud)
+            todo, out = [piece], []
+            while todo:
+                a, b, text, conf, toks = pc = todo.pop(0)
+                words = gigaam_words(toks)
+                g = self.best(aud, a, b, words, A, rms, speakers) if b - a >= 2 * self.MIN_SIDE and len(out) < 6 else None
+                if not g or g[0] < (p or self.P):
+                    out.append(pc)
+                    continue
+                parts = []
+                for x, y, ws in ((a, g[2], words[:g[1]]), (g[2], b, words[g[1]:])):
+                    tk = [q for w in ws for q in w]
+                    parts.append((x, y, ''.join(q[1] for q in tk).strip(), float(np.mean([q[2] for q in tk])), tk))
+                if any(sum(c.isalpha() for c in q[2]) < 2 for q in parts):
+                    out.append(pc)
+                    continue
+                todo = parts + todo
+            return out
+        except Exception:
+            return [piece]
+
+
 def split_by_voice(piece, runs):
     """Реплика (начало, конец, текст, уверенность, токены) → части по отрезкам
     голоса (Speakers.runs, время — от начала реплики). Граница — середина
@@ -1002,14 +1284,7 @@ def split_by_voice(piece, runs):
     # граница между отрезками: конец окна одного и начало окна другого — посередине
     cuts = [a + (runs[k][1] + runs[k + 1][0]) / 2 for k in range(len(runs) - 1)]
     parts = [[] for _ in runs]
-    # по целым словам: GigaAM отдаёт кусочки слов («кро» + «ме»), и разрез по
-    # кусочкам рвал слово пополам. Слово — от кусочка с пробелом впереди.
-    words = []
-    for t, tk, lp in toks:
-        if not words or tk[:1].isspace() or not tk.strip():
-            words.append([(t, tk, lp)])
-        else:
-            words[-1].append((t, tk, lp))
+    words = gigaam_words(toks)
     # Разрез — к ближайшему стыку слов, где люди и сменяют друг друга: после
     # конца предложения или на самой большой паузе (±0.9 с). Окна в 1.5 с
     # знают место смены лишь с точностью до окна, и разрез вставал между
@@ -1186,10 +1461,15 @@ class Session:
         self.scene_from = 0
         self.speakers = None   # голоса текущей (или последней) сцены — для запоминания напарников
         self.mode = 'game'
+        self.turns = None      # разделение коротких ответов (Turns)
         # «Деление реплик» (настройка Bodycam): off — строка как её дал
         # GigaAM (как в 4.3.0); voice — режется по смене голоса; full — ещё
         # и короткие вставки чужим голосом. Меняется и посреди сцены (/split).
         self.split = 'full'
+        # «Субтитры игры»: отдавать и ещё не законченную фразу (событие part) —
+        # текст идёт вслед за речью, а не после паузы. Меняется на ходу (/live).
+        self.live = False
+        self.trims = {}        # фраза → что из неё уже показано прошлой (said_before)
         self.notes = []
         # Модель грузится внутри /start десятки секунд. Без замка второй
         # запрос, пришедший за это время, начал бы грузить вторую копию.
@@ -1232,6 +1512,8 @@ class Session:
         if self.model is not None:
             self.log('меняю модель: %s → %s' % (self.model_size, size))
             self.model = None
+            if self.engine == 'gigaam':
+                drop_gigaam()
             import gc
             gc.collect()
         self.model_size = size
@@ -1244,10 +1526,10 @@ class Session:
         if self.engine == 'gigaam':
             try:
                 t = time.time()
-                m = load_gigaam(model_path(size))
+                m = shared_gigaam()
                 m.recognize(probe, sample_rate=SR)
                 self.model, self.device = m, 'cpu'
-                self.log('модель GigaAM-v3 на процессоре (%d потока), готова за %.0f с — видеокарту не занимает'
+                self.log('модель GigaAM-v3 на процессоре (потоков: %d), готова за %.0f с — видеокарту не занимает'
                          % (GIGAAM_THREADS, time.time() - t))
                 return
             except ImportError:
@@ -1259,7 +1541,7 @@ class Session:
         for dev, ct in (('cuda', 'float16'), ('cpu', 'int8')):
             try:
                 t = time.time()
-                m = WhisperModel(model_path(self.model_size) or self.model_size, device=dev, compute_type=ct)
+                m = whisper_class()(model_path(self.model_size) or self.model_size, device=dev, compute_type=ct)
                 list(m.transcribe(probe, language='ru')[0])
                 self.model, self.device = m, dev
                 self.log('модель %s на %s, готова за %.0f с'
@@ -1270,6 +1552,179 @@ class Session:
                 self.notes.append('%s: %s' % (dev, str(e)[:160]))
         raise RuntimeError('модель не запустилась: ' + '; '.join(self.notes))
 
+    # Незаконченная фраза — по словам (15.12.2026, отзыв автора из игры: «целая фраза сразу
+    # или по 2–3 слова», «слово показалось верно и пропало»). Раньше каждый проход читал фразу
+    # целиком: 5 с речи стоили ~0,4 с работы, следующий проход ждал втрое дольше, а окно каждый
+    # раз меняло весь текст. Теперь:
+    # - читается только конец фразы (LIVE_WIN): проход стоит одинаково, какой бы длинной она ни была;
+    # - слово уходит на экран, когда два прохода подряд прочли его одинаково, и больше не меняется;
+    # - слова после стыка, где, возможно, сменился человек, придерживаются, пока не ясно, чьи они.
+    LIVE_FROM = 0.6                  # короче не показываем: модель ещё молчит или врёт
+    LIVE_EVERY = 0.25
+    LIVE_BUSY = 1.5                  # отдых после прохода — во столько раз дольше самого прохода
+    LIVE_WIN = 3.2                   # с: длиннее — начало окна переезжает на стык уже показанных слов
+    LIVE_TAIL = 1.4                  # с: столько перед концом в окне остаётся всегда
+    LIVE_AGE = 0.5                   # с: слово старше не ждёт второго прохода
+    LIVE_NEAR = 0.25                 # с: и слово вплотную перед стыком — тоже: оно часто уже чужое
+    LIVE_HOLD = 0.15                 # вероятность смены голоса, с которой слова после стыка ждут
+
+    def live_feed(self, track, sg, jobs, slot):
+        """После каждого куска звука: пора ли показать фразу, которая ещё звучит.
+        В очередь идёт только метка, звук — в slot: отстали — возьмём свежий."""
+        if not self.live or self.engine != 'gigaam' or not sg.speaking or track == 'you':
+            return
+        dur = sg.t - sg.start_t
+        if dur < self.LIVE_FROM or sg.silence > 0.3:
+            return
+        if slot.get('seg') == sg.start_t and sg.t - slot.get('at', 0) < max(self.LIVE_EVERY, slot.get('cost', 0) * self.LIVE_BUSY):
+            return
+        slot.update(seg=sg.start_t, at=sg.t)
+        waiting = slot.get('aud') is not None
+        slot['aud'] = np.concatenate(sg.cur)
+        if not waiting:
+            jobs.put((track, None, None, slot))
+
+    @staticmethod
+    def live_cut(sg, slot):
+        """Разборщик нашёл смену голоса (slot['cut']) — закрыть фразу на ней. Здесь, в
+        потоке звука: фразу ведёт он."""
+        c = slot.pop('cut', None)
+        if not c or not sg.speaking or c[0] != sg.start_t:
+            return []
+        out = sg.cut(c[1])
+        return [out] if out else []
+
+    said = None                      # последнее показанное слово: (фраза, секунда от её начала, слово)
+
+    def said_before(self, seg):
+        """Смену голоса иногда слышно позже, чем слово ушло на экран: фраза режется перед ним, и
+        следующая начинается с него же. Второй раз его не пишем. → (секунда от начала этой фразы,
+        до которой всё показано, само слово)."""
+        if seg not in self.trims:
+            q = self.said
+            t = q[0] + q[1] - seg if q and q[0] < seg else -1.0
+            if len(self.trims) > 20:
+                self.trims.clear()
+            self.trims[seg] = (t, q[2]) if t > -0.1 else (-1.0, '')
+        return self.trims[seg]
+
+    @staticmethod
+    def both(f, g):
+        """f здесь, g — рядом в своём потоке; сбой любого — сбой прохода."""
+        box = {}
+
+        def run():
+            try:
+                box['r'] = g()
+            except Exception as e:
+                box['e'] = e
+        th = threading.Thread(target=run, daemon=True)
+        th.start()
+        try:
+            r = f()
+        finally:
+            th.join()
+        if 'e' in box:
+            raise box['e']
+        return r, box['r']
+
+    @staticmethod
+    def _norm(w):
+        return ''.join(c for c in w.lower().replace('ё', 'е') if c.isalnum())
+
+    def live_piece(self, track, slot, jobs, speakers):
+        aud, seg = slot.get('aud'), slot.get('seg')
+        slot['aud'] = None
+        if aud is None or not self.live or self.engine != 'gigaam' or not jobs.empty() or slot.get('done') == seg:
+            return
+        t = time.time()
+        W = slot.get('W')
+        if not W or W['seg'] != seg:
+            # carry — слова, услышанные после разреза: второй раз их ждать не нужно
+            at, was, ws = slot.pop('carry', None) or (None, 0.0, [])
+            near = at is not None and abs(at - seg) < 0.5
+            W = slot['W'] = {'seg': seg, 'off': 0.0, 'ok': [], 'wins': {}, 'emb': {}, 'spk': None, 'was': None,
+                             'prev': [(w, k + was - seg, br) for w, k, br in ws if k + was > seg - 0.05] if near else []}
+        dur = len(aud) / SR
+        # Сменился голос — фраза кончается здесь, дальше новая строка (12.12.2026):
+        # под мотор и музыку пауз нет, и в одной строке сходились все, кто говорил.
+        # Второму нужно прозвучать около секунды — короче голоса не различить.
+        cut, hold = None, dur + 1
+        # Голоса сверяются, пока модель читает: оба — по одному потоку.
+        off = W['off']
+        win = aud[int(off * SR):]
+        res, got = self.both(lambda: self.model.recognize(win, sample_rate=SR),
+                             lambda: speakers.changes(aud, cache=W['wins']))
+        at = ([p[0] for p in got[0][1:]] if got[0] else got[1]) if got else None
+        # «Деление реплик: выключено» у Bodycam — фразу не режем и на ходу
+        whole = self.mode != 'subs' and self.split == 'off'
+        if whole:
+            at = None
+        if at and at[0] >= 0.6:
+            if dur - at[0] >= 0.9:
+                cut = at[0]
+            else:
+                hold = at[0]
+        pieces = gigaam_pieces(res, dur - off, want_tokens=True)
+        pieces = [p for p in pieces if p[3] > -1.0 and len(p) > 4 and not HALLU.search(p[2])]
+        # слова: (текст, секунда от начала фразы, начало новой реплики — модель поставила тире)
+        new = [(''.join(x[1] for x in w), off + w[0][0], i == 0 and k > 0)
+               for k, p in enumerate(pieces) for i, w in enumerate(gigaam_words(p[4]))]
+        if not cut and self.turns and (self.mode == 'subs' or self.split == 'full'):       # короткий чужой ответ — тоже конец фразы
+            g = self.turns.live(win, pieces, speakers, W['emb'], off)
+            if g:
+                a, side = off + g[2], dur - off - g[2]
+                if g[0] >= self.turns.LIVE_P and a >= 0.5 and side >= 0.6:
+                    cut = a
+                elif g[0] >= self.LIVE_HOLD:
+                    hold = min(hold, a)
+        if cut:
+            slot['cut'] = (seg, cut)
+            hold = cut
+        ok = W['ok']
+        last, word = (ok[-1][1], self._norm(ok[-1][0])) if ok else self.said_before(seg)
+
+        def tail(ws):                # слова после уже показанных
+            ws = [w for w in ws if w[1] > last + 0.06]
+            if ws and ws[0][1] - last < 0.3 and self._norm(ws[0][0]) == word:
+                ws = ws[1:]
+            return ws
+        new = tail(new)
+        was, same = tail(W['prev']), True
+        for i, x in enumerate(new):
+            same = same and i < len(was) and self._norm(x[0]) == self._norm(was[i][0])
+            # прозвучало давно — модель его уже не перепишет, второго прохода не ждём
+            old = i + 1 < len(new) and dur - new[i + 1][1] >= self.LIVE_AGE
+            if not (same or old) or x[1] >= hold - self.LIVE_NEAR:
+                break
+            ok.append(x)
+        if ok:
+            self.said = (seg, ok[-1][1], self._norm(ok[-1][0]))
+        W['prev'] = new
+        if cut:
+            slot['carry'] = (seg + cut, seg, [w for w in new if w[1] >= cut - 0.15])
+        elif dur - off > self.LIVE_WIN:
+            # окно — вперёд, на самый тихий стык показанных слов; одно показанное слово остаётся в нём
+            lv = self.turns.levels(aud) if self.turns else None
+            c = [(float(lv[max(0, int(w[1] / 0.02) - 4):int(w[1] / 0.02) + 2].min()) if lv is not None else -w[1], w[1])
+                 for w in ok[1:] if off + 0.8 < w[1] <= dur - self.LIVE_TAIL]
+            if c:
+                W['off'] = max(0.0, min(c)[1] - 0.06)
+        # голос незаконченной: дважды один и тот же ответ — цвет; дальше 3 с не уточняется
+        if not cut and dur >= 1.0 and W.get('spkd', 0) < 3.0 and not any(w[2] for w in ok):
+            g = speakers.guess(aud[:int(3 * SR)])
+            if g and g == W['was']:
+                W['spk'] = g
+            W['was'], W['spkd'] = g, dur
+        slot['cost'] = time.time() - t
+        if ok:
+            lines = ['']
+            for w, _, br in ok:
+                if br and lines[-1]:
+                    lines.append('')
+                lines[-1] += (' ' if lines[-1] else '') + w.strip()
+            self.emit({'kind': 'part', 'track': track, 'seg': round(seg, 2), 'lines': lines, 'spk': W['spk'] if len(lines) == 1 else None})
+
     def worker(self, stop, jobs, speakers):
         """Один поток на обе дорожки: видеокарта всё равно считает по очереди,
         а общая очередь сохраняет порядок реплик."""
@@ -1279,9 +1734,14 @@ class Session:
             except queue.Empty:
                 continue
             try:
+                if st is None:       # метка «фраза ещё звучит», aud — slot
+                    self.live_piece(track, aud, jobs, speakers)
+                    continue
                 if self.engine == 'gigaam':
                     self.utter_gigaam(track, st, en, aud, speakers)
                     self.emit_merged(speakers)
+                    if self.live:
+                        self.emit({'kind': 'partend', 'track': track, 'seg': round(st, 2)})
                     continue
                 segs, _ = self.model.transcribe(
                     aud, language='ru', beam_size=5,
@@ -1333,7 +1793,25 @@ class Session:
         res = self.model.recognize(aud, sample_rate=SR)
         diar = track != 'you'
         chunk_spk = None
-        for piece in gigaam_pieces(res, en - st, want_tokens=True):
+        pieces = gigaam_pieces(res, en - st, want_tokens=True)
+        subs = self.mode == 'subs'
+        if subs and pieces and len(pieces[0]) > 4:
+            t, word = self.said_before(st)
+            ws = gigaam_words(pieces[0][4])
+            n = len(ws)
+            while ws and (ws[0][0][0] <= t + 0.06 or (len(ws) == n and ws[0][0][0] - t < 0.3
+                                                      and self._norm(''.join(x[1] for x in ws[0])) == word)):
+                ws = ws[1:]
+            if len(ws) < n:
+                tk = [x for w in ws for x in w]
+                p = pieces[0]
+                pieces = ([(max(p[0], tk[0][0] - 0.05), p[1], ''.join(x[1] for x in tk).strip(), p[3], tk)] if tk else []) + pieces[1:]
+        fine = diar and self.turns if subs or getattr(self, 'split', 'full') == 'full' else None
+        # чужой короткий ответ внутри строки — своей репликой; «разрезана» и «не первая часть»
+        cut = [fine.split(aud, q, speakers, None if subs else Turns.P_CAM) if fine and len(q) > 4 else [q] for q in pieces]
+        pieces = [(p, k > 0, len(c) > 1) for c in cut for k, p in enumerate(c)]
+        last = None                         # голос предыдущей части той же строки
+        for piece, after, was_cut in pieces:
             a, b, txt, conf = piece[:4]
             if HALLU.search(txt):
                 continue
@@ -1354,24 +1832,30 @@ class Session:
                         continue
                     self.emit({'kind': 'utt', 'track': track,
                                't0': round(st + pa, 2), 't1': round(min(en, st + pb), 2),
-                               'text': pt, 'conf': round(pc, 3), 'sure': bool(pc > GIGAAM_SURE),
+                               'text': pt, 'conf': round(pc, 3), 'sure': bool(pc > GIGAAM_SURE), 'seg': round(st, 2),
                                'spk': 'S%d' % (pi + 1), 'spkSim': round(ps, 2)})
+                    last = 'S%d' % (pi + 1)
                 continue
             ev = {'kind': 'utt', 'track': track,
                   't0': round(st + a, 2), 't1': round(min(en, st + b), 2),
-                  'text': txt, 'conf': round(conf, 3), 'sure': bool(conf > GIGAAM_SURE)}
+                  'text': txt, 'conf': round(conf, 3), 'sure': bool(conf > GIGAAM_SURE), 'seg': round(st, 2)}
             if diar:
-                spk, sim = speakers.who(aud[int(a * SR):int(b * SR)])
-                if spk is None:
+                spk, sim = speakers.who(aud[int(a * SR):int(b * SR)], excl=last if after else None)
+                if spk is None and (subs or was_cut):      # голос всего куска здесь — чужой
+                    spk, sim = speakers.likely(aud[int(a * SR):int(b * SR)], last if after else None)
+                    if spk:
+                        ev['weak'] = True       # голос — догадка: к прошлой строке не приклеивать
+                elif spk is None:
                     if chunk_spk is None:
                         chunk_spk = speakers.who(aud, fallback=True)
                     spk, sim = chunk_spk
                 if spk:
                     ev['spk'] = spk
                     ev['spkSim'] = round(sim, 2)
+                last = spk
             self.emit(ev)
 
-    def start(self, vocab, mode='game', model=None, split=None, known=None):
+    def start(self, vocab, mode='game', model=None, split=None, known=None, src='game'):
         """Начинает сцену и возвращает номер, с которого читать её события.
 
         Журнал событий общий на всю жизнь службы. Раньше приложение после
@@ -1382,6 +1866,9 @@ class Session:
         mode='pc' — временный режим для проверки по записи: звук ПК (видео
         задержания) разбирается за обе стороны сразу, потому что голос
         офицера в записи звучит не из микрофона, а из колонок.
+
+        mode='subs' — «Субтитры игры»: только звук игры (src='pc' — весь звук
+        ПК), микрофон не открывается вовсе; фразы отдаются и незаконченными.
         """
         with self.start_lock:
             if self.running:
@@ -1400,7 +1887,10 @@ class Session:
                 self.log('запуск отменён — микрофон не открывался')
                 raise StartCancelled()
             self.vocab = (vocab or '')[:900]
-            self.mode = 'pc' if mode == 'pc' else 'game'
+            self.mode = mode if mode in ('pc', 'subs') else 'game'
+            subs = self.mode == 'subs'
+            if subs:
+                self.live = True
             if split in SPLIT_MODES:
                 self.split = split
             # У каждой сцены свой флаг остановки и своя очередь. Общий флаг,
@@ -1408,19 +1898,38 @@ class Session:
             # если они не успели его заметить, — и звук шёл в разбор дважды.
             self.stop = stop = threading.Event()
             jobs = queue.Queue()
+            self.said, self.trims = None, {}
             self.t0 = time.time()
             self.running = True
             pc_track = 'mix' if self.mode == 'pc' else 'around'
             segs = {'you': Segmenter(), pc_track: Segmenter()}
             quiet = {pc_track: Quiet(self.t0)}
+            slots = {t: {} for t in segs}   # незаконченная фраза дорожки — для субтитров
+            sg = segs[pc_track]
+            # тихий голос (далеко, тихий микрофон): начало фразы — как раньше, а держится
+            # она, пока звук вдвое громче фона, и берёт 0,25 с до первого громкого кадра.
+            # Иначе тихая фраза рассыпалась на обрывки короче MIN_SPEECH и пропадала
+            # (14.12.2026: −16 дБ при тихом фоне — замечено фраз 75 → 98 %, слов 38 → 58 %).
+            # Только у тихих (KEEP_SOFT): громкую такое удержание склеивало с ответом
+            # (15.12.2026, Bodycam: кусков длиннее 9 с 23 → 34 %; с ним — 24 %)
+            sg.KEEP_K, sg.PRE_ROLL, sg.KEEP_SOFT = 2.0, 0.25, 6.0
+            if subs:
+                sg.SOFT_LEN = 4.5      # строки короче: их читают на ходу,
+                sg.SILENCE_TAIL = 0.4  # и ответ другого человека — с новой строки
             heard = {}     # что слушает дорожка игры на самом деле — заполняет capture_game
 
             def feeder(track):
                 def on_chunk(chunk):
                     if track in quiet:
                         quiet[track].feed(chunk, time.time())
-                    for st, en, aud in segs[track].push(chunk):
+                    sg, slot = segs[track], slots[track]
+                    done = sg.push(chunk)
+                    if not done:
+                        done = self.live_cut(sg, slot)
+                    for st, en, aud in done:
+                        slot['done'] = st            # фраза закончена — незаконченной уже не нужна
                         jobs.put((track, st, en, aud))
+                    self.live_feed(track, sg, jobs, slot)
                 return on_chunk
 
             # тишина на дорожке — предупреждение в окне поверх игры, и снятие,
@@ -1442,6 +1951,10 @@ class Session:
             # голоса — заново на каждую сцену: в новой сцене новые люди
             # знакомые голоса (напарники из прошлых сцен) — готовыми центрами
             self.speakers = Speakers(self.log, known)
+            if subs:
+                self.speakers.strict()
+            if subs or getattr(self, 'split', 'full') == 'full':
+                self.turns = self.turns or Turns(self.log)
             threading.Thread(target=self.worker, args=(stop, jobs, self.speakers), daemon=True).start()
             # Источник не открылся — это не заметка в журнале, а отдельное
             # событие: приложение показывает его офицеру. Иначе служба молча
@@ -1451,18 +1964,19 @@ class Session:
 
             # микрофон закрыт настройками Windows — сказать сразу и как открыть:
             # иначе вся сцена пройдёт «в тишине» без единой ошибки
-            blocked = mic_blocked()
+            blocked = None if subs else mic_blocked()
             if blocked:
                 self.log('микрофон: ' + blocked)
                 fault('микрофон', blocked, MIC_FIX)
 
-            threading.Thread(target=capture_voice,
-                             args=(stop, feeder('you'), self.log, fault), daemon=True).start()
+            if not subs:
+                threading.Thread(target=capture_voice,
+                                 args=(stop, feeder('you'), self.log, fault), daemon=True).start()
             threading.Thread(target=capture_game,
                              args=(stop, feeder(pc_track), self.log,
                                    'звук ПК (запись)' if self.mode == 'pc' else 'звук игры', fault,
                                    # в игре — только GTA5; запись с ПК играет плеер, её не сузить
-                                   self.mode == 'game', heard),
+                                   self.mode == 'game' or (subs and src != 'pc'), heard),
                              daemon=True).start()
             self.emit({'kind': 'state', 'running': True, 'mode': self.mode})
             self.log('слушаю' + (' — режим записи: звук ПК разбирается за обе стороны'
@@ -1470,6 +1984,7 @@ class Session:
             return self.scene_from
 
     def halt(self):
+        self.live = False
         if not self.running:
             if self.starting:
                 self.cancelled = True
@@ -1490,25 +2005,14 @@ SESSION = None
 # ── Голосовой вопрос в Быстром ИИ (11.11.2026) ──────────────────────────
 # Одна фраза: окно Alt+Q само пишет микрофон (только пока человек говорит)
 # и присылает звук сюда; здесь — только распознавание GigaAM, звук нигде не
-# сохраняется. Идёт запись Bodycam с GigaAM — берём её модель (onnxruntime
-# допускает вызовы из разных потоков), иначе держим свою.
+# сохраняется. Модель — общая с записью и субтитрами (shared_gigaam).
 class Dictation:
-    MAX_SEC = 15
-
-    def __init__(self):
-        self.model = None
-        self.lock = threading.Lock()
+    MAX_SEC = 21   # окно слушает до 20 с (ask_listen.js, MAX)
 
     def get(self):
-        s = SESSION
-        if s is not None and s.model is not None and s.engine == 'gigaam':
-            return s.model
-        with self.lock:
-            if self.model is None:
-                if not model_cached('gigaam-v3'):
-                    raise RuntimeError('нет модели GigaAM — скачайте её во вкладке Bodycam')
-                self.model = load_gigaam(model_path('gigaam-v3'))
-            return self.model
+        if _gigaam is None and not model_cached('gigaam-v3'):
+            raise RuntimeError('нет модели GigaAM — скачайте её во вкладке Bodycam')
+        return shared_gigaam()
 
     def recognize(self, pcm):
         if pcm.size < SR // 4:
@@ -1550,7 +2054,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         u = urlparse(self.path)
         if u.path == '/health':
-            return self._send({'ok': True, 'running': SESSION.running,
+            return self._send({'ok': True, 'running': SESSION.running, 'mode': SESSION.mode,
                                'device': SESSION.device, 'model': SESSION.model_size,
                                'loaded': SESSION.model is not None})
         if u.path == '/events':
@@ -1569,6 +2073,14 @@ class Handler(BaseHTTPRequestHandler):
             # центр голоса сцены — приложение запоминает напарника (только числа, без звука)
             q = parse_qs(u.query)
             sp = SESSION.speakers
+            if 'spk' not in q:
+                # все голоса разом — приложение берёт их при «Стоп»
+                every = {}
+                for i in range(len(sp.cent) if sp is not None else 0):
+                    g = sp.voice_of('S%d' % (i + 1))
+                    if g:
+                        every['S%d' % (i + 1)] = {'ok': True, 'vec': [round(float(x), 5) for x in g[0]], 'n': g[1]}
+                return self._send({'ok': True, 'voices': every})
             got = sp.voice_of((q.get('spk') or [''])[0]) if sp is not None else None
             if not got:
                 return self._send({'ok': False, 'error': 'нет такого голоса'})
@@ -1582,7 +2094,8 @@ class Handler(BaseHTTPRequestHandler):
             b = self._body()
             try:
                 known = b.get('known') if isinstance(b.get('known'), list) else None
-                since = SESSION.start(b.get('vocab') or '', b.get('mode') or 'game', b.get('model'), b.get('split'), known[:16] if known else None)
+                since = SESSION.start(b.get('vocab') or '', b.get('mode') or 'game', b.get('model'), b.get('split'), known[:16] if known else None,
+                                      b.get('src') or 'game')
             except StartCancelled:
                 return self._send({'ok': False, 'cancelled': True, 'error': 'запуск отменён'})
             except Exception as e:
@@ -1597,6 +2110,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send({'ok': False, 'error': 'нет такого режима'}, 400)
             SESSION.split = v
             return self._send({'ok': True, 'split': v})
+        if u.path == '/live':
+            SESSION.live = bool(self._body().get('on'))
+            return self._send({'ok': True, 'live': SESSION.live})
         if u.path == '/dictate':
             # звук — int16 LE, 16 кГц, моно, base64
             import base64

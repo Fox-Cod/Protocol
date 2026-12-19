@@ -3,7 +3,7 @@
 'use strict';
 const fs = require('fs'), path = require('path'), os = require('os');
 const { spawn } = require('child_process');
-const { cleanupStale, cleanupCache, cacheOf, setDrop, hasDrop } = require('../portable_cleanup.js');
+const { cleanupStale, cleanupCache, cacheOf, setDrop, hasDrop } = require('../system/portable_cleanup.js');
 
 let fails = 0;
 const ok = (c, m) => { console.log((c ? '  ок      ' : '  ПРОВАЛ  ') + m); if (!c) fails++; };

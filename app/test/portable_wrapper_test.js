@@ -111,6 +111,20 @@ const FAKE_NSI = [
 		x = await run();
 		ok(fs.existsSync(path.join(dir, '.ready')) && !fs.existsSync(path.join(dir, 'метка')), 'нет «.ready» — распаковано заново');
 
+		// 5б. папку на миг держит чужой процесс (антивирус): переименование с первого раза не даётся —
+		// обёртка повторяет, а не запускает из своей «.part» (иначе следующий запуск распаковал бы всё заново)
+		clearLog();
+		fs.unlinkSync(path.join(dir, 'locales', 'ru.pak'));
+		const held = fs.openSync(path.join(dir, 'bulk.bin'), 'r');
+		const hold = run();
+		for (let i = 0; i < 400 && !fs.readdirSync(root).some((n) => /\.part\d+$/.test(n) && fs.existsSync(path.join(root, n, '.ready'))); i++) await sleep(20);
+		await sleep(350);
+		const early = lines().length;
+		fs.closeSync(held);
+		x = await hold;
+		ok(x.code === 0 && early === 0 && same((lines()[0] || '').split('|')[0], dir) && fs.existsSync(path.join(dir, 'locales', 'ru.pak')) && fs.readdirSync(root).length === 1,
+			'папку на миг держал другой процесс — дождалась и запустила из общей');
+
 		// 6. приложение положило «.drop» — после выхода папки нет, нет и пустой %TEMP%\Protocol
 		x = await run(['/drop']);
 		ok(x.code === 0 && !fs.existsSync(dir), '«.drop» — папка стёрта после выхода');

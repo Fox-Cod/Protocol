@@ -1,6 +1,6 @@
 'use strict';
 // Какие наборы базы качать (data_sets.js, 29.11.2026). node test/data_sets_test.js
-const DS = require('../data_sets.js');
+const DS = require('../system/data_sets.js');
 
 let fails = 0;
 function ok(cond, title) { console.log((cond ? '  ok    ' : '  FAIL  ') + title); if (!cond) fails++; }

@@ -5,9 +5,13 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https:; form-action 'none'; base-uri 'none'; frame-src 'none'; object-src 'none'" />
 <style>
   *{margin:0;padding:0;box-sizing:border-box}
+  /* цвета всплывающих панелей — как у окон главного приложения (тёмная тема lumen.html:
+     --surface/--card на --app-bg, --line, --accent, --ink*) — 11.12.2026, просьба пользователя */
+  :root{--pop:#16161f;--pop2:#1d1d28;--pline:rgba(255,255,255,.09);--pchip:rgba(255,255,255,.07);--acc:#7c74ff;--acc-soft:rgba(124,116,255,.18);--acc-ink:#bcb7ff;--ink:#f2f0f8;--ink2:#cbc9d8;--muted:#918fa4}
   html,body{height:100%;overflow:hidden;font-family:'Inter',system-ui,-apple-system,'Segoe UI',sans-serif;background:transparent}
   #card{height:100%;display:flex;flex-direction:column;border:1px solid rgba(124,116,255,.45);border-radius:13px;box-shadow:0 8px 28px rgba(0,0,0,.45);position:relative;transition:border-color .2s,box-shadow .2s}
-  #card.nofocus{border-color:rgba(59,130,246,.95);box-shadow:0 8px 28px rgba(0,0,0,.45),inset 0 0 0 1px rgba(59,130,246,.95)}
+  /* «Фокус игры»: рамка уходит, внизу — синяя чёрточка (focus_mark.js) */
+  #card.nofocus{border-color:transparent} #card.nofocus #bg{inset:-1px}
   /* фон по умолчанию — общий для всех окон поверх игры (как у Bodycam); прозрачность меняется ползунком */
   #bg{position:absolute;inset:0;border-radius:13px;background:#100f1a;opacity:.95;z-index:0}
   #bar{height:28px;flex-shrink:0;display:flex;align-items:center;gap:5px;padding:0 5px 0 10px;-webkit-app-region:drag;border-bottom:1px solid rgba(255,255,255,.08);position:relative;z-index:1}
@@ -40,14 +44,66 @@
   #body li{margin:.05em 0}
   #body b{font-weight:800}
   /* панель оформления над выделенным */
-  #fmt{position:absolute;z-index:6;display:flex;align-items:center;gap:2px;padding:3px;border-radius:9px;background:#1d1b2c;border:1px solid rgba(124,116,255,.45);box-shadow:0 6px 18px rgba(0,0,0,.45);opacity:0;pointer-events:none;transform:translateY(4px);transition:opacity .14s ease,transform .14s ease;-webkit-app-region:no-drag}
+  #fmt{position:absolute;z-index:6;display:flex;align-items:center;gap:2px;padding:3px;border-radius:10px;background:var(--pop);border:1px solid var(--pline);box-shadow:0 10px 26px rgba(0,0,0,.45);opacity:0;pointer-events:none;transform:translateY(4px);transition:opacity .14s ease,transform .14s ease;-webkit-app-region:no-drag}
   #fmt.show{opacity:1;pointer-events:auto;transform:none}
-  #fmt button{width:24px;height:24px;border:none;border-radius:6px;background:transparent;color:#d7d4ec;font:600 12px/1 inherit;cursor:pointer;display:flex;align-items:center;justify-content:center;font-family:inherit}
-  #fmt button:hover{background:rgba(124,116,255,.22);color:#fff}
-  #fmt button.on{background:rgba(124,116,255,.35);color:#fff}
+  #fmt button{width:24px;height:24px;border:none;border-radius:6px;background:transparent;color:var(--ink2);font-weight:600;font-size:12px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;font-family:inherit}
+  #fmt button:hover{background:var(--pchip);color:var(--ink)}
+  #fmt button.on{background:var(--acc-soft);color:var(--acc-ink)}
   #fmt svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round}
-  #fmt .sep{width:1px;height:14px;background:rgba(255,255,255,.14);margin:0 2px}
+  #fmt .sep{width:1px;height:14px;background:var(--pline);margin:0 2px}
   @media (prefers-reduced-motion:reduce){#fmt{transition:none}}
+  /* цвет текста (09.12.2026): «A» с полоской последнего цвета и палитра под панелью.
+     Вид — как у панели оформления: сплошной тёмный фон, тонкая рамка, без свечения */
+  #fmt button[data-cmd=color]{flex-direction:column;gap:2px}
+  #fmt button[data-cmd=color] b{font-weight:800;font-size:12px;line-height:1;font-family:inherit}
+  #cbar{display:block;width:13px;height:3px;border-radius:2px;background:#f87171;box-shadow:0 0 0 1px rgba(0,0,0,.35)}
+  #cpop{position:absolute;z-index:7;width:196px;max-width:calc(100% - 8px);max-height:calc(100% - 8px);overflow:auto;padding:7px;border-radius:12px;background:var(--pop);
+    border:1px solid var(--pline);box-shadow:0 14px 34px rgba(0,0,0,.5);opacity:0;pointer-events:none;
+    transform:translateY(-4px) scale(.97);transform-origin:50% 0;transition:opacity .15s ease,transform .18s cubic-bezier(.22,.8,.24,1);-webkit-app-region:no-drag;font-family:inherit;color:var(--ink2)}
+  #cpop.show{opacity:1;pointer-events:auto;transform:none}
+  #cpop.up{transform-origin:50% 100%}
+  #cpop::-webkit-scrollbar{width:4px}
+  /* вкладки «Палитра | Спектр» */
+  #ctabs{display:flex;gap:2px;padding:2px;border-radius:8px;background:var(--pchip);margin-bottom:7px}
+  #ctabs button{flex:1;height:20px;border:none;border-radius:6px;background:transparent;color:var(--muted);font-weight:650;font-size:10.5px;line-height:1;font-family:inherit;cursor:pointer;transition:background-color .15s,color .15s}
+  #ctabs button:hover{color:var(--ink)}
+  #ctabs button.on{background:var(--pop2);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.35)}
+  #cpop .cpane{display:none}
+  #cpop .cpane.on{display:block}
+  /* образцы — кружки; текущий цвет выделенного — кольцом */
+  #cpre{display:grid;grid-template-columns:repeat(5,1fr);row-gap:6px;justify-items:center;padding:1px 0 2px}
+  #crec{display:flex;flex-wrap:wrap;gap:6px;padding:2px 1px}
+  #cpop .sw{position:relative;width:20px;height:20px;border-radius:50%;border:none;cursor:pointer;padding:0;flex-shrink:0;
+    box-shadow:inset 0 0 0 1px rgba(255,255,255,.14);transition:transform .12s ease,box-shadow .12s ease}
+  #crec .sw{width:16px;height:16px}
+  #cpop .sw:hover{transform:scale(1.12)}
+  #cpop .sw.cur{box-shadow:0 0 0 2px var(--pop),0 0 0 3.5px var(--ink)}
+  #cpop .sw.none{background:var(--pop2);box-shadow:inset 0 0 0 1px rgba(255,255,255,.2)}
+  #cpop .sw.none::after{content:'';position:absolute;left:50%;top:3px;bottom:3px;width:2px;margin-left:-1px;border-radius:1px;background:#e8665e;transform:rotate(45deg)}
+  #cpop .sw.none.cur{box-shadow:0 0 0 2px var(--pop),0 0 0 3.5px var(--ink),inset 0 0 0 1px rgba(255,255,255,.2)}
+  #cpop .sw .x{position:absolute;right:-4px;top:-4px;width:12px;height:12px;border-radius:50%;background:#2a2a36;box-shadow:0 1px 3px rgba(0,0,0,.5);color:var(--ink);
+    font-weight:700;font-size:9px;line-height:12px;font-family:inherit;text-align:center;opacity:0;transform:scale(.6);transition:opacity .12s,transform .12s;pointer-events:none}
+  #cpop .sw:hover .x{opacity:1;transform:none;pointer-events:auto}
+  #cpop .sw .x:hover{background:#d0473e}
+  #cpop .chr{height:1px;background:var(--pline);margin:7px -7px 6px}
+  #cpop .clab{display:flex;align-items:center;justify-content:space-between;height:11px;font-weight:600;font-size:9px;line-height:1;font-family:inherit;color:var(--muted);letter-spacing:.2px;margin:0 1px 5px}
+  #cpop .clab button{border:none;background:transparent;color:var(--muted);font-weight:600;font-size:9px;line-height:1;font-family:inherit;cursor:pointer;padding:2px 4px;border-radius:5px;margin-right:-4px}
+  #cpop .clab button:hover{color:var(--ink);background:var(--pchip)}
+  /* спектр: квадрат «насыщенность × яркость», полоса оттенка, число */
+  #csv{position:relative;height:58px;border-radius:8px;cursor:crosshair;touch-action:none;box-shadow:inset 0 0 0 1px rgba(255,255,255,.08)}
+  #chue{position:relative;height:8px;border-radius:4px;margin:8px 2px 8px;cursor:pointer;touch-action:none;background:linear-gradient(to right,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00)}
+  #csv i,#chue i{position:absolute;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.35),0 1px 4px rgba(0,0,0,.5);pointer-events:none}
+  #chue i{top:50%}
+  #cpop .crow{display:flex;align-items:center;gap:5px}
+  #chexw{flex:1;min-width:0;display:flex;align-items:center;gap:5px;height:24px;padding:0 4px;border-radius:8px;background:rgba(0,0,0,.22);box-shadow:inset 0 0 0 1px var(--pline)}
+  #chexw:focus-within{box-shadow:inset 0 0 0 1px var(--acc)}
+  #chexw.bad{box-shadow:inset 0 0 0 1px #e05a52}
+  #cprev{width:15px;height:15px;border-radius:50%;flex-shrink:0;box-shadow:inset 0 0 0 1px rgba(255,255,255,.25)}
+  #chex{flex:1;min-width:0;height:22px;border:none;background:transparent;color:var(--ink);font:600 11px/1 ui-monospace,Consolas,monospace;letter-spacing:.3px;outline:none;padding:0}
+  #capply{height:24px;border:none;border-radius:8px;background:var(--acc);color:#fff;font-weight:700;font-size:10.5px;line-height:1;font-family:inherit;padding:0 9px 0 7px;cursor:pointer;display:flex;align-items:center;gap:4px;flex-shrink:0;transition:background-color .15s}
+  #capply:hover{background:#8f88ff}
+  #capply svg{width:11px;height:11px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  @media (prefers-reduced-motion:reduce){#cpop,#cpop .sw,#cpop .sw .x,#ctabs button{transition:none}}
   /* полоска для переноса — на линии между заголовком и текстом (30.11.2026):
      в покое тонкая, под мышью плавно шире и с ручкой; тянуть — переносит окно */
   #grip{position:absolute;left:0;right:0;top:28px;height:6px;margin-top:-3px;z-index:4;cursor:grab;-webkit-app-region:no-drag;
@@ -72,8 +128,9 @@
 </style>
 </head>
 <body>
-<script src="appear.js"></script>
-<script src="note_format.js"></script>
+<script src="../ui/appear.js"></script>
+<script src="../ui/note_format.js"></script>
+<script src="../ui/focus_mark.js"></script>
   <div id="card">
     <div id="bg"></div>
     <div id="bar">
@@ -92,6 +149,7 @@
       <button data-notitle data-cmd="bold" title="Жирный (Ctrl+B)"><b>Ж</b></button>
       <button data-cmd="italic" title="Курсив (Ctrl+I)"><i>К</i></button>
       <button data-cmd="underline" title="Подчёркнутый (Ctrl+U)"><u>Ч</u></button>
+      <button data-cmd="color" title="Цвет текста" aria-haspopup="true"><b>A</b><i id="cbar"></i></button>
       <span class="sep" data-blk></span>
       <button data-blk data-cmd="insertUnorderedList" title="Список с точками">•</button>
       <button data-blk data-cmd="insertOrderedList" title="Нумерованный список">1.</button>
@@ -101,6 +159,26 @@
       <button data-blk data-cmd="justifyCenter" title="По центру"><svg viewBox="0 0 16 16"><path d="M2 3h12M4 6.5h8M2 10h12M4 13.5h8"/></svg></button>
       <span class="sep" data-tonly></span>
       <button data-tonly data-cmd="titleCenter" title="Заголовок по центру"><svg viewBox="0 0 16 16"><path d="M2 3h12M4 6.5h8M2 10h12M4 13.5h8"/></svg></button>
+    </div>
+    <!-- палитра цвета текста (09.12.2026) -->
+    <div id="cpop" role="dialog" aria-label="Цвет текста">
+      <div id="ctabs" role="tablist"><button data-tab="pal" role="tab">Палитра</button><button data-tab="spec" role="tab">Спектр</button></div>
+      <div class="cpane" data-pane="pal">
+        <div id="cpre"></div>
+        <div id="crecbox">
+          <div class="chr"></div>
+          <div class="clab">Недавние<button id="cclear" title="Убрать все недавние цвета">Очистить</button></div>
+          <div id="crec"></div>
+        </div>
+      </div>
+      <div class="cpane" data-pane="spec">
+        <div id="csv" title="Насыщенность и яркость"><i></i></div>
+        <div id="chue" title="Оттенок"><i></i></div>
+        <div class="crow">
+          <label id="chexw"><span id="cprev"></span><input id="chex" maxlength="7" spellcheck="false" aria-label="Цвет числом, например #ff8800" /></label>
+          <button id="capply" title="Покрасить выделенное (Enter)"><svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7"/></svg>Покрасить</button>
+        </div>
+      </div>
     </div>
     <div id="panel">
       <div class="row">
@@ -189,10 +267,12 @@
       var fPlus = document.getElementById('fPlus');
       if (fMinus) fMinus.onclick = function(){ applyFont(fontSize - 1); pushUpdate(); };
       if (fPlus)  fPlus.onclick  = function(){ applyFont(fontSize + 1); pushUpdate(); };
-      // Фокус игры включён/выключен — перекрашиваем рамку
+      // Фокус игры включён/выключен — рамка и чёрточка
+      FocusMark.setup(function(){ return { radius: 13 }; });
       if (window.stickerAPI.onNoFocus) {
         window.stickerAPI.onNoFocus(function(on){
           document.getElementById('card').classList.toggle('nofocus', !!on);
+          FocusMark.set(on);
         });
       }
     }
@@ -300,6 +380,7 @@
           if (c === 'heading') on = !!(b && b.tagName === 'H3');
           else if (c === 'titleCenter') on = title.classList.contains('center');
           else if (c === 'justifyLeft') on = false;
+          else if (c === 'color') on = cpop.classList.contains('show');
           else on = document.queryCommandState(c);
         } catch (e) {}
         btn.classList.toggle('on', on);
@@ -328,6 +409,7 @@
       var c = btn.getAttribute('data-cmd');
       if (fmtEl === title && (btn.hasAttribute('data-blk') || btn.hasAttribute('data-notitle'))) return;   // в заголовке — К, Ч и центр
       if (c === 'titleCenter') { title.classList.toggle('center'); pushUpdate(); paintFav(); placeFmt(); return; }   // панель — за сдвинувшимся выделением
+      if (c === 'color') { if (cpop.classList.contains('show')) closeCpop(); else openCpop(); paintFmt(); return; }
       fmtEl.focus();
       if (c === 'heading') {
         var s = selInBody(), b = s ? blockOf(s.anchorNode) : null;
@@ -355,6 +437,198 @@
       if (e.clipboardData && t) { e.clipboardData.setData('text/plain', t); e.preventDefault(); }
     });
     markEmpty(); markTitleEmpty();
+
+    // ── Цвет текста (09.12.2026) ── выделили текст → «A» на панели → палитра с двумя
+    // вкладками. «Палитра»: готовые цвета (светлые — читаются на тёмном фоне заметки),
+    // «без цвета», недавние (до 8, общие у всех заметок — localStorage окон Protocol;
+    // × убирает один, «Очистить» — все). «Спектр»: квадрат насыщенность × яркость, полоса
+    // оттенка, число. Цвет выделенного отмечен кольцом. В разметку цвет попадает только
+    // числом #rrggbb (NoteFmt.canon), так что через него ничего постороннего не пройдёт.
+    var cpop = document.getElementById('cpop'), cpre = document.getElementById('cpre'), crec = document.getElementById('crec');
+    var crecBox = document.getElementById('crecbox'), cbar = document.getElementById('cbar'), ctabs = document.getElementById('ctabs');
+    var PRESETS = [['#f87171', 'Красный'], ['#fb923c', 'Оранжевый'], ['#facc15', 'Жёлтый'], ['#4ade80', 'Зелёный'], ['#22d3ee', 'Бирюзовый'],
+      ['#60a5fa', 'Синий'], ['#a78bfa', 'Фиолетовый'], ['#f472b6', 'Розовый'], ['#ffffff', 'Белый']];
+    var RECENT_KEY = 'lumenNoteColors', RECENT_MAX = 8, TAB_KEY = 'lumenNoteColorTab';
+    function recentColors(){
+      try { var a = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]'); if (!Array.isArray(a)) return [];
+        var out = []; a.forEach(function(c){ c = NF.hexColor(c); if (c && c !== NF.NO_COLOR && out.indexOf(c) < 0) out.push(c); }); return out.slice(0, RECENT_MAX);
+      } catch (e) { return []; }
+    }
+    function saveRecent(a){ try { if (a.length) localStorage.setItem(RECENT_KEY, JSON.stringify(a.slice(0, RECENT_MAX))); else localStorage.removeItem(RECENT_KEY); } catch (e) {} }
+    function swatch(c, name, removable){
+      var b = document.createElement('button');
+      b.className = 'sw' + (c === NF.NO_COLOR ? ' none' : '');
+      b.setAttribute('data-c', c);
+      b.title = name || c;
+      if (c !== NF.NO_COLOR) b.style.background = c;
+      if (removable) { var x = document.createElement('b'); x.className = 'x'; x.textContent = '×'; x.title = 'Убрать из недавних'; b.appendChild(x); }
+      return b;
+    }
+    PRESETS.forEach(function(p){ cpre.appendChild(swatch(p[0], p[1])); });
+    cpre.appendChild(swatch(NF.NO_COLOR, 'Без цвета — как весь текст заметки'));
+    var curC = null;   // цвет выделенного (NO_COLOR — не покрашено)
+    function markCur(){ cpop.querySelectorAll('.sw').forEach(function(b){ b.classList.toggle('cur', b.getAttribute('data-c') === curC); }); }
+    function paintRecent(){
+      var a = recentColors();
+      crec.innerHTML = '';
+      a.forEach(function(c){ crec.appendChild(swatch(c, c + ' — щёлкните, чтобы покрасить', true)); });
+      crecBox.style.display = a.length ? '' : 'none';   // пусто — блока нет совсем
+      cbar.style.background = a[0] || PRESETS[0][0];
+      markCur();
+    }
+    paintRecent();
+    window.addEventListener('storage', function (e) { if (!e.key || e.key === RECENT_KEY) paintRecent(); });
+
+    // вкладки; последняя открытая запоминается
+    var cTab = 'pal';
+    try { if (localStorage.getItem(TAB_KEY) === 'spec') cTab = 'spec'; } catch (e) {}
+    function showTab(t, keep){
+      cTab = t === 'spec' ? 'spec' : 'pal';
+      ctabs.querySelectorAll('button').forEach(function(b){ var on = b.getAttribute('data-tab') === cTab; b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
+      cpop.querySelectorAll('.cpane').forEach(function(p){ p.classList.toggle('on', p.getAttribute('data-pane') === cTab); });
+      if (!keep) { try { localStorage.setItem(TAB_KEY, cTab); } catch (e) {} }
+      if (cpop.classList.contains('show')) placeCpop();
+    }
+    ctabs.addEventListener('click', function(e){ var b = e.target.closest('button'); if (b) showTab(b.getAttribute('data-tab')); });
+
+    // выделение запоминается при открытии палитры: поле числа забирает фокус
+    var savedRange = null, savedEl = body;
+    function saveSel(){
+      var s = selInBody();
+      if (s && s.rangeCount && !s.isCollapsed) { savedRange = s.getRangeAt(0).cloneRange(); savedEl = fmtEl; }
+    }
+    function restoreSel(){
+      if (!savedRange || !savedEl.contains(savedRange.commonAncestorContainer)) return false;
+      savedEl.focus();
+      var s = window.getSelection(); s.removeAllRanges(); s.addRange(savedRange);
+      return true;
+    }
+    // цвет начала выделения — ближайший покрашенный предок (как его поймёт очистка)
+    function selColor(){
+      if (!savedRange) return null;
+      var n = savedRange.startContainer;
+      if (n.nodeType === 3 && savedRange.startOffset >= n.nodeValue.length && n.nextSibling) n = n.nextSibling;
+      for (; n && n !== savedEl; n = n.parentNode) {
+        if (n.nodeType !== 1) continue;
+        var c = n.tagName === 'FONT' ? n.getAttribute('color') : (n.tagName === 'SPAN' && n.style ? n.style.color : '');
+        c = NF.hexColor(c); if (c) return c;
+      }
+      return NF.NO_COLOR;
+    }
+    // «Без цвета» красит выделенное служебным NO_COLOR (почти чёрный), а очистка его
+    // выбрасывает — но только при сохранении: на экране текст оставался чёрным (09.12.2026).
+    // Поэтому сразу после покраски текст пересобирается той же очисткой (внутри цветного
+    // куска она и разрезает его как надо), выделение возвращается на те же буквы.
+    // место в тексте — числом букв от начала поля (Range.toString — только текстовые узлы,
+    // как и обход в posNode)
+    function textPos(root, node, off){
+      var r = document.createRange(); r.setStart(root, 0); r.setEnd(node, off);
+      return r.toString().length;
+    }
+    function posNode(root, pos){
+      var tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), x, last = null;
+      while ((x = tw.nextNode())) { last = x; if (pos <= x.nodeValue.length) return [x, pos]; pos -= x.nodeValue.length; }
+      return last ? [last, last.nodeValue.length] : [root, 0];
+    }
+    function unpaint(){
+      var el = savedEl, s = window.getSelection(), a = 0, b = 0;
+      if (s && s.rangeCount) { var r = s.getRangeAt(0); a = textPos(el, r.startContainer, r.startOffset); b = textPos(el, r.endContainer, r.endOffset); }
+      el.innerHTML = el === title ? NF.canonInline(el.innerHTML) : NF.canon(el.innerHTML);
+      var p = posNode(el, a), q = posNode(el, b), nr = document.createRange();
+      try { nr.setStart(p[0], p[1]); nr.setEnd(q[0], q[1]); s.removeAllRanges(); s.addRange(nr); savedRange = nr.cloneRange(); } catch (e) {}
+    }
+    function applyColor(c){
+      c = NF.hexColor(c); if (!c) return;
+      if (!restoreSel()) { closeCpop(); return; }
+      try { document.execCommand('styleWithCSS', false, false); } catch (e) {}
+      document.execCommand('foreColor', false, c);
+      if (c === NF.NO_COLOR) unpaint();
+      if (c !== NF.NO_COLOR) { var a = recentColors().filter(function(x){ return x !== c; }); a.unshift(c); saveRecent(a); paintRecent(); }
+      pushUpdate(); paintFav();
+      closeCpop();
+      placeFmt();
+    }
+    // под панелью оформления; не помещается — над ней
+    function placeCpop(){
+      var cr = card.getBoundingClientRect(), fr = fmt.getBoundingClientRect();
+      var w = cpop.offsetWidth, h = Math.min(cpop.scrollHeight, cr.height - 8);
+      var x = Math.max(4, Math.min(cr.width - w - 4, fr.left - cr.left + fr.width / 2 - w / 2));
+      var y = fr.bottom - cr.top + 6, up = false;
+      if (y + h > cr.height - 4) { y = fr.top - cr.top - h - 6; up = true; }
+      cpop.classList.toggle('up', up);
+      cpop.style.left = x + 'px'; cpop.style.top = Math.max(4, Math.min(y, cr.height - h - 4)) + 'px';
+    }
+    function openCpop(){
+      saveSel(); if (!savedRange) return;
+      curC = selColor();
+      paintRecent();
+      var start = curC && curC !== NF.NO_COLOR ? curC : (recentColors()[0] || PRESETS[0][0]);
+      specFrom(start);
+      showTab(cTab, true);
+      cpop.classList.add('show');
+      placeCpop();
+    }
+    function closeCpop(){ cpop.classList.remove('show'); paintFmt(); }
+    cpop.addEventListener('mousedown', function(e){ if (e.target.id !== 'chex') e.preventDefault(); });   // выделение в заметке не теряется
+    cpop.addEventListener('click', function(e){
+      var x = e.target.closest('.x');
+      if (x) {   // убрать из недавних
+        var c = x.parentNode.getAttribute('data-c');
+        saveRecent(recentColors().filter(function(v){ return v !== c; })); paintRecent(); placeCpop(); return;
+      }
+      var sw = e.target.closest('.sw'); if (sw) applyColor(sw.getAttribute('data-c'));
+    });
+    document.getElementById('cclear').onclick = function(){ saveRecent([]); paintRecent(); placeCpop(); };
+    document.addEventListener('mousedown', function(e){
+      if (cpop.classList.contains('show') && !cpop.contains(e.target) && !fmt.contains(e.target)) closeCpop();
+    });
+    document.addEventListener('keydown', function(e){ if (e.key === 'Escape' && cpop.classList.contains('show')) { e.preventDefault(); closeCpop(); restoreSel(); } });
+    window.addEventListener('blur', function(){ if (cpop.classList.contains('show')) closeCpop(); });
+
+    // спектр — HSV: оттенок 0–360, насыщенность и яркость 0–1
+    var sh = 0, ss = 1, sv = 1, csv = document.getElementById('csv'), chue = document.getElementById('chue');
+    var chex = document.getElementById('chex'), cprev = document.getElementById('cprev'), chexw = document.getElementById('chexw');
+    function hsvHex(h, s, v){
+      var f = function(n){ var k = (n + h / 60) % 6; return v - v * s * Math.max(0, Math.min(k, 4 - k, 1)); };
+      return '#' + [f(5), f(3), f(1)].map(function(x){ x = Math.round(Math.max(0, Math.min(1, x)) * 255); return (x < 16 ? '0' : '') + x.toString(16); }).join('');
+    }
+    function hexHsv(c){
+      var r = parseInt(c.substr(1, 2), 16) / 255, g = parseInt(c.substr(3, 2), 16) / 255, b = parseInt(c.substr(5, 2), 16) / 255;
+      var mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn, h = 0;
+      if (d) h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+      return [(h * 60 + 360) % 360, mx ? d / mx : 0, mx];
+    }
+    function paintSpec(writeHex){
+      var c = hsvHex(sh, ss, sv);
+      csv.style.background = 'linear-gradient(to top,#000,rgba(0,0,0,0)),linear-gradient(to right,#fff,' + hsvHex(sh, 1, 1) + ')';
+      var k1 = csv.querySelector('i'); k1.style.left = (ss * 100) + '%'; k1.style.top = ((1 - sv) * 100) + '%'; k1.style.background = c;
+      var k2 = chue.querySelector('i'); k2.style.left = (sh / 360 * 100) + '%'; k2.style.background = hsvHex(sh, 1, 1);
+      cprev.style.background = c;
+      if (writeHex !== false) { chex.value = c; chexw.classList.remove('bad'); }
+    }
+    function specFrom(c){ var x = hexHsv(c); sh = x[0]; ss = x[1]; sv = x[2]; paintSpec(); }
+    function drag(el, fn){
+      var on = false;
+      function at(e){ var r = el.getBoundingClientRect(); fn(Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), Math.max(0, Math.min(1, (e.clientY - r.top) / r.height))); }
+      el.addEventListener('pointerdown', function(e){ on = true; try { el.setPointerCapture(e.pointerId); } catch (err) {} at(e); e.preventDefault(); });
+      el.addEventListener('pointermove', function(e){ if (on && (e.buttons & 1)) at(e); });
+      el.addEventListener('pointerup', function(){ on = false; });
+      el.addEventListener('lostpointercapture', function(){ on = false; });
+    }
+    drag(csv, function(x, y){ ss = x; sv = 1 - y; paintSpec(); });
+    drag(chue, function(x){ sh = Math.min(359.9, x * 360); paintSpec(); });
+    // число: «#ff8800», «ff8800», «#f80»
+    function hexInput(){ var v = chex.value.trim(); return NF.hexColor(v.charAt(0) === '#' ? v : '#' + v); }
+    chex.addEventListener('input', function(){
+      var c = hexInput(); chexw.classList.toggle('bad', !c && !!chex.value.trim());
+      if (c) { var x = hexHsv(c); sh = x[0]; ss = x[1]; sv = x[2]; paintSpec(false); }
+    });
+    chex.addEventListener('keydown', function(e){ if (e.key === 'Enter') { e.preventDefault(); document.getElementById('capply').click(); } });
+    document.getElementById('capply').onclick = function(){
+      var c = hexInput(); if (!c) { chexw.classList.add('bad'); return; }
+      if (c === NF.NO_COLOR) c = '#010204';            // этот номер занят под «без цвета»
+      applyColor(c);
+    };
 
     // Кнопки шапки — по наведению на их место (см. #hot в стилях). Пока открыта
     // панель настроек, кнопки не прячутся: ею же её и закрывают.

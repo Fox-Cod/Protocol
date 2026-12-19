@@ -1,5 +1,21 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
+// Каждая запись в localStorage любого нашего окна — сигнал главному процессу сбросить её на диск (system/safe_write.js).
+// Здесь, а не в страницах: preload один на все окна, и новое окно не забудется. Записи одного шага — один сигнал.
+try {
+  let told = false;
+  const tell = () => { if (!told) { told = true; Promise.resolve().then(() => { told = false; ipcRenderer.send('storage-written'); }); } };
+  contextBridge.executeInMainWorld({
+    func: (tell) => {
+      ['setItem', 'removeItem', 'clear'].forEach((k) => {
+        const own = Storage.prototype[k];
+        Storage.prototype[k] = function () { const r = own.apply(this, arguments); if (this === window.localStorage) tell(); return r; };
+      });
+    },
+    args: [tell],
+  });
+} catch (e) {}
+
 // API главного окна
 contextBridge.exposeInMainWorld('winAPI', {
   minimize: () => ipcRenderer.send('win-minimize'),
@@ -23,6 +39,8 @@ contextBridge.exposeInMainWorld('winAPI', {
   dataReadBundled: (file) => ipcRenderer.invoke('data-read-bundled', file),
   onDataProgress: (cb) => ipcRenderer.on('data-download-progress', (e, p) => cb(p || {})),
   // Bodycam (разбор сцены): служба распознавания речи (локальная, не входит в сборку)
+  voiceMeaning: () => ipcRenderer.invoke('voice-meaning'),
+  searchMeaning: () => ipcRenderer.invoke('search-meaning'),
   voiceAvailable: () => ipcRenderer.invoke('voice-available'),
   voiceStart: (opts) => ipcRenderer.invoke('voice-start', opts || {}),
   voiceStop: () => ipcRenderer.invoke('voice-stop'),
@@ -37,6 +55,15 @@ contextBridge.exposeInMainWorld('winAPI', {
   setVoiceAskHotkey: (accel) => ipcRenderer.invoke('set-voiceask-hotkey', accel || null),
   // «Статья с экрана»: клавиша; распознанный текст приходит сюда за поиском статей
   setScreenPickHotkey: (accel) => ipcRenderer.invoke('set-screenpick-hotkey', accel || null),
+  // Памятка офицера: окно поверх игры (open(false) — спрятать), готовая сводка, действия из окна
+  subsToggle: (on) => ipcRenderer.send('subs-toggle', on == null ? null : !!on),
+  setSubsLaws: (d) => ipcRenderer.send('subs-laws', d || null),
+  onBodycamInstalled: (cb) => ipcRenderer.on('bodycam-installed', (e, d) => cb(d || {})),
+  onSubsState: (cb) => ipcRenderer.on('subs-state', (e, d) => cb(d || {})),
+  openMemo: (on) => ipcRenderer.send('memo-open', on !== false),
+  setMemoData: (d) => ipcRenderer.send('memo-data', d || null),
+  onMemoAction: (cb) => ipcRenderer.on('memo-action', (e, a) => cb(a || {})),
+  onMemoShown: (cb) => ipcRenderer.on('memo-shown', (e, v) => cb(!!v)),
   // назначение горячей клавиши: Alt+буква и занятые Protocol сочетания приходят отсюда
   hotkeyCapture: (on) => ipcRenderer.send('hotkey-capture', !!on),
   // Сцена на двоих: комната по коду; через неё — только факты сцены (этапы, сроки, режим)
@@ -53,6 +80,7 @@ contextBridge.exposeInMainWorld('winAPI', {
   // установка Bodycam из вкладки
   bodycamStatus: () => ipcRenderer.invoke('bodycam-status'),
   bodycamInstall: (opts) => ipcRenderer.invoke('bodycam-install', opts || {}),
+  bodycamDrop: (what) => ipcRenderer.invoke('bodycam-drop', what),
   bodycamCancel: () => ipcRenderer.invoke('bodycam-cancel'),
   bodycamAddModel: (id) => ipcRenderer.invoke('bodycam-add-model', id),
   bodycamRemove: () => ipcRenderer.invoke('bodycam-remove'),
@@ -146,9 +174,36 @@ contextBridge.exposeInMainWorld('pickAPI', {
   close: () => ipcRenderer.send('pick-close'),
 });
 
+// API окна «Субтитры игры» (subs.html)
+contextBridge.exposeInMainWorld('subsAPI', {
+  ready: () => ipcRenderer.send('subs-ready'),
+  onItems: (cb) => ipcRenderer.on('subs-items', (e, d) => cb(d || [])),
+  onState: (cb) => ipcRenderer.on('subs-state', (e, d) => cb(d || {})),
+  onNoFocus: (cb) => ipcRenderer.on('subs-nofocus', (e, v) => cb(!!v)),
+  close: () => ipcRenderer.send('subs-toggle', false),
+  onLaws: (cb) => ipcRenderer.on('subs-laws', (e, d) => cb(d || null)),
+  ref: (t) => ipcRenderer.send('subs-ref', String(t || '')),
+  install: () => ipcRenderer.send('subs-install'),
+  cancelInstall: () => ipcRenderer.send('subs-cancel'),
+  source: (v) => ipcRenderer.send('subs-source', v === 'pc' ? 'pc' : 'game'),
+  mouseThrough: (on) => ipcRenderer.send('subs-through', !!on),
+  // free — с Shift: мимо сетки; end — жест кончился, сетку убрать
+  move: (dx, dy, begin, free) => ipcRenderer.send('subs-move', { dx, dy, begin: !!begin, free: !!free }),
+  resize: (dw, dh, begin, free) => ipcRenderer.send('subs-resize', { dw, dh, begin: !!begin, free: !!free }),
+  end: () => ipcRenderer.send('subs-end'),
+  home: () => ipcRenderer.send('subs-home'),
+  grid: (on) => ipcRenderer.send('subs-grid', !!on),
+  // окно самой сетки (subs-grid.html)
+  onGrid: (cb) => ipcRenderer.on('subs-grid-data', (e, d) => cb(d || null)),
+  gridReady: () => ipcRenderer.send('subs-grid-ready'),
+});
+
 // API окна разбора сцены (scene-overlay.html)
 contextBridge.exposeInMainWorld('sceneAPI', {
   onScene: (cb) => ipcRenderer.on('scene-data', (e, d) => cb(d || null)),
+  // «Текст по словам»: фразы, которые ещё звучат, — прямо от службы, мимо разбора сцены
+  onItems: (cb) => ipcRenderer.on('scene-items', (e, items) => cb(Array.isArray(items) ? items : [])),
+  live: (on) => ipcRenderer.send('scene-live', !!on),
   ready: () => ipcRenderer.send('scene-ready'),
   act: (a) => ipcRenderer.send('scene-action', a),
   close: () => ipcRenderer.send('scene-close'),
@@ -159,6 +214,26 @@ contextBridge.exposeInMainWorld('sceneAPI', {
   // смещение мыши от начала жеста; begin — первое событие жеста
   move: (dx, dy, begin) => ipcRenderer.send('scene-move', { dx, dy, begin: !!begin }),
   resize: (dw, dh, begin) => ipcRenderer.send('scene-resize', { dw, dh, begin: !!begin }),
+});
+
+// API окна «Памятка офицера» (memo.html)
+contextBridge.exposeInMainWorld('memoAPI', {
+  onData: (cb) => ipcRenderer.on('memo-data', (e, d) => cb(d || null)),
+  onNoFocus: (cb) => ipcRenderer.on('memo-nofocus', (e, v) => cb(!!v)),
+  ready: () => ipcRenderer.send('memo-ready'),
+  painted: () => ipcRenderer.send('memo-painted'),       // карточки на местах — окно можно показывать
+  hide: () => ipcRenderer.send('memo-hide'),
+  act: (a) => ipcRenderer.send('memo-act', a || {}),
+  wantFocus: () => ipcRenderer.send('memo-want-focus'),
+  releaseFocus: () => ipcRenderer.send('memo-release-focus'),
+  openRef: (ref) => ipcRenderer.send('memo-ref', String(ref || '')),
+  move: (dx, dy, begin) => ipcRenderer.send('memo-move', { dx, dy, begin: !!begin }),
+  resize: (dw, dh, begin) => ipcRenderer.send('memo-resize', { dw, dh, begin: !!begin }),
+  copy: (t) => ipcRenderer.send('memo-copy', String(t || '')),
+  // «На весь экран»: окно во весь экран, карточки лежат где угодно, пустое место пропускает мышь в игру
+  hud: (on) => ipcRenderer.send('memo-hud', !!on),
+  onHud: (cb) => ipcRenderer.on('memo-hud', (e, v) => cb(!!v)),
+  through: (on) => ipcRenderer.send('memo-through', !!on),
 });
 
 // API окна-стикера

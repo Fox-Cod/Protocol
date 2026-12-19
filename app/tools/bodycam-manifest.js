@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Список установки Bodycam — app/bodycam-manifest.json.
+ * Список установки Bodycam — app/bodycam/bodycam-manifest.json.
  *
  *   node tools/bodycam-manifest.js [путь к voice-env]      (по умолчанию ..\voice-env)
  *
@@ -12,8 +12,9 @@
  *   python  — встраиваемый Python той же версии, с python.org;
  *   pip     — колесо pip: им ставятся остальные колёса, без сети (--no-index);
  *   wheels  — каждый пакет voice-env: тот файл с PyPI, чья метка совпадает
- *             с установленной (cp314-win_amd64, abi3, none-any…). base — всем,
- *             cuda — только при видеокарте NVIDIA (это 2 ГБ из 2,3);
+ *             с установленной (cp314-win_amd64, abi3, none-any…). base — всем
+ *             (Bodycam с GigaAM, субтитры, Alt+V), whisper — только с моделью
+ *             Whisper, cuda — только при видеокарте NVIDIA (2 ГБ на диске);
  *   speaker — модель голосов (ERes2Net) с GitHub;
  *   models  — модели речи: файлы снимка из кэша huggingface разработчика,
  *             адрес привязан к коммиту — через месяц скачается то же самое.
@@ -38,7 +39,7 @@ const { execFileSync } = require('child_process');
 
 const APP = path.join(__dirname, '..');
 const ENV = path.resolve(process.argv[2] || path.join(APP, '..', 'voice-env'));
-const OUT = path.join(APP, 'bodycam-manifest.json');
+const OUT = path.join(APP, 'bodycam', 'bodycam-manifest.json');
 const PY = path.join(ENV, 'Scripts', 'python.exe');
 
 // модели — те же, что предлагает приложение (VOICE_MODELS в main.js)
@@ -60,6 +61,13 @@ const HF_PINNED = {
       'v3_e2e_rnnt_joint.int8.onnx', 'v3_e2e_rnnt_encoder.int8.onnx'],
   },
 };
+
+// Что нужно только Whisper (12.12.2026). GigaAM, голоса и звук обходятся без них — проверено
+// запуском службы с одними base. Новый пакет voice-env, которого здесь нет, едет всем.
+const WHISPER_ONLY = new Set(['av', 'ctranslate2', 'faster-whisper', 'tokenizers', 'huggingface-hub', 'hf-xet', 'fsspec',
+  'filelock', 'httpx', 'httpcore', 'h11', 'anyio', 'idna', 'certifi', 'click', 'pyyaml', 'tqdm', 'colorama', 'typing-extensions']);
+// Стоят у разработчика, службе не нужны вовсе.
+const UNUSED = new Set(['soundfile']);
 
 const log = (m) => process.stdout.write(m + '\n');
 
@@ -215,16 +223,17 @@ async function pinned(id) {
   const { ver, list } = installed();
   const pip = list.find((d) => d.name.toLowerCase() === 'pip');
   if (!pip) throw new Error('в voice-env нет pip');
-  const wheels = { base: [], cuda: [] };
+  const wheels = { base: [], whisper: [], cuda: [] };
   for (const d of list.sort((a, b) => a.name.localeCompare(b.name))) {
-    if (d.name.toLowerCase() === 'pip') continue;
+    const key = d.name.toLowerCase().replace(/[-_.]+/g, '-');
+    if (key === 'pip' || UNUSED.has(key)) continue;
     const w = await wheelFor(d);
-    (/^nvidia-/i.test(d.name) ? wheels.cuda : wheels.base).push(w);
+    (/^nvidia-/.test(key) ? wheels.cuda : WHISPER_ONLY.has(key) ? wheels.whisper : wheels.base).push(w);
     log('  ' + w.file + '  ' + (w.size / 1048576).toFixed(1) + ' МБ');
   }
   const manifest = {
-    // Номер среды: менять при любой правке состава. Приложение сравнивает его
-    // с установленным и предлагает «Обновить Bodycam».
+    // Номер среды: менять при любой правке состава. С 5.3.0 приложение сравнивает сами
+    // пакеты, а по номеру судят прежние версии (до 5.2.0), если к ним вернулись.
     version: 1,
     made: new Date().toISOString().slice(0, 10),
     python: await python(ver),
@@ -257,6 +266,6 @@ async function pinned(id) {
   const gb = (b) => (b / 1073741824).toFixed(2) + ' ГБ';
   log('\nГотово: ' + path.relative(process.cwd(), OUT) + ', среда v' + manifest.version);
   log('  Python ' + gb(manifest.python.size) + ', основа ' + gb(sum(wheels.base) + manifest.pip.size) +
-    ', CUDA ' + gb(sum(wheels.cuda)) + ', голоса ' + gb(manifest.speaker.size));
+    ', Whisper ' + gb(sum(wheels.whisper)) + ', CUDA ' + gb(sum(wheels.cuda)) + ', голоса ' + gb(manifest.speaker.size));
   for (const id of Object.keys(manifest.models)) log('  модель ' + id + ' ' + gb(sum(manifest.models[id].files)));
 })().catch((e) => { console.error('ОШИБКА: ' + e.message); process.exit(1); });

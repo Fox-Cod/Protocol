@@ -1,0 +1,1687 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-src 'none'; object-src 'none'" />
+<title>Памятка офицера</title>
+<!--
+  Памятка офицера поверх игры (10.12.2026, просьба пользователя через автора).
+
+  Главное для задержания на одном экране: порядок задержания (по стадиям, если
+  кодекс их так пишет), правило Миранды, сроки, задержание госслужащего и по
+  ордеру — из законов выбранного сервера (memo_data.js, тот же разбор, что у
+  Bodycam), статьи, добавленные кнопкой «В памятку», и свои заметки.
+
+  Сводку собирает главное окно (там законы), сюда она приезжает готовой
+  (memo-data). Своё окно хранит само, в localStorage (общий у окон Protocol):
+    lumenMemoNotes — свои заметки [{id, title, text, color}], общие для всех серверов;
+    lumenMemoOrder — порядок карточек (перетаскивание за шапку карточки);
+    lumenMemoLook  — прозрачность фона и размер текста;
+    lumenMemoInk   — цвет текста карточек из законов {id: '#rrggbb'} (у своих заметок — note.ink);
+    lumenMemoColor — цвет полосы и заголовка карточек из законов {id: '#rrggbb'} (у заметок — note.color);
+    lumenMemoEdits — карточки из законов, исправленные руками {сервер: {id: {title, html, src}}}:
+                     у каждого сервера свои (законы разные); src — отпечаток исходного текста,
+                     по нему видно, что закон после правки изменился; «pin:…» — своя статья
+                     (в избранном и в базе она прежняя);
+    lumenMemoPinsTitle — своё название карточки «Мои статьи»;
+    lumenMemoHud   — «На весь экран» {bga, full, pos: {id: {x, y, w, z}}, open}: x — доля свободной
+                     ширины, y — доля высоты экрана (другое разрешение — карточки у тех же краёв);
+    lumenMemoHidden — убранные карточки из законов [id] (общие для всех серверов; вернуть — значком в шапке).
+
+  Раскладка — своя кладка (layout): колонок столько, сколько влезает (от 250 px на колонку),
+  но не больше карточек; карточка — в самую короткую колонку. CSS-колонки при растягивании
+  оставляли те же три колонки (жалоба пользователя 10.12.2026).
+  Копирование: выделить текст мышью → кнопка «Копировать» над выделенным; значок копирования
+  у карточки — карточку целиком. Флажков у пунктов больше нет (11.12.2026, просьба пользователя:
+  выделения мышью хватает). Буфер — через main.js
+  (memo-copy): окну без фокуса navigator.clipboard отказывает.
+
+  Окно фокус у игры не забирает: фокус берётся, только пока пишется своя заметка
+  (memo-want-focus), и сразу возвращается в игру. В «Фокусе игры» — сквозное.
+  Служебные кнопки (добавить, размер текста, прозрачность, закрыть) невидимы,
+  пока мышь не подошла к правому краю шапки.
+-->
+<style>
+  *{margin:0;padding:0;box-sizing:border-box}
+  :root{
+    --ink:#eeecf8; --ink2:#c9c5e2; --muted:#8f8bb0; --faint:#66637f; --line:rgba(255,255,255,.07);
+    --accent:#8b7dff; --accent-ink:#cfc9ff; --ok:#4ee0a0; --warn:#f2b545; --blue:#5aa9ff; --orange:#ff9b57; --danger:#e0554e;
+    --ease:cubic-bezier(.2,.8,.2,1);
+  }
+  html,body{width:100%;height:100%;overflow:hidden;background:transparent;
+    font-family:'Inter',system-ui,-apple-system,'Segoe UI',sans-serif;color:var(--ink);
+    -webkit-user-select:none;user-select:none}
+  #panel{position:relative;width:100%;height:100%;display:flex;flex-direction:column;
+    background:rgba(15,14,24,var(--bga,.94));border:1px solid rgba(124,116,255,.34);
+    border-radius:13px;overflow:hidden}
+  /* «Фокус игры»: рамка уходит, внизу — синяя чёрточка (focus_mark.js) */
+  #panel{transition:border-color .35s} body.nofocus #panel{border-color:transparent}
+
+  /* ── шапка: низкая, служебное — по наведению на правый край ── */
+  #bar{position:relative;display:flex;align-items:center;gap:7px;height:30px;padding:0 10px;flex:none;cursor:move;
+    border-bottom:1px solid var(--line)}
+  #bar .ic{flex:none;width:18px;height:18px;border-radius:6px;display:flex;align-items:center;justify-content:center;
+    background:rgba(139,125,255,.16);color:var(--accent-ink)}
+  #ttl{flex:1;min-width:0;font:800 11.5px/1 'Inter',sans-serif;letter-spacing:.1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:24px}
+  #ttl span{color:var(--muted);font-weight:600}
+  #endz{position:absolute;right:0;top:0;bottom:0;display:flex;align-items:center;gap:3px;padding:0 5px 0 70px;cursor:default;
+    background:linear-gradient(90deg,rgba(17,16,27,0),rgba(17,16,27,0) 0);transition:background .2s ease}
+  #endz > *{opacity:0;pointer-events:none;transform:translateX(4px);transition:opacity .18s ease,transform .22s var(--ease)}
+  #endz:hover,#endz.pin,#endz.open{background:linear-gradient(90deg,rgba(17,16,27,0),rgb(17,16,27) 56px)}
+  #endz:hover > *,#endz.pin > *,#endz.open > *{opacity:1;pointer-events:auto;transform:none}
+  #endz:hover > :nth-child(2){transition-delay:.02s} #endz:hover > :nth-child(3){transition-delay:.04s}
+  #endz:hover > :nth-child(4){transition-delay:.06s} #endz:hover > :nth-child(5){transition-delay:.08s}
+  #endz:hover > :nth-child(6){transition-delay:.1s} #endz:hover > :nth-child(7){transition-delay:.12s}
+  .hb{flex:none;height:20px;min-width:20px;padding:0 5px;border-radius:6px;border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.04);
+    color:var(--ink2);font:800 9.5px/1 'Inter',sans-serif;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:4px;
+    transition:background .15s ease,color .15s ease,border-color .15s ease}
+  .hb:hover{background:rgba(255,255,255,.10);color:#fff}
+  #addBtn{color:var(--accent-ink);border-color:rgba(139,125,255,.35);background:rgba(139,125,255,.12)}
+  #addBtn:hover{background:rgba(139,125,255,.24)}
+  #closeBtn:hover{background:rgba(224,85,78,.22);border-color:rgba(224,85,78,.5);color:#fff}
+  #opacity{width:58px;height:20px;accent-color:var(--accent);cursor:pointer}
+  .sep{width:1px;height:12px;background:var(--line);margin:0 2px}
+  body.nofocus #endz{display:none}
+
+  /* ── карточки ── */
+  #body{flex:1;min-height:0;overflow-y:auto;padding:9px 9px 12px;font-size:calc(12px * var(--zoom,1))}
+  #body::-webkit-scrollbar,.ed-x::-webkit-scrollbar{width:6px}
+  #body::-webkit-scrollbar-thumb,.ed-x::-webkit-scrollbar-thumb{background:rgba(255,255,255,.12);border-radius:3px}
+  #cols{position:relative}
+  .card{position:absolute;left:0;top:0;margin:0;padding:.72em .8em .72em 1.5em;border-radius:10px;
+    background:rgba(255,255,255,.035);border:1px solid var(--line);overflow:hidden;
+    transition:border-color .2s ease,background .2s ease}
+  .card::before{content:'';position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--c,var(--accent))}
+  .card:hover{border-color:rgba(255,255,255,.11)}
+  .card.order{--c:var(--accent)} .card.miranda{--c:var(--ok)} .card.timers{--c:var(--warn)}
+  .card.gov{--c:var(--blue)} .card.warrant{--c:var(--orange)} .card.pins{--c:#c9c5e2}
+  /* отличия от прежнего сервера (server_diff.js, 11.12.2026): было — приглушённо, стало — ярко */
+  .card.diff{--c:#f472b6}
+  .it.df .x b{font-weight:800}
+  .it.df .x .w{color:var(--muted)}
+  .it.df .x .ar{color:var(--c);margin:0 .3em;font-weight:800}
+  .card.holder{background:rgba(139,125,255,.05);border:1px dashed rgba(139,125,255,.45)}
+  .card.holder > *{visibility:hidden}
+  .card.holder::before{display:none}
+  .card.ghost{position:fixed;z-index:50;margin:0;pointer-events:none;background:rgb(26,24,40);border-color:rgba(139,125,255,.5);
+    box-shadow:0 14px 34px rgba(0,0,0,.55);transform:rotate(.8deg) scale(1.02);transition:none}
+
+  .ch{display:flex;align-items:center;gap:6px;margin-bottom:.5em;cursor:grab;min-height:1.6em}
+  body.dragging, body.dragging *{cursor:grabbing !important}
+  .ch b{flex:1;min-width:0;font-weight:800;font-size:.84em;line-height:1.2;letter-spacing:.07em;text-transform:uppercase;color:var(--c)}
+  /* «ручка» — в поле слева, заголовок не сдвигает */
+  .grab{position:absolute;left:5px;top:.85em;width:6px;height:12px;opacity:0;transition:opacity .15s ease;
+    background-image:radial-gradient(circle,var(--faint) 1px,transparent 1.2px);background-size:3px 4px}
+  .card:hover .grab{opacity:1}
+  /* кнопки — поверх конца заголовка, места в покое не занимают (12.12.2026: их стало пять) */
+  .cact{position:relative;flex:none;width:0;height:20px;margin-left:-6px;opacity:0;pointer-events:none;transition:opacity .15s ease}
+  .cact > div{position:absolute;right:0;top:0;display:flex;gap:1px;padding-left:22px;background:linear-gradient(90deg,rgba(28,27,40,0),rgb(28,27,40) 20px)}
+  .card:hover .cact{opacity:1;pointer-events:auto}
+  .ib{width:20px;height:20px;border-radius:6px;border:none;background:none;color:var(--faint);cursor:pointer;display:flex;align-items:center;justify-content:center;
+    transition:background .15s ease,color .15s ease}
+  .ib:hover{background:rgba(255,255,255,.08);color:var(--ink)}
+  .ib.on{background:rgba(139,125,255,.2);color:var(--accent-ink)}
+  .card:has(.ib.on) .cact{opacity:1;pointer-events:auto}
+  /* карточка из закона, исправленная руками: это уже не текст закона — метка видна всегда */
+  .mine{flex:none;display:flex;align-items:center;color:var(--faint)}
+  .card.tinted .stg{color:var(--c)}
+  .ib.del:hover,.ib.arm{background:rgba(224,85,78,.18);color:#ff8a84}
+  .ib.arm{width:auto;padding:0 6px;font:800 9.5px/1 'Inter',sans-serif;opacity:1}
+  .ref{flex:none;border:none;background:rgba(255,255,255,.06);color:var(--accent-ink);border-radius:6px;padding:.3em .5em;
+    font-weight:800;font-size:.82em;line-height:1;font-family:inherit;cursor:pointer;white-space:nowrap;max-width:150px;overflow:hidden;text-overflow:ellipsis;
+    transition:background .15s ease,color .15s ease}
+  .ref:hover{background:rgba(139,125,255,.26);color:#fff}
+  .ref.gone{color:var(--faint);text-decoration:line-through;cursor:default;background:rgba(255,255,255,.03)}
+  .note{font-weight:600;font-size:.86em;line-height:1.35;color:var(--warn);margin:-.15em 0 .5em}
+  .stg{font-weight:800;font-size:.88em;line-height:1.3;color:var(--accent-ink);margin:.75em 0 .3em}
+  .ch + .stg,.note + .stg{margin-top:0}
+  ol{list-style:none}
+  .it{display:flex;gap:.55em;padding:.22em 0;font-weight:500;font-size:1em;line-height:1.38;color:var(--ink);cursor:default}
+  .it .n{flex:none;min-width:1.4em;font-weight:800;font-size:.92em;line-height:1.5;color:var(--c);text-align:right}
+  .it .x{flex:1;min-width:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .it.long{cursor:pointer}
+  .it.long:hover .x{color:#fff}
+  .it.open .x{display:block}
+  .it.opt .x{color:var(--muted)}
+  .it.opt .x::after{content:' · по желанию';color:var(--faint);font-size:.88em}
+  .it .r{flex:none;align-self:flex-start;margin-top:.1em}
+  .tm .n{min-width:3.8em}
+  .pin{position:relative;padding:.45em 0;border-top:1px solid var(--line)}
+  .pin:first-of-type{border-top:none;padding-top:0}
+  .pin .ph{display:flex;align-items:flex-start;gap:6px}
+  .pin .ph .ref{margin-top:.1em}
+  .pin .pt{flex:1;min-width:0;font-weight:700;font-size:1em;line-height:1.3}
+  .pin .ib{opacity:0;flex:none}
+  .pin:hover .ib{opacity:1}
+  .pin .px{margin-top:.25em;font-weight:500;font-size:.96em;line-height:1.42;color:var(--ink2);white-space:pre-line;
+    display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer}
+  .pin.open .px{display:block}
+  /* своя статья, исправленная руками: текст оформленный, в покое — три строки, длиннее — с затуханием */
+  .pin .px.rich{display:block;white-space:pre-wrap;word-break:break-word;max-height:4.3em}
+  .pin .px.rich.more{-webkit-mask-image:linear-gradient(#000 60%,transparent)}
+  .pin.open .px.rich{max-height:none;-webkit-mask-image:none}
+  .px.rich ul,.px.rich ol{padding-left:1.4em;white-space:normal} .px.rich ul{list-style:disc} .px.rich ol{list-style:decimal}
+  .px.rich li::marker{color:var(--c);font-weight:800} .px.rich h3{font-size:1.05em;font-weight:800}
+  .pin .note{margin:.25em 0 0}
+  /* исправлено руками — точка, а не карандаш: карандаш у карточки один, в шапке */
+  .pin .mine{width:6px;height:6px;border-radius:50%;background:var(--accent);opacity:.75;margin:.5em .2em 0 0}
+  /* «Убрать из памятки» — список статей под крестиком в шапке */
+  .prm{display:flex;flex-direction:column;gap:1px;width:230px;max-height:260px;overflow-y:auto;margin:0 -4px -4px}
+  .prm button{display:flex;align-items:center;gap:7px;min-height:26px;padding:4px 6px;border:none;border-radius:7px;background:none;color:var(--ink2);
+    font:600 11px/1.3 'Inter',sans-serif;text-align:left;cursor:pointer}
+  .prm button:hover{background:rgba(224,85,78,.16);color:#fff} .prm button.arm{background:rgba(224,85,78,.28);color:#ff8a84}
+  .prm b{flex:none;font-weight:800;color:var(--accent-ink)} .prm span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .ed-n{flex:1;min-width:0;height:22px;border:1px solid rgba(139,125,255,.5);border-radius:6px;background:rgba(0,0,0,.25);color:var(--ink);outline:none;
+    font-family:inherit;font-weight:800;font-size:.84em;padding:0 7px;-webkit-user-select:text;user-select:text}
+  .pins.pedits .cact{display:none}
+  .pins.pedits .ch{cursor:default}
+  .pin.pedit{margin:.2em -.3em;padding:.6em;border:1px solid rgba(139,125,255,.5);border-radius:9px;background:rgba(139,125,255,.06)}
+  .pin.pedit .ph{margin-bottom:.5em;align-items:center} .pin.pedit .ph .sp{flex:1}
+  .pin.pedit .ed-x{min-height:3.4em;margin:0}
+  .pin.gone .pt{color:var(--faint);font-style:italic}
+
+  /* цвет текста карточки (палитра — та же, что у цвета текста в заметках) */
+  #cols .card.inked .it .x,#cols .card.inked .ntx,#cols .card.inked .pin .pt,#cols .card.inked .pin .px{color:var(--ink-c)}
+  #cols .card.inked .it.opt .x{color:var(--ink-c);opacity:.72}
+  #cpop{position:fixed;z-index:60;display:none;padding:9px 10px 10px;border-radius:11px;background:rgb(22,21,34);
+    border:1px solid rgba(255,255,255,.12);box-shadow:0 12px 30px rgba(0,0,0,.5);transform-origin:top right}
+  #cpop.show{display:block;animation:pop .16s var(--ease)}
+  @keyframes pop{from{opacity:0;transform:scale(.94) translateY(-3px)}to{opacity:1;transform:none}}
+  #cpop .pt{font:800 9.5px/1 'Inter',sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:8px}
+  .sw{display:grid;grid-template-columns:repeat(5,18px);gap:7px}
+  .sw button{width:18px;height:18px;border-radius:50%;border:2px solid transparent;background:var(--dc);cursor:pointer;padding:0;
+    box-shadow:0 0 0 1px rgba(0,0,0,.35) inset;transition:transform .15s var(--ease)}
+  .sw button:hover{transform:scale(1.15)}
+  .sw button.on{border-color:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.5)}
+  .sw button.none{background:linear-gradient(135deg,transparent 45%,#e0554e 45%,#e0554e 55%,transparent 55%),rgba(255,255,255,.08);box-shadow:0 0 0 1px rgba(255,255,255,.25) inset}
+  /* выбор цвета в редакторе — две компактные кнопки, палитра всплывает (как у карточек) */
+  .chipc{flex:none;height:24px;display:flex;align-items:center;gap:5px;padding:0 7px 0 6px;border-radius:7px;border:1px solid rgba(255,255,255,.12);
+    background:rgba(255,255,255,.04);color:var(--ink2);font:700 10.5px/1 'Inter',sans-serif;cursor:pointer;transition:background .15s ease,border-color .15s ease}
+  .chipc:hover,.chipc.on{background:rgba(255,255,255,.1);border-color:rgba(139,125,255,.45)}
+  .chipc .a{font:900 12px/1 'Inter',sans-serif;color:var(--cc,var(--ink));position:relative;padding-bottom:2px;
+    border-bottom:2.5px solid var(--cc,rgba(255,255,255,.35))}
+  .chipc .bar{width:4px;height:13px;border-radius:2px;background:var(--cc)}
+  .chipc .v{opacity:.55;margin-left:1px}
+  #cpop .sw + .pt{margin-top:12px}
+
+  /* своя заметка */
+  .card.own .ntx{font-weight:500;font-size:1em;line-height:1.45;color:var(--ink);white-space:pre-wrap;word-break:break-word;
+    -webkit-user-select:text;user-select:text;cursor:text}
+  .card.own .ntx:empty{display:none}
+  .card.own.untitled .ch{margin-bottom:.2em}
+  .card.own.untitled .ch b{color:var(--faint);font-size:.76em}
+  .card.edit{border-color:rgba(139,125,255,.5);background:rgba(139,125,255,.06)}
+  .ed-t,.ed-x{display:block;width:100%;border:1px solid rgba(255,255,255,.1);background:rgba(0,0,0,.22);color:var(--ink);border-radius:7px;
+    font-family:inherit;outline:none;-webkit-user-select:text;user-select:text;transition:border-color .15s ease}
+  .ed-t{resize:none;overflow:hidden;line-height:1.35;font-weight:800;font-size:.95em;padding:.5em .6em;margin-bottom:.45em}
+  .ed-x{position:relative;font-weight:500;font-size:1em;line-height:1.45;padding:.5em .6em;min-height:5.5em;max-height:30em;overflow:auto;
+    white-space:pre-wrap;word-break:break-word;cursor:text}
+  .ed-x.blank::before{content:attr(data-ph);position:absolute;left:.6em;right:.6em;top:.5em;color:var(--faint);pointer-events:none}
+  .ed-x h3,.ntx .nl.hd{font-size:1.05em;font-weight:800;margin:0}
+  .ed-t:focus,.ed-x:focus{border-color:rgba(139,125,255,.6)}
+  .ed-t::placeholder{color:var(--faint)}
+  /* низ редактора — один ряд по центру (11.12.2026: кнопки цвета текста больше нет —
+     цвет ставится панелью над выделенным): «▌ Полоса · Отмена · Сохранить» */
+  .ed-acts{display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:6px;margin-top:.7em}
+  .ed-acts .chipc{height:24px;border-radius:8px;font-size:10px;padding:0 9px 0 8px}
+  .ed-acts .btn{min-width:72px;height:24px;padding:0 10px;border-radius:8px;font-size:10px}
+  .ed-acts .btn.pri{box-shadow:0 3px 12px rgba(139,125,255,.32)}
+  .btn{height:24px;padding:0 10px;border-radius:7px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.05);color:var(--ink2);
+    font:700 10.5px/1 'Inter',sans-serif;cursor:pointer;transition:background .15s ease,color .15s ease}
+  .btn:hover{background:rgba(255,255,255,.1);color:#fff}
+  .btn.pri{background:var(--accent);border-color:var(--accent);color:#fff}
+  .btn.pri:hover{background:#9d91ff}
+  /* панель цвета над выделенным текстом редактора (как у заметок) */
+  #fmtc{position:fixed;z-index:61;display:flex;flex-wrap:wrap;width:max-content;max-width:calc(100vw - 12px);align-items:center;gap:5px;padding:5px 8px 5px 9px;border-radius:10px;background:rgb(22,21,34);
+    border:1px solid rgba(139,125,255,.45);box-shadow:0 8px 22px rgba(0,0,0,.5);opacity:0;pointer-events:none;transform:translateY(4px);
+    transition:opacity .14s ease,transform .14s ease}
+  #fmtc.show{opacity:1;pointer-events:auto;transform:none}
+  #fmtc .fa{font:900 11px/1 'Inter',sans-serif;color:var(--muted);margin-right:2px;padding-bottom:1px;border-bottom:2px solid var(--muted)}
+  #fmtc button{width:16px;height:16px;border-radius:50%;padding:0;border:2px solid transparent;background:var(--dc);cursor:pointer;
+    box-shadow:0 0 0 1px rgba(0,0,0,.35) inset;transition:transform .12s ease}
+  #fmtc button:hover{transform:scale(1.18)}
+  #fmtc button.on{border-color:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.5)}
+  #fmtc button.ls{width:auto;min-width:20px;height:20px;padding:0 5px;border-radius:6px;border:none;background:rgba(255,255,255,.06);
+    color:var(--ink2);font:800 11px/1 'Inter',sans-serif;box-shadow:none}
+  #fmtc button.ls:hover{transform:none;background:rgba(139,125,255,.25);color:#fff}
+  #fmtc button.ls.on{background:rgba(139,125,255,.38);color:#fff}
+  #fmtc button.ls:disabled{opacity:.35;cursor:default;background:rgba(255,255,255,.06);color:var(--ink2)}
+  #fmtc .sp{width:1px;height:14px;background:rgba(255,255,255,.14);margin:0 2px}
+  .ed-x ul,.ed-x ol{padding-left:1.4em;margin:.1em 0}
+  .ed-x ul{list-style:disc} .ed-x ol{list-style:decimal}
+  .ed-x li::marker{color:var(--c);font-weight:800}
+  /* жирный выделенного (12.12.2026); подзаголовок жирный сам по себе — снять у него нельзя */
+  .it .x b,.nl b,.px.rich b,.ed-x b{font-weight:900}
+  .ed-x h3 *{font-weight:inherit!important}
+  .ntx .it{padding:.12em 0;white-space:normal}
+  .ntx .it .x{display:block}
+  /* текст можно выделить мышью — над выделенным «Копировать» */
+  .it .n,.it .x,.stg,.note,.pin .pt,.pin .px,.ntx{-webkit-user-select:text;user-select:text}
+  #cols ::selection{background:rgba(139,125,255,.4);color:#fff}
+  #cpyb{position:fixed;z-index:62;display:flex;align-items:center;gap:5px;height:24px;padding:0 10px 0 8px;border-radius:8px;
+    border:1px solid rgba(139,125,255,.55);background:rgb(30,28,46);color:#fff;font:700 10.5px/1 'Inter',sans-serif;cursor:pointer;
+    box-shadow:0 8px 22px rgba(0,0,0,.5);opacity:0;pointer-events:none;transform:translateY(4px);transition:opacity .14s ease,transform .14s ease,background .15s ease}
+  #cpyb.show{opacity:1;pointer-events:auto;transform:none}
+  #cpyb:hover{background:rgb(46,42,74)}
+  body.nofocus #cpyb{display:none}
+  #fmtc button.none{background:linear-gradient(135deg,transparent 45%,#e0554e 45%,#e0554e 55%,transparent 55%),rgba(255,255,255,.08);box-shadow:0 0 0 1px rgba(255,255,255,.25) inset}
+  .ed-hint{margin-top:.6em;font-size:.78em;line-height:1.4;color:var(--faint);text-align:center}
+
+  body.nofocus .cact,body.nofocus .grab{display:none}
+
+  .ntx .nl{min-height:1.45em}
+
+  #tip{position:absolute;left:50%;bottom:10px;z-index:41;padding:6px 11px;border-radius:9px;background:rgb(30,28,46);border:1px solid rgba(78,224,160,.45);
+    font:700 10.5px/1 'Inter',sans-serif;color:var(--ok);white-space:nowrap;display:flex;align-items:center;gap:6px;
+    opacity:0;pointer-events:none;transform:translate(-50%,8px);transition:opacity .18s ease,transform .22s var(--ease)}
+  #tip.show{opacity:1;transform:translate(-50%,0)}
+
+  /* убранные карточки — значок в шапке (по наведению, как остальные кнопки) и меню под ним (11.12.2026) */
+  #hidBtn,#hidSep{display:none}
+  body.hasgone #hidBtn,body.hasgone #hidSep{display:flex}
+  #hidBtn{color:var(--muted)}
+  #hidBtn.on{background:rgba(139,125,255,.2);border-color:rgba(139,125,255,.45);color:var(--accent-ink)}
+  #hidpop{position:fixed;z-index:60;display:none;width:210px;padding:6px;border-radius:11px;background:rgb(22,21,34);
+    border:1px solid rgba(255,255,255,.12);box-shadow:0 12px 30px rgba(0,0,0,.5);transform-origin:top right}
+  #hidpop.show{display:block;animation:pop .16s var(--ease)}
+  #hidpop .pt{font:800 9.5px/1 'Inter',sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);padding:4px 6px 7px}
+  #hidpop .hr{display:flex;align-items:center;gap:7px;width:100%;min-height:26px;padding:4px 6px;border:none;border-radius:7px;background:none;
+    color:var(--ink2);font:600 11px/1.3 'Inter',sans-serif;text-align:left;cursor:pointer;transition:background .12s ease,color .12s ease}
+  #hidpop .hr:hover{background:rgba(255,255,255,.07);color:#fff}
+  #hidpop .hr i{flex:none;width:7px;height:7px;border-radius:50%;background:var(--c,var(--muted))}
+  #hidpop .hr span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #hidpop .hr svg{flex:none;opacity:0;color:var(--accent-ink);transition:opacity .12s ease}
+  #hidpop .hr:hover svg{opacity:1}
+  #hidpop .all{justify-content:center;margin-top:4px;color:var(--accent-ink);border-top:1px solid var(--line);border-radius:0 0 7px 7px;padding-top:7px}
+  body.nofocus #hidpop{display:none}
+  #empty{display:none;padding:22px 14px 14px;text-align:center;font:600 12px/1.5 'Inter',sans-serif;color:var(--muted)}
+  body.empty #empty{display:block}
+  .grip{position:absolute;right:0;bottom:0;width:16px;height:16px;cursor:nwse-resize;z-index:5}
+  .grip::after{content:'';position:absolute;right:4px;bottom:4px;width:6px;height:6px;border-right:2px solid var(--faint);border-bottom:2px solid var(--faint);opacity:0;transition:opacity .2s ease}
+  #panel:hover .grip::after{opacity:.5}
+  .grip:hover::after{opacity:1 !important}
+  body.nofocus .grip{display:none}
+  @keyframes cin{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
+  .card.fresh{animation:cin .28s var(--ease)}
+
+  /* ── «На весь экран» (12.12.2026, просьба пользователя): своего фона у окна нет, карточки лежат
+     где угодно, пустое место пропускает мышь в игру. Шапка — пульт сверху.
+     Играть — «Фокус игры»: мышь вся у игры, пульта нет, вместо него полоска у верхнего края экрана ── */
+  .hudonly{display:none !important}
+  body.hud .hudonly{display:flex !important} body.hud .winonly{display:none !important}
+  body.hud #panel{background:none;border:none;border-radius:0;overflow:visible}
+  body.hud #body{position:absolute;inset:0;padding:0;overflow:hidden}
+  body.hud #cols{position:absolute;inset:0;height:auto !important}
+  body.hud .grip{display:none}
+  body.hud #bar{position:absolute;z-index:40;left:calc(8px + var(--bx,.5)*(100% - 16px));top:calc(8px + var(--by,0)*(100% - 48px));transform:translateX(calc(var(--bx,.5)*-100%));height:32px;width:max-content;max-width:calc(100% - 16px);padding:0 6px 0 8px;border-radius:11px;
+    background:rgb(17,16,27);border:1px solid rgba(124,116,255,.4);box-shadow:0 8px 24px rgba(0,0,0,.45)}
+  body.hud #ttl{flex:none;max-width:190px;padding-right:6px}
+  body.hud #endz{position:static;padding:0;background:none !important}
+  body.hud #endz > *{opacity:1;pointer-events:auto;transform:none}
+  body.hud .card{background:rgba(15,14,24,var(--hbga,.75));border-color:rgba(255,255,255,var(--hline,.1));max-height:calc(100% - 8px);overflow-y:auto}
+  body.hud .card::-webkit-scrollbar{width:5px} body.hud .card::-webkit-scrollbar-thumb{background:rgba(255,255,255,.18);border-radius:3px}
+  body.hud .card.edit{background:rgb(24,22,38)}
+  /* фон почти прозрачный — буквам нужна своя тень, иначе на светлой улице не прочесть */
+  body.hud.thin .card:not(.edit){text-shadow:0 0 2px #000,0 1px 3px rgba(0,0,0,.95),0 0 6px rgba(0,0,0,.7)}
+  body.hud.thin .card:not(.edit) .it.opt .x{color:var(--ink2)}
+  body.hud.thin .card .ref{background:rgba(0,0,0,.5);color:#dcd7ff}
+  body.hud.thin .card.own.untitled .ch b,body.hud.thin .card .it.opt .x::after{color:var(--ink2)}
+  body.hud:not(.nofocus) .card:hover{border-color:rgba(139,125,255,.6)}
+  body.hud .card.lift{border-color:var(--accent) !important}
+  .cgrip{display:none;position:absolute;right:0;top:0;width:8px;height:100%;cursor:ew-resize}
+  body.hud:not(.nofocus) .cgrip{display:block}
+  .cgrip::after{content:'';position:absolute;right:2px;top:8px;bottom:8px;width:2px;border-radius:2px;background:var(--accent);opacity:0;transition:opacity .15s ease}
+  .card:hover .cgrip::after{opacity:.35} .card .cgrip:hover::after{opacity:1}
+  body.hud.nofocus #bar{display:none}
+  body.hud #empty{position:absolute;left:50%;top:60px;width:340px;transform:translateX(-50%);padding:16px;border-radius:11px;background:rgba(15,14,24,.92);border:1px solid var(--line)}
+  body.hud #tip{bottom:auto;top:52px}
+  @media (prefers-reduced-motion: reduce){ *{transition:none !important;animation:none !important} }
+</style>
+</head>
+<body class="empty">
+<div id="panel">
+  <div id="bar">
+    <span class="ic"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3.5h6v3H9z"/><path d="M15 5h2.4A1.6 1.6 0 0 1 19 6.6v12.8a1.6 1.6 0 0 1-1.6 1.6H6.6A1.6 1.6 0 0 1 5 19.4V6.6A1.6 1.6 0 0 1 6.6 5H9"/><path d="M8.5 11h7M8.5 14.5h7M8.5 18h4"/></svg></span>
+    <div id="ttl">Памятка</div>
+    <div id="endz">
+      <button class="hb" id="hidBtn" title="Убранные карточки — вернуть"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3l18 18"/><path d="M10.6 5.1A10 10 0 0 1 12 5c5 0 9 5 10 7a17 17 0 0 1-3.2 4.2M6.6 6.6C4.3 8 2.7 10.4 2 12c1 2 5 7 10 7 1.8 0 3.4-.6 4.8-1.4"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg><span id="hidN"></span></button>
+      <span class="sep" id="hidSep"></span>
+      <button class="hb" id="addBtn" title="Добавить свою заметку"><svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>Своё</button>
+      <button class="hb" id="zMinus" title="Текст мельче">A−</button>
+      <button class="hb" id="zPlus" title="Текст крупнее">A+</button>
+      <input id="opacity" type="range" min="35" max="100" value="94" title="Прозрачность фона">
+      <button class="hb winonly" id="hudBtn" title="На весь экран: карточки — в любое место поверх игры"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/></svg></button>
+      <span class="sep hudonly"></span>
+      <button class="hb hudonly" id="hudTile" title="Разложить карточки заново — по правому краю"></button>
+      <button class="hb hudonly" id="hudWin" title="Вернуть обычное окно"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h5V4M20 9h-5V4M4 15h5v5M20 15h-5v5"/></svg>Окном</button>
+      <button class="hb" id="closeBtn" title="Спрятать памятку"><svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+  </div>
+  <div id="body"><div id="empty"></div><div id="cols"></div></div>
+  <div id="hidpop" role="menu" aria-label="Убранные карточки"></div>
+  <div class="grip" title="Размер"></div>
+</div>
+<div id="tip"></div>
+<div id="cpop"></div>
+<div id="fmtc" role="toolbar" aria-label="Жирный, списки и цвет выделенного текста"></div>
+<button id="cpyb" title="Скопировать выделенный текст"></button>
+<script src="../ui/note_format.js"></script>
+<script src="../ui/focus_mark.js"></script>
+<script>
+(function () {
+  'use strict';
+  var api = window.memoAPI || {};
+  var NF = window.NoteFmt;
+  var NOTE_KEY = 'lumenMemoNotes', ORDER_KEY = 'lumenMemoOrder', LOOK_KEY = 'lumenMemoLook';
+  var COLORS = ['#8b7dff', '#4ee0a0', '#f2b545', '#5aa9ff', '#ff9b57', '#ff7eb6', '#c9c5e2', '#e0554e', '#22d3ee'];
+  var COLOR_NAMES = ['Фиолетовый', 'Зелёный', 'Жёлтый', 'Синий', 'Оранжевый', 'Розовый', 'Светлый', 'Красный', 'Бирюзовый'];
+  // цвет текста — палитра заметок (sticker.html, PRESETS): светлые, читаются на тёмном фоне
+  var INKS = [['#f87171', 'Красный'], ['#fb923c', 'Оранжевый'], ['#facc15', 'Жёлтый'], ['#4ade80', 'Зелёный'], ['#22d3ee', 'Бирюзовый'],
+    ['#60a5fa', 'Синий'], ['#a78bfa', 'Фиолетовый'], ['#f472b6', 'Розовый'], ['#ffffff', 'Белый']];
+  var INK_KEY = 'lumenMemoInk', HIDE_KEY = 'lumenMemoHidden', COLOR_KEY = 'lumenMemoColor', EDIT_KEY = 'lumenMemoEdits', PINT_KEY = 'lumenMemoPinsTitle';
+  var SVG = {
+    edit: '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>',
+    trash: '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14M10 7V4.5h4V7M7 7l.8 12.5h8.4L17 7"/></svg>',
+    x: '<svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+    ink: '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 17L11 4h2l5 13"/><path d="M8 12.5h8"/><path d="M4 21h16" stroke-width="3" style="stroke:var(--sw,currentColor)"/></svg>',
+    pal: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5C6.7 2.5 2.5 6.700 2.500 12s4.300 9.500 9.500 9.500c.900 0 1.600-.700 1.600-1.600 0-.400-.200-.800-.400-1.100-.300-.300-.400-.600-.400-1.100 0-.900.700-1.600 1.600-1.600h1.900c2.900 0 5.300-2.400 5.300-5.300C21.500 6.300 17.200 2.500 12 2.500z"/><path d="M7.500 12h.01M9.500 7.600h.01M14.500 7.200h.01M17.500 11h.01" stroke-width="2.800"/></svg>',
+    undo: '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h10.500a5.500 5.500 0 0 1 0 11H9"/><path d="M8 4.500L3.500 9 8 13.500"/></svg>',
+    copy: '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2"/><path d="M15.5 8.5V5.5a1.5 1.5 0 0 0-1.5-1.5H5.5A1.5 1.5 0 0 0 4 5.5V14a1.5 1.5 0 0 0 1.5 1.5h3"/></svg>',
+    ok: '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12.5l5 5 10-11"/></svg>'
+  };
+  function E(id) { return document.getElementById(id); }
+  function el(tag, cls, text) {
+    var x = document.createElement(tag);
+    if (cls) x.className = cls;
+    if (text != null) x.textContent = text;
+    return x;
+  }
+  function loadJ(k, d) { try { var v = JSON.parse(localStorage.getItem(k) || 'null'); return v == null ? d : v; } catch (e) { return d; } }
+  function saveJ(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+
+  var data = null;                        // сводка из главного окна
+  var notes = loadJ(NOTE_KEY, []);        // свои заметки
+  if (!Array.isArray(notes)) notes = [];
+  var order = loadJ(ORDER_KEY, null);     // порядок карточек (id), null — как пришло
+  if (!Array.isArray(order)) order = null;
+  var editing = null;                     // {id|'new', title, text, color, ink}
+  var inks = loadJ(INK_KEY, {});          // цвет текста карточек из законов
+  if (!inks || typeof inks !== 'object') inks = {};
+  function loadObj(k) { var v = loadJ(k, {}); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; }
+  var colors = loadObj(COLOR_KEY);        // цвет полосы и заголовка карточек из законов
+  var edits = loadObj(EDIT_KEY);          // исправленные карточки из законов, по серверам
+  var hidden = loadJ(HIDE_KEY, []);       // убранные карточки из законов (id), общие для всех серверов
+  if (!Array.isArray(hidden)) hidden = [];
+  var drag = null, size = null, card = null, pending = false, fresh = {};
+
+  // ── «На весь экран» ── что где лежит; само окно во весь экран держит main.js (memo-hud)
+  var HUD_KEY = 'lumenMemoHud', hud = false, hs, lift = null;
+  function loadHud() {
+    hs = loadObj(HUD_KEY);
+    if (!hs.pos || typeof hs.pos !== 'object') hs.pos = {};
+    if (!hs.open || typeof hs.open !== 'object') hs.open = {};
+    if (typeof hs.bga !== 'number') hs.bga = 75;
+  }
+  loadHud();
+  function saveHud() { saveJ(HUD_KEY, hs); }
+  function openKey(row) { return mark(row.dataset.copy || row.textContent); }
+  function keepOpen(row) {
+    if (!hud) return;
+    if (row.classList.contains('open')) hs.open[openKey(row)] = 1; else delete hs.open[openKey(row)];
+    saveHud();
+  }
+
+  function iconBtn(cls, svg, title, fn) {
+    var b = el('button', 'ib' + (cls ? ' ' + cls : ''));
+    b.innerHTML = svg; b.title = title;
+    b.addEventListener('click', function (e) { e.stopPropagation(); fn(b, e); });
+    return b;
+  }
+  // удалить — вторым нажатием (случайный щелчок посреди сцены ничего не стирает)
+  function armBtn(title, svg, fn, ask) {
+    return iconBtn('del', svg, title, function (b) {
+      if (!b.classList.contains('arm')) {
+        b.classList.add('arm'); b.textContent = ask || 'Убрать?';
+        setTimeout(function () { if (b.isConnected) { b.classList.remove('arm'); b.innerHTML = svg; } }, 3000);
+        return;
+      }
+      fn();
+    });
+  }
+  function showTip(msg, ms) {
+    var tp = E('tip');
+    tp.innerHTML = SVG.ok + '<span></span>';
+    tp.lastChild.textContent = msg;
+    tp.classList.add('show');
+    clearTimeout(copyText.t);
+    copyText.t = setTimeout(function () { tp.classList.remove('show'); }, ms || 1600);
+  }
+  function refBtn(ref, title) {
+    var b = el('button', 'ref', ref);
+    b.title = (title ? title + ' — ' : '') + 'открыть в Protocol';
+    b.addEventListener('click', function (e) { e.stopPropagation(); if (api.openRef) api.openRef(ref); });
+    return b;
+  }
+  // Длинный пункт — две строки; щелчок раскрывает целиком
+  function clampToggle(row, box, title) {
+    requestAnimationFrame(function () {
+      if (box.scrollHeight > box.clientHeight + 2) {
+        row.classList.add('long');
+        row.title = title || 'Щелчок — целиком';
+        row.addEventListener('click', function () { if (!String(window.getSelection() || '').trim()) { row.classList.toggle('open'); keepOpen(row); } });
+        if (hud && hs.open[openKey(row)]) row.classList.add('open');
+      }
+    });
+  }
+  function head(title, ref, refTitle) {
+    var h = el('div', 'ch');
+    h.appendChild(el('span', 'grab'));
+    h.title = 'Перетащите, чтобы поменять местами';
+    h.appendChild(el('b', '', title));
+    if (ref) h.appendChild(refBtn(ref, refTitle));
+    return h;
+  }
+  function item(n, text, cls, ref, quote) {
+    var li = el('li', 'it' + (cls ? ' ' + cls : ''));
+    li.appendChild(el('span', 'n', n));
+    var x = el('span', 'x', text);
+    li.appendChild(x);
+    if (ref) { var r = refBtn(ref, quote); r.classList.add('r'); li.appendChild(r); }
+    clampToggle(li, x, quote);
+    var c = /\btm\b/.test(cls || '') ? n + ' — ' + text : n + ' ' + text;
+    selectable(li, c + (ref ? ' (' + ref + ')' : ''));
+    return li;
+  }
+  // ── копирование ── (флажков нет с 11.12.2026: выделение мышью + значок карточки)
+  function selectable(row, copy) { row.dataset.copy = copy; }
+  function cardText(c) {
+    var out = [];
+    var t = c.querySelector('.ch b'); if (t && !c.classList.contains('untitled')) out.push(t.textContent);
+    [].forEach.call(c.querySelectorAll('.stg, [data-copy]'), function (r) {
+      out.push(r.classList.contains('stg') ? r.textContent : r.dataset.copy);
+    });
+    return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  }
+  function copyText(t, msg) {
+    if (!t) return;
+    if (api.copy) api.copy(t);
+    else try { navigator.clipboard.writeText(t); } catch (e) {}
+    var tp = E('tip');
+    tp.innerHTML = SVG.ok + '<span></span>';
+    tp.lastChild.textContent = msg || 'Скопировано';
+    tp.classList.add('show');
+    clearTimeout(copyText.t);
+    copyText.t = setTimeout(function () { tp.classList.remove('show'); }, 1300);
+  }
+  function copyBtn() {
+    return iconBtn('cpy', SVG.copy, 'Копировать карточку целиком', function (b) {
+      copyText(cardText(b.closest('.card')), 'Карточка скопирована');
+    });
+  }
+  function fmtMin(m) {
+    m = Number(m) || 0;
+    if (m >= 60 && m % 60 === 0) return (m / 60) + ' ч';
+    if (m >= 60) return Math.floor(m / 60) + ' ч ' + (m % 60) + ' м';
+    return m + ' мин';
+  }
+
+  // ── цвет текста карточки ──
+  function inkOf(id) {
+    if (id.indexOf('n:') === 0) { var n = notes.filter(function (q) { return 'n:' + q.id === id; })[0]; return n ? n.ink || '' : ''; }
+    return inks[id] || '';
+  }
+  function applyInk(c, ink) {
+    c.classList.toggle('inked', !!ink);
+    if (ink) c.style.setProperty('--ink-c', ink); else c.style.removeProperty('--ink-c');
+    var b = c.querySelector('.ib.inkb');
+    if (b) b.style.setProperty('--sw', ink || 'currentColor');
+  }
+  function setInk(id, ink) {
+    if (id.indexOf('n:') === 0) {
+      notes.forEach(function (q) { if ('n:' + q.id === id) { if (ink) q.ink = ink; else delete q.ink; } });
+      saveJ(NOTE_KEY, notes);
+    } else { if (ink) inks[id] = ink; else delete inks[id]; saveJ(INK_KEY, inks); }
+    var c = E('cols').querySelector('.card[data-id="' + id + '"]');
+    if (c) applyInk(c, ink);
+  }
+  // ── цвет полосы и заголовка ──
+  // у «Отличий от…» id с датой переезда — цвет общий у всех переездов
+  function colorKey(id) { return /^diff-/.test(id) ? 'diff' : id; }
+  function colorOf(id) {
+    if (id.indexOf('n:') === 0) { var n = notes.filter(function (q) { return 'n:' + q.id === id; })[0]; return (n && n.color) || COLORS[0]; }
+    return NF.hexColor(colors[colorKey(id)]);
+  }
+  function applyColor(c, col) {
+    c.classList.toggle('tinted', !!col);
+    if (col) c.style.setProperty('--c', col); else c.style.removeProperty('--c');
+  }
+  function putColor(id, col) {
+    if (id.indexOf('n:') === 0) {
+      notes.forEach(function (q) { if ('n:' + q.id === id) q.color = col; });
+      saveJ(NOTE_KEY, notes);
+    } else { if (col) colors[colorKey(id)] = col; else delete colors[colorKey(id)]; saveJ(COLOR_KEY, colors); }
+  }
+  function setColor(id, col) {
+    putColor(id, col);
+    var c = E('cols').querySelector('.card[data-id="' + id + '"]');
+    if (c) applyColor(c, col);
+  }
+  // кружки полосы: у карточки из законов первым — «Как было»
+  function barSwatches(cur, pick, own) {
+    return swatches(cur, pick, (own ? [] : [['', 'Как было']]).concat(COLORS.map(function (q, i) { return [q, COLOR_NAMES[i]]; })));
+  }
+  // кружки палитры: «обычный» + 9 цветов; cur — выбранный, pick(цвет|'')
+  function swatches(cur, pick, list) {
+    var w = el('div', 'sw');
+    (list || [['', 'Обычный']].concat(INKS)).forEach(function (p) {
+      var b = el('button', p[0] ? '' : 'none');
+      if (p[0]) b.style.setProperty('--dc', p[0]);
+      b.title = p[1];
+      if ((cur || '') === p[0]) b.classList.add('on');
+      b.addEventListener('click', function (e) {
+        e.stopPropagation();
+        [].forEach.call(w.children, function (q) { q.classList.toggle('on', q === b); });
+        pick(p[0]);
+      });
+      w.appendChild(b);
+    });
+    return w;
+  }
+  var pop = null;
+  function closePop() { if (pop) { pop.el.classList.remove('show'); pop.btn.classList.remove('on'); pop = null; } }
+  function openPop(btn, id, title, body) {
+    if (pop && pop.btn === btn) { closePop(); return; }
+    closePop();
+    var p = E('cpop');
+    p.textContent = '';
+    p.appendChild(el('div', 'pt', title || 'Цвет текста'));
+    p.appendChild(body || swatches(inkOf(id), function (ink) { setInk(id, ink); }));
+    p.classList.add('show');
+    var r = btn.getBoundingClientRect(), pw = p.offsetWidth, ph = p.offsetHeight;
+    var x = Math.max(6, Math.min(window.innerWidth - pw - 6, r.right - pw));
+    var y = r.bottom + 6 + ph > window.innerHeight - 6 ? r.top - ph - 6 : r.bottom + 6;
+    p.style.left = x + 'px'; p.style.top = Math.max(6, y) + 'px';
+    btn.classList.add('on');
+    pop = { el: p, btn: btn };
+  }
+  document.addEventListener('pointerdown', function (e) { if (pop && !e.target.closest('#cpop') && e.target !== pop.btn && !pop.btn.contains(e.target)) closePop(); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closePop(); });
+  E('body').addEventListener('scroll', closePop);
+  // один значок у карточки — два цвета: полоса с заголовком и текст
+  function inkBtn(id) {
+    return iconBtn('inkb', SVG.pal, 'Цвет карточки и текста', function (b) {
+      var w = el('div');
+      w.appendChild(barSwatches(colorOf(id), function (col) { setColor(id, col); }, id.indexOf('n:') === 0));
+      w.appendChild(el('div', 'pt', 'Цвет текста'));
+      w.appendChild(swatches(inkOf(id), function (ink) { setInk(id, ink); }));
+      openPop(b, id, 'Полоса и заголовок', w);
+    });
+  }
+  // кнопки шапки карточки: [кнопки] → блок поверх конца заголовка
+  function actBox(btns) {
+    var a = el('div', 'cact'), w = el('div');
+    btns.forEach(function (b) { if (b) w.appendChild(b); });
+    a.appendChild(w);
+    return a;
+  }
+
+  // ── правка карточек из законов (12.12.2026, просьба пользователя) ──
+  // Карточка превращается в оформленный текст (стадии — заголовками, шаги — списком) и
+  // правится тем же редактором, что и своя заметка. Правка — только у этого сервера: у
+  // другого свои законы. «Мои статьи» и «Отличия» не правятся: там ссылки и подсчёт.
+  var EDITABLE = { order: 1, list: 1, timers: 1, refs: 1 }, OPT = ' · по желанию';
+  function secHtml(s) {
+    function li(t) { return '<li>' + NF.esc(t) + '</li>'; }
+    function ref(it) { return it.ref ? ' (' + it.ref + ')' : ''; }
+    var h = '';
+    if (s.kind === 'order') (s.groups || []).forEach(function (g) {
+      h += (g.title ? '<h3>' + NF.esc(g.title) + '</h3>' : '') + '<ol>' + g.items.map(function (it) { return li(it.text + (it.opt ? OPT : '')); }).join('') + '</ol>';
+    });
+    else if (s.kind === 'list') h = '<ol>' + s.items.map(function (it) { return li(it.text); }).join('') + '</ol>';
+    else if (s.kind === 'timers') h = '<ul>' + s.items.map(function (it) { return li(fmtMin(it.min) + ' — ' + it.text + ref(it)); }).join('') + '</ul>';
+    else h = '<ul>' + s.items.map(function (it) { return li(it.text + ref(it)); }).join('') + '</ul>';
+    return NF.canon(h);
+  }
+  // отпечаток исходного текста: изменился закон — правка могла устареть
+  function mark(t) { var a = 5381, b = 52711; for (var i = 0; i < t.length; i++) { var c = t.charCodeAt(i); a = (a * 33 ^ c) >>> 0; b = (b * 31 + c) >>> 0; } return a.toString(36) + b.toString(36); }
+  function secEdit(id) { var m = data && edits[data.server]; return (m && typeof m === 'object' && m[id]) || null; }
+  function putEdit(server, id, v) {
+    var m = edits[server] && typeof edits[server] === 'object' ? edits[server] : {};
+    if (v) m[id] = v; else delete m[id];
+    if (Object.keys(m).length) edits[server] = m; else delete edits[server];
+    saveJ(EDIT_KEY, edits);
+  }
+  // Строка исправленной карточки снова выглядит как в исходной: «(ПК ст.22)» в конце —
+  // кнопкой, «15 мин — …» — сроком слева, «· по желанию» — приглушённо.
+  function secRow(s) {
+    var refs = {};
+    (s.items || []).forEach(function (it) { if (it.ref) refs[it.ref] = it.quote || ''; });
+    return function (row, n, x) {
+      var h = x.innerHTML, end = (/(?:<\/[a-z]+>)*$/.exec(h) || [''])[0], body = h.slice(0, h.length - end.length).replace(/\s+$/, ''), hit = '';
+      Object.keys(refs).forEach(function (q) { var t = '(' + NF.esc(q) + ')'; if (!hit && body.slice(-t.length) === t) { hit = q; body = body.slice(0, -t.length).replace(/\s+$/, ''); } });
+      if (body.slice(-OPT.length) === OPT) { body = body.slice(0, -OPT.length); row.classList.add('opt'); }
+      // срок узнаётся и оформленным: «<b>15 мин</b> — …», «<b>15 мин — …</b>»; теги, закрытые до текста, уходят с ним
+      var m = s.kind === 'timers' && /^((?:<[^\/>][^>]*>)*)(\d+ (?:мин|ч(?: \d+ м)?))((?:<\/[a-z]+>)*) — ((?:<\/[a-z]+>)*)/.exec(body);
+      if (m && n) {
+        var op = m[1].match(/<[^>]+>/g) || [], shut = (m[3] + m[4]).split('</').length - 1, col = /color:(#[0-9a-f]{6})/.exec(m[1]);
+        n.textContent = m[2]; if (col) n.style.color = col[1];
+        row.classList.add('tm'); body = op.slice(0, Math.max(0, op.length - shut)).join('') + body.slice(m[0].length);
+      }
+      x.innerHTML = body + end;
+      if (hit) { var b = refBtn(hit, refs[hit]); b.classList.add('r'); row.appendChild(b); }
+      clampToggle(row, x, hit ? refs[hit] : '');
+    };
+  }
+
+  // ── карточки из законов ──
+  // строка отличия: «Угон  УК 10.7 · до 30 мес. → УК 10.5 · 3 года»; номер нового сервера — ссылкой
+  function diffItem(r) {
+    var li = el('li', 'it df');
+    li.appendChild(el('span', 'n', '•'));
+    var x = el('span', 'x');
+    x.appendChild(el('b', '', r.label));
+    x.appendChild(document.createTextNode(' '));
+    x.appendChild(el('span', 'w', r.was));
+    x.appendChild(el('span', 'ar', '→'));
+    x.appendChild(el('b', '', r.now));
+    li.appendChild(x);
+    if (r.ref) { var b = refBtn(r.ref, r.title); b.classList.add('r'); li.appendChild(b); }
+    clampToggle(li, x, r.title);
+    selectable(li, r.label + ': было ' + r.was + ', стало ' + r.now);
+    return li;
+  }
+  function sectionCard(s) {
+    var c = el('div', 'card ' + s.id + (s.kind === 'diff' ? ' diff' : ''));
+    c.dataset.id = s.id;
+    var ed = EDITABLE[s.kind] ? secEdit(s.id) : null;
+    var h = head((ed && ed.title) || s.title, s.ref, s.refTitle);
+    if (s.id === 'pins') {
+      if (editing && editing.pins) return pinsEditor(s);
+      h.querySelector('b').textContent = pinsName() || s.title;
+    }
+    if (ed) { var mk = el('span', 'mine'); mk.innerHTML = SVG.edit; mk.title = 'Изменено вами — это уже не текст закона'; h.insertBefore(mk, h.querySelector('b').nextSibling); }
+    var act = actBox([copyBtn(), inkBtn(s.id),
+      EDITABLE[s.kind] ? iconBtn('edt', SVG.edit, 'Изменить карточку', function () { startEdit(null, s); })
+        : s.id === 'pins' ? iconBtn('edt', SVG.edit, 'Изменить: название карточки и статьи', function () { startPins(s); }) : null,
+      s.id === 'pins' ? pinsDrop(s) : null,
+      ed ? armBtn('Вернуть карточку как в законе', SVG.undo, function () {
+        putEdit(data.server, s.id, null);
+        render();
+        showTip('Карточка снова как в законе');
+      }, 'Вернуть?') : null,
+      // карточку из законов можно убрать (просьба пользователя 11.12.2026); «Мои статьи» — нет:
+      // у них свои ✕ у каждой статьи, а скрытая карточка прятала бы и новые
+      s.id !== 'pins' ? armBtn('Убрать карточку из памятки — вернуть можно значком в шапке', SVG.trash, function () {
+        if (hidden.indexOf(s.id) === -1) hidden.push(s.id);
+        saveJ(HIDE_KEY, hidden);
+        render();
+        showTip('Карточка убрана — вернуть: значок справа в шапке');
+      }) : null]);
+    h.insertBefore(act, h.querySelector('.ref'));
+    c.appendChild(h);
+    if (s.note) c.appendChild(el('div', 'note', s.note));
+    if (ed && ed.src !== mark(secHtml(s))) c.appendChild(el('div', 'note', 'Закон после вашей правки изменился — сверьте или верните карточку «как в законе»'));
+    applyInk(c, inkOf(s.id));
+    applyColor(c, colorOf(s.id));
+    if (ed) { richRows(c, ed.html, secRow(s)); return c; }
+    if (s.kind === 'order') {
+      (s.groups || []).forEach(function (g) {
+        if (g.title) c.appendChild(el('div', 'stg', g.title));
+        var ol = el('ol');
+        g.items.forEach(function (it) { ol.appendChild(item(it.n + '.', it.text, it.opt ? 'opt' : '')); });
+        c.appendChild(ol);
+      });
+    } else if (s.kind === 'list') {
+      var ol = el('ol');
+      s.items.forEach(function (it, i) { ol.appendChild(item((i + 1) + '.', it.text)); });
+      c.appendChild(ol);
+    } else if (s.kind === 'timers') {
+      var tl = el('ol');
+      s.items.forEach(function (it) { tl.appendChild(item(fmtMin(it.min), it.text, 'tm', it.ref, it.quote)); });
+      c.appendChild(tl);
+    } else if (s.kind === 'refs') {
+      var rl = el('ol');
+      s.items.forEach(function (it) { rl.appendChild(item('•', it.text, '', it.ref, it.quote)); });
+      c.appendChild(rl);
+    } else if (s.kind === 'diff') {
+      (s.groups || []).forEach(function (g) {
+        c.appendChild(el('div', 'stg', g.title));
+        var dl = el('ol');
+        g.rows.forEach(function (r) { dl.appendChild(diffItem(r)); });
+        c.appendChild(dl);
+      });
+    } else if (s.kind === 'pins') {
+      s.items.forEach(function (p) {
+        var pe = p.pin ? secEdit(pinId(p)) : null, title = (pe && pe.title) || p.title;
+        var w = el('div', 'pin' + (p.gone ? ' gone' : ''));
+        var ph = el('div', 'ph');
+        if (p.gone) { var g = el('span', 'ref gone', p.ref); g.title = 'Статьи с этим номером в базе больше нет'; ph.appendChild(g); }
+        else ph.appendChild(refBtn(p.ref, p.title));
+        ph.appendChild(el('span', 'pt', p.gone ? (title || 'нет в текущей базе') : (title || (p.text ? '' : 'Без названия'))));
+        if (pe) { var pm = el('span', 'mine'); pm.title = 'Изменено вами — только в памятке, это уже не текст закона'; ph.appendChild(pm); }
+        w.appendChild(ph);
+        var body = pe ? NF.toText(pe.html) : p.text;
+        selectable(w, p.ref + (title ? ' — ' + title : '') + (body ? '\n' + body : ''));
+        if (pe && pe.src !== mark(pinSrc(p))) w.appendChild(el('div', 'note', 'Статья в базе после вашей правки изменилась — сверьте'));
+        if (body) {
+          var px = el('div', 'px' + (pe ? ' rich' : ''), pe ? null : body);
+          if (pe) {
+            px.innerHTML = NF.canon(pe.html);
+            requestAnimationFrame(function () { px.classList.toggle('more', px.scrollHeight > px.clientHeight + 2); });
+          }
+          w.appendChild(px);
+          px.addEventListener('click', function () { if (!String(window.getSelection() || '').trim()) { w.classList.toggle('open'); keepOpen(w); } });
+          if (hud && hs.open[openKey(w)]) w.classList.add('open');
+        }
+        c.appendChild(w);
+      });
+    }
+    return c;
+  }
+
+  // ── «Мои статьи»: один карандаш и один крестик в шапке карточки (12.12.2026, просьба автора) ──
+  // Карандаш открывает всё сразу: название карточки (одно на все серверы; пусто — снова «Мои
+  // статьи»), название и текст каждой статьи. Правка — только в памятке: в избранном, в списке
+  // статей и в базе всё остаётся как было
+  function pinId(p) { return 'pin:' + p.pin.law + ':' + p.pin.num + ':' + p.pin.loc; }
+  function pinSrc(p) { return p.src || (p.title || '') + '\n' + (p.full || p.text || ''); }
+  function pinLaw(p) { return { title: p.title || '', html: NF.fromText(p.full || p.text || '') }; }
+  function pinsName() { var v = loadJ(PINT_KEY, ''); return typeof v === 'string' ? v : ''; }
+  function startPins(s) {
+    if (editing || drag || lift) return;
+    closePop();
+    editing = { id: 'pins', pins: true, server: data.server };
+    if (api.wantFocus) api.wantFocus();
+    render();
+    var c = E('cols').querySelector('.pedits');
+    if (c) c.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+  function pinsEditor(s) {
+    var c = el('div', 'card pins pedits'), h = el('div', 'ch'), name = el('input', 'ed-n'), rows = [];
+    c.dataset.id = 'pins';
+    applyColor(c, colorOf('pins'));
+    name.value = pinsName() || s.title; name.placeholder = s.title; name.maxLength = 60; name.title = 'Название карточки';
+    h.appendChild(name); c.appendChild(h);
+    function save() {
+      var v = name.value.replace(/\s+/g, ' ').trim();
+      saveJ(PINT_KEY, v === s.title ? '' : v);
+      rows.forEach(function (q) { savePin(q.p, q.f.grab()); });
+      endEdit();
+    }
+    function keys(e) {
+      if (e.key === 'Escape') { e.preventDefault(); endEdit(); }
+      else if (e.key === 'Enter' && e.ctrlKey) { e.preventDefault(); save(); }
+      else if (e.key === 'Enter' && e.target === name) { e.preventDefault(); if (rows[0]) caretEnd(rows[0].f.x); }
+    }
+    s.items.forEach(function (p) {
+      if (!p.pin) return;
+      var was = secEdit(pinId(p)), law = pinLaw(p), w = el('div', 'pin pedit'), ph = el('div', 'ph');
+      ph.appendChild(el('span', 'ref' + (p.gone ? ' gone' : ''), p.ref)).style.cursor = 'default';
+      ph.appendChild(el('span', 'sp'));
+      var f = fieldPair({ title: (was && was.title) || law.title, html: (was && was.html) || law.html }, { ph: p.title || 'Название — можно без него', max: 250 });
+      if (was) {
+        var back = el('button', 'btn', 'Как в законе');
+        back.title = 'Вернуть текст закона — сохранится по «Сохранить»';
+        back.addEventListener('click', function () { f.set(law); });
+        ph.appendChild(back);
+      }
+      w.appendChild(ph); w.appendChild(f.t); w.appendChild(f.x);
+      c.appendChild(w);
+      rows.push({ p: p, f: f });
+    });
+    var acts = el('div', 'ed-acts'), cancel = el('button', 'btn', 'Отмена'), ok = el('button', 'btn pri', 'Сохранить');
+    cancel.addEventListener('click', endEdit); ok.addEventListener('click', save);
+    acts.appendChild(cancel); acts.appendChild(ok); c.appendChild(acts);
+    var hint = el('div', 'ed-hint'); hint.innerHTML = 'Выделите текст — над ним жирный, списки и цвета<br>Ctrl+Enter — сохранить · Esc — отмена · в избранном и в базе статьи прежние';
+    c.appendChild(hint);
+    c.addEventListener('keydown', keys);
+    setTimeout(function () { if (rows[0]) caretEnd(rows[0].f.x); else name.focus(); }, 60);
+    return c;
+  }
+  // Стёрли всё или ничего не меняли — статья как в законе
+  function savePin(p, v) {
+    var law = pinLaw(p), was = secEdit(pinId(p)), t = v.title.trim();
+    if (was && t === (was.title || law.title) && v.html === was.html) return;   // эту не трогали
+    var same = (!t || t === law.title) && (!v.html || v.html === law.html);
+    putEdit(editing.server, pinId(p), same ? null : { title: t && t !== law.title ? t : '', html: v.html || law.html, src: mark(pinSrc(p)) });
+  }
+  // Крестик: одна статья — вторым нажатием, несколько — список, какую убрать
+  function pinsDrop(s) {
+    var list = s.items.filter(function (p) { return p.pin; });
+    function drop(p) {
+      putEdit(data.server, pinId(p), null);
+      if (api.act) api.act({ type: 'unpin', server: data.server, law: p.pin.law, num: p.pin.num, loc: p.pin.loc });
+    }
+    if (list.length < 2) return armBtn('Убрать статью из памятки', SVG.x, function () { if (list[0]) drop(list[0]); });
+    return iconBtn('del', SVG.x, 'Убрать статьи из памятки', function (b) {
+      var w = el('div', 'prm');
+      function row(ref, text, hard, fn) {
+        var q = el('button');
+        if (ref) q.appendChild(el('b', '', ref));
+        var tx = el('span', '', text); q.appendChild(tx);
+        q.addEventListener('click', function (e) {
+          e.stopPropagation();
+          // своя правка пропадёт вместе со статьёй — вторым нажатием
+          if (hard && !q.classList.contains('arm')) { q.classList.add('arm'); tx.textContent = hard; return; }
+          closePop(); fn();
+        });
+        w.appendChild(q);
+      }
+      list.forEach(function (p) {
+        var pe = secEdit(pinId(p));
+        row(p.ref, (pe && pe.title) || p.title || p.text || '', pe ? 'Убрать вместе с правкой?' : '', function () { drop(p); });
+      });
+      row('', 'Убрать все', 'Точно убрать все — ' + list.length + '?', function () { list.forEach(drop); });
+      openPop(b, 'pins', 'Убрать из памятки', w);
+    });
+  }
+
+  // ── свои заметки ──
+  // Оформленный текст → строки карточки: у своей заметки и у исправленной карточки из закона
+  // (deco — как показать её строку, secRow)
+  function richRows(tx, html, deco) {
+    var tpl = document.createElement('template');
+    tpl.innerHTML = NF.canon(html);
+    function line(pre, node) {
+      var hd = node.tagName === 'H3', d = el('div', deco && hd ? 'stg' : 'nl' + (hd ? ' hd' : '') + (deco ? ' it' : ''));
+      d.innerHTML = (pre ? NF.esc(pre) : '') + node.innerHTML;   // после canon: только текст, b/i/u и цвет
+      if (node.style && node.style.textAlign === 'center') d.style.textAlign = 'center';
+      var ln = pre + NF.toText('<div>' + node.innerHTML + '</div>');
+      if (ln.trim()) selectable(d, ln); else { d.classList.add('empty'); d.dataset.copy = ''; }
+      tx.appendChild(d);
+    }
+    // пункт списка — строкой как в карточках из законов: точка или номер цветом полосы
+    function list(b, lvl) {
+      var k = 0;
+      [].forEach.call(b.children, function (li) {
+        if (li.tagName !== 'LI') return;
+        k++;
+        var mark = b.tagName === 'OL' ? k + '.' : '•', own = document.createElement('div'), sub = [];
+        [].forEach.call(li.childNodes, function (q) { if (q.nodeType === 1 && (q.tagName === 'UL' || q.tagName === 'OL')) sub.push(q); else own.appendChild(q.cloneNode(true)); });
+        var row = el('div', 'it' + (deco ? '' : ' nli'));
+        if (lvl) row.style.marginLeft = (lvl * 1.3) + 'em';
+        row.appendChild(el('span', 'n', mark));
+        var x = el('span', 'x'); x.innerHTML = own.innerHTML; row.appendChild(x);
+        if (deco) deco(row, row.firstChild, x);
+        var ln = NF.toText('<div>' + own.innerHTML + '</div>');
+        if (ln.trim()) selectable(row, mark + ' ' + ln); else row.dataset.copy = '';
+        tx.appendChild(row);
+        sub.forEach(function (q) { list(q, lvl + 1); });
+      });
+    }
+    [].forEach.call(tpl.content.childNodes, function (b) {
+      if (b.nodeType !== 1) return;
+      if (b.tagName === 'UL' || b.tagName === 'OL') list(b, 0);
+      else line('', b);
+    });
+  }
+  function noteCard(n) {
+    var c = el('div', 'card own' + (n.title ? '' : ' untitled'));
+    c.dataset.id = 'n:' + n.id;
+    c.style.setProperty('--c', n.color || COLORS[0]);
+    var h = head(n.title || 'Заметка');
+    h.appendChild(actBox([copyBtn(), inkBtn('n:' + n.id),
+      iconBtn('', SVG.edit, 'Изменить', function () { startEdit(n); }),
+      armBtn('Удалить заметку', SVG.trash, function () {
+        notes = notes.filter(function (x) { return x.id !== n.id; });
+        saveJ(NOTE_KEY, notes);
+        render();
+      }, 'Удалить?')]));
+    c.appendChild(h);
+    // строки заметки — по одной, каждая копируется обычным текстом
+    // с 11.12.2026 у заметки бывает оформленный текст (html, цвет выделенного) — строки из него
+    var tx = el('div', 'ntx');
+    richRows(tx, n.html || NF.fromText(n.text || ''));
+    c.appendChild(tx);
+    tx.addEventListener('dblclick', function () { startEdit(n); });
+    applyInk(c, n.ink || '');
+    return c;
+  }
+  function editorCard() {
+    var c = el('div', 'card edit');
+    var sec = editing.sec;   // карточка из закона, а не своя заметка
+    if (sec) c.className += ' ' + sec.id;
+    c.dataset.id = sec ? sec.id : editing.id === 'new' ? 'n:new' : 'n:' + editing.id;
+    if (editing.color) c.style.setProperty('--c', editing.color);
+    editorForm(c, { ph: sec ? sec.title : 'Заголовок — можно без него', bar: true, own: !sec, hint: sec ? 'только этот сервер' : 'видна на всех серверах' });
+    return c;
+  }
+  // Название и оформленный текст — общие у заметки, карточки из закона и своих статей
+  function fieldPair(v, o) {
+    var t = el('textarea', 'ed-t'); t.rows = 1;   // длинное название видно целиком, строка одна
+    t.addEventListener('input', function () { if (/[\r\n]/.test(t.value)) t.value = t.value.replace(/\s*[\r\n]+\s*/g, ' '); tall(); });
+    function tall() { t.style.height = 'auto'; t.style.height = (t.scrollHeight + 2) + 'px'; }
+    t.placeholder = o.ph; t.maxLength = o.max || 80;
+    // текст — поле с оформлением, как в заметках (11.12.2026): выделили — над выделенным цвета
+    var x = el('div', 'ed-x');
+    x.contentEditable = 'true'; x.spellcheck = false;
+    x.dataset.ph = 'Позывные, коды рации, порядок действий, что угодно…';
+    function blank() { x.classList.toggle('blank', !x.textContent.trim() && !x.querySelector('li')); }
+    x.addEventListener('input', blank);
+    function plain(e) {
+      e.preventDefault();
+      var d = e.clipboardData || e.dataTransfer, s = d && d.getData('text/plain');
+      if (s) document.execCommand('insertText', false, String(s).replace(/\r\n?/g, '\n'));
+    }
+    x.addEventListener('paste', plain);
+    x.addEventListener('drop', plain);
+    t.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.ctrlKey) { e.preventDefault(); caretEnd(x); } });
+    function set(q) { t.value = q.title || ''; x.innerHTML = q.html || ''; blank(); requestAnimationFrame(tall); }
+    set(v);
+    return { t: t, x: x, set: set, grab: function () {
+      var h = NF.canon(x.innerHTML), tx = NF.toText(h);
+      return { title: t.value, text: tx, html: tx.trim() ? h : '' };
+    } };
+  }
+  function editorForm(c, o) {
+    var f = fieldPair({ title: editing.title, html: editing.html || NF.fromText(editing.text || '') }, o), t = f.t, x = f.x;
+    if (editing.ink) x.style.color = editing.ink;   // цвет всей карточки (значок в шапке)
+    // цвет полосы — кнопкой в ряд с «Отмена / Сохранить»; кнопки цвета текста больше нет
+    var acts = el('div', 'ed-acts');
+    var barC = el('button', 'chipc'); barC.title = 'Цвет полосы слева';
+    barC.innerHTML = '<span class="bar"></span><span>Полоса</span>';
+    function paintBar() { barC.style.setProperty('--cc', editing.color || 'var(--c)'); }
+    barC.addEventListener('click', function (e) {
+      e.stopPropagation();
+      openPop(barC, '', 'Цвет полосы', barSwatches(editing.color, function (col) {
+        editing.color = col;
+        if (col) c.style.setProperty('--c', col); else c.style.removeProperty('--c');
+        paintBar(); closePop();
+      }, o.own));
+    });
+    paintBar();
+    var cancel = el('button', 'btn', 'Отмена'), ok = el('button', 'btn pri', 'Сохранить');
+    function grab() { var v = f.grab(); editing.title = v.title; editing.text = v.text; editing.html = v.html; }
+    cancel.addEventListener('click', endEdit);
+    ok.addEventListener('click', function () { grab(); saveEdit(); });
+    if (o.bar) acts.appendChild(barC);
+    acts.appendChild(cancel); acts.appendChild(ok);
+    [t, x].forEach(function (f) {
+      f.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') { e.preventDefault(); endEdit(); }
+        else if (e.key === 'Enter' && e.ctrlKey) { e.preventDefault(); grab(); saveEdit(); }
+      });
+    });
+    c.appendChild(t); c.appendChild(x); c.appendChild(acts);
+    var hint = el('div', 'ed-hint'); hint.innerHTML = 'Выделите текст — над ним жирный, списки и цвета<br>Ctrl+Enter — сохранить · Esc — отмена · ' + o.hint;
+    c.appendChild(hint);
+    setTimeout(function () { if (editing && editing.id === 'new') t.focus(); else caretEnd(x); }, 60);
+  }
+  function caretEnd(x) {
+    x.focus();
+    var r = document.createRange(); r.selectNodeContents(x); r.collapse(false);
+    var s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+  }
+
+  // ── цвет выделенного текста — панель над выделением, как в заметках (11.12.2026) ──
+  // Цвета те же, что у заметок (INKS) + «обычный». В разметку цвет попадает только
+  // числом (NoteFmt.canon), поэтому через поле ничего, кроме текста и цвета, не пройдёт.
+  var fmtc = E('fmtc'), fsel = null;
+  (function () {
+    // жирный и списки — как у заметок: выделенные строки становятся пунктами с точкой или номером
+    [['bold', 'Ж', 'Жирный (Ctrl+B)'], ['insertUnorderedList', '•', 'Список с точками'], ['insertOrderedList', '1.', 'Нумерованный список']].forEach(function (q) {
+      var b = el('button', 'ls', q[1]); b.dataset.cmd = q[0]; b.title = q[2]; fmtc.appendChild(b);
+    });
+    fmtc.appendChild(el('span', 'sp'));
+    fmtc.appendChild(el('span', 'fa', 'A'));
+    INKS.concat([[NF.NO_COLOR, 'Обычный — как вся заметка']]).forEach(function (p) {
+      var b = el('button', p[0] === NF.NO_COLOR ? 'none' : '');
+      b.dataset.c = p[0]; b.title = p[1];
+      if (p[0] !== NF.NO_COLOR) b.style.setProperty('--dc', p[0]);
+      fmtc.appendChild(b);
+    });
+  })();
+  function edSel() {
+    var s = window.getSelection();
+    if (!s || !s.rangeCount || s.isCollapsed || !String(s).trim()) return null;
+    var an = s.anchorNode, ed = an && (an.nodeType === 1 ? an : an.parentNode);
+    ed = ed && ed.closest ? ed.closest('#cols .ed-x') : null;   // у «Моих статей» полей несколько
+    if (!ed || !ed.contains(s.anchorNode) || !ed.contains(s.focusNode)) return null;
+    return { s: s, ed: ed };
+  }
+  // цвет начала выделения — ближайший покрашенный предок
+  function selInk(r, ed) {
+    var n = r.startContainer;
+    if (n.nodeType === 3 && r.startOffset >= n.nodeValue.length && n.nextSibling) n = n.nextSibling;
+    else if (n.nodeType === 1 && n.childNodes[r.startOffset]) n = n.childNodes[r.startOffset];   // выделена строка целиком
+    while (n && n.nodeType === 1 && n.firstChild) n = n.firstChild;                                // до первой буквы
+    for (; n && n !== ed; n = n.parentNode) {
+      if (n.nodeType !== 1) continue;
+      var c = NF.hexColor(n.tagName === 'FONT' ? n.getAttribute('color') : (n.style ? n.style.color : ''));
+      if (c) return c;
+    }
+    return NF.NO_COLOR;
+  }
+  // выделено только внутри подзаголовка — он и так жирный
+  function inHead(r) { var n = r.commonAncestorContainer; n = n.nodeType === 1 ? n : n.parentNode; return !!(n && n.closest && n.closest('.ed-x h3')); }
+  function hideFmt() { fmtc.classList.remove('show'); }
+  function placeFmt() {
+    var o = edSel();
+    if (!o) { hideFmt(); return; }
+    var r = o.s.getRangeAt(0);
+    fsel = { r: r.cloneRange(), ed: o.ed };
+    var cur = selInk(r, o.ed);
+    [].forEach.call(fmtc.querySelectorAll('button'), function (b) {
+      if (b.dataset.cmd) {
+        var on = false; try { on = document.queryCommandState(b.dataset.cmd); } catch (e) {}
+        b.classList.toggle('on', on);
+        if (b.dataset.cmd === 'bold') b.disabled = inHead(r);
+      }
+      else b.classList.toggle('on', b.dataset.c === cur);
+    });
+    var rc = r.getBoundingClientRect(), w = fmtc.offsetWidth, h = fmtc.offsetHeight;
+    var px = Math.max(6, Math.min(window.innerWidth - w - 6, rc.left + rc.width / 2 - w / 2));
+    var py = rc.top - h - 7;
+    if (py < 36) py = rc.bottom + 7;   // у шапки окна — под выделенным
+    fmtc.style.left = px + 'px'; fmtc.style.top = Math.min(py, window.innerHeight - h - 6) + 'px';
+    fmtc.classList.add('show');
+  }
+  // место в тексте — числом букв от начала поля
+  function textPos(root, node, off) { var r = document.createRange(); r.setStart(root, 0); r.setEnd(node, off); return r.toString().length; }
+  function posNode(root, pos) {
+    var tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), n, last = null;
+    while ((n = tw.nextNode())) { last = n; if (pos <= n.nodeValue.length) return [n, pos]; pos -= n.nodeValue.length; }
+    return last ? [last, last.nodeValue.length] : [root, 0];
+  }
+  function paintSel(col) {
+    if (!fsel || !document.contains(fsel.ed)) return;
+    var ed = fsel.ed, s = window.getSelection();
+    ed.focus(); s.removeAllRanges(); s.addRange(fsel.r);
+    try { document.execCommand('styleWithCSS', false, false); } catch (e) {}
+    document.execCommand('foreColor', false, col);
+    // «обычный» красит служебным почти чёрным — сразу пересобрать очисткой, она его снимет
+    if (col === NF.NO_COLOR) {
+      var r0 = s.getRangeAt(0), a = textPos(ed, r0.startContainer, r0.startOffset), b = textPos(ed, r0.endContainer, r0.endOffset);
+      ed.innerHTML = NF.canon(ed.innerHTML);
+      var p = posNode(ed, a), q = posNode(ed, b), nr = document.createRange();
+      try { nr.setStart(p[0], p[1]); nr.setEnd(q[0], q[1]); s.removeAllRanges(); s.addRange(nr); } catch (e) {}
+    }
+    placeFmt();
+  }
+  document.addEventListener('selectionchange', placeFmt);
+  E('body').addEventListener('scroll', function () { if (fmtc.classList.contains('show')) placeFmt(); });
+  window.addEventListener('blur', hideFmt);
+  fmtc.addEventListener('mousedown', function (e) { e.preventDefault(); });   // выделение не теряется
+  fmtc.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+  fmtc.addEventListener('click', function (e) {
+    var b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.cmd) { cmdSel(b.dataset.cmd); return; }
+    paintSel(b.dataset.c);
+  });
+  // ── выделили текст мышью — над ним «Копировать» (11.12.2026): окно без фокуса, Ctrl+C до него не доходит ──
+  var cpyb = E('cpyb');
+  cpyb.innerHTML = SVG.copy + '<span>Копировать</span>';
+  function pageSel() {
+    var s = window.getSelection();
+    if (!s || !s.rangeCount || s.isCollapsed) return null;
+    var t = String(s).replace(/\u00a0/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+    var a = s.anchorNode, n = a && (a.nodeType === 1 ? a : a.parentNode);
+    if (!t || !n || !n.closest || !n.closest('#cols') || n.closest('.card.edit,.pedits')) return null;
+    return { s: s, t: t };
+  }
+  function hideCpy() { cpyb.classList.remove('show'); }
+  function placeCpy() {
+    var o = pageSel();
+    if (!o) { hideCpy(); return; }
+    var rc = o.s.getRangeAt(0).getBoundingClientRect(), w = cpyb.offsetWidth, h = cpyb.offsetHeight;
+    var x = Math.max(6, Math.min(window.innerWidth - w - 6, rc.left + rc.width / 2 - w / 2));
+    var y = rc.top - h - 6;
+    if (y < 36) y = rc.bottom + 6;
+    cpyb.style.left = x + 'px'; cpyb.style.top = Math.min(y, window.innerHeight - h - 6) + 'px';
+    cpyb.classList.add('show');
+  }
+  document.addEventListener('mouseup', function () { setTimeout(placeCpy, 0); });
+  document.addEventListener('selectionchange', function () { if (!pageSel()) hideCpy(); });
+  E('body').addEventListener('scroll', hideCpy);
+  cpyb.addEventListener('mousedown', function (e) { e.preventDefault(); });
+  cpyb.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+  cpyb.addEventListener('click', function () {
+    var o = pageSel(); if (!o) { hideCpy(); return; }
+    copyText(o.t, 'Выделенное скопировано');
+    window.getSelection().removeAllRanges();
+    hideCpy();
+  });
+  function cmdSel(cmd) {
+    if (!fsel || !document.contains(fsel.ed)) return;
+    var s = window.getSelection();
+    fsel.ed.focus(); s.removeAllRanges(); s.addRange(fsel.r);
+    try { document.execCommand('styleWithCSS', false, false); } catch (e) {}   // тегом <b>, а не стилем
+    document.execCommand(cmd, false, null);
+    fsel.ed.dispatchEvent(new Event('input'));
+    placeFmt();
+  }
+
+  function startEdit(n, sec) {
+    if (drag || lift) return;
+    closePop();
+    var was = sec ? secEdit(sec.id) : null;
+    editing = sec ? { id: sec.id, sec: sec, server: data.server, title: (was && was.title) || sec.title, html: (was && was.html) || secHtml(sec), color: colorOf(sec.id), ink: inkOf(sec.id) }
+      : n ? { id: n.id, title: n.title || '', text: n.text || '', html: n.html || '', color: n.color || COLORS[0], ink: n.ink || '' }
+      : { id: 'new', title: '', text: '', html: '', color: COLORS[(notes.length + 1) % COLORS.length], ink: '' };
+    // печатать можно только в окне с фокусом: берём его на время правки
+    if (api.wantFocus) api.wantFocus();
+    render();
+    var ec = E('cols').querySelector('.card.edit');
+    if (ec) ec.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+  // Стёрли всё или ничего не поменяли — карточка остаётся (становится) как в законе
+  function saveSec() {
+    var s = editing.sec, src = secHtml(s), t = String(editing.title || '').trim(), same = (!t || t === s.title) && (!editing.html || editing.html === src);
+    putEdit(editing.server, s.id, same ? null : { title: t && t !== s.title ? t : '', html: editing.html || src, src: mark(src) });
+    if (editing.color !== colorOf(s.id)) putColor(s.id, editing.color);
+    endEdit();
+  }
+  function saveEdit() {
+    if (editing.sec) { saveSec(); return; }
+    var t = String(editing.title || '').trim(), x = String(editing.text || '').replace(/\s+$/, ''), h = editing.html || '';
+    if (!t && !x.trim()) { if (editing.id !== 'new') notes = notes.filter(function (q) { return q.id !== editing.id; }); }
+    else if (editing.id === 'new') {
+      var id = Date.now().toString(36);
+      var nn = { id: id, title: t, text: x, color: editing.color };
+      if (h) nn.html = h;
+      notes.push(nn);
+      if (hs.pos['n:new']) { hs.pos['n:' + id] = hs.pos['n:new']; delete hs.pos['n:new']; saveHud(); }
+      fresh['n:' + id] = 1;
+    } else notes.forEach(function (q) { if (q.id === editing.id) { q.title = t; q.text = x; q.color = editing.color; if (h) q.html = h; else delete q.html; } });
+    saveJ(NOTE_KEY, notes);
+    endEdit();
+  }
+  function endEdit() {
+    editing = null;
+    if (hs.pos['n:new']) { delete hs.pos['n:new']; saveHud(); }
+    hideFmt();
+    if (api.releaseFocus) api.releaseFocus();
+    render();
+  }
+
+  // ── убранные карточки: значок «скрыто» в шапке и меню (11.12.2026, просьба пользователя:
+  //    строка «Убрано» внизу ленты мешала; теперь — кратко в шапке, видно по наведению) ──
+  var goneNow = [];
+  function unhide(ids) {
+    hidden = hidden.filter(function (id) { return ids.indexOf(id) === -1; });
+    saveJ(HIDE_KEY, hidden);
+    ids.forEach(function (id) { fresh[id] = 1; });
+    render();
+  }
+  function fillHid() {
+    var n = goneNow.length;
+    document.body.classList.toggle('hasgone', n > 0);
+    E('hidN').textContent = n || '';
+    E('hidBtn').title = n ? 'Убрано карточек: ' + n + ' — вернуть' : '';
+    var p = E('hidpop');
+    if (!n) { hideHid(); return; }
+    p.textContent = '';
+    p.appendChild(el('div', 'pt', 'Убрано · вернуть'));
+    goneNow.forEach(function (s) {
+      var b = el('button', 'hr');
+      b.setAttribute('role', 'menuitem');
+      var dot = el('i'), dc = { order: '--accent', miranda: '--ok', timers: '--warn', gov: '--blue', warrant: '--orange' }[s.id];
+      if (colorOf(s.id)) dot.style.setProperty('--c', colorOf(s.id));
+      else if (dc) dot.style.setProperty('--c', 'var(' + dc + ')');
+      else if (s.kind === 'diff') dot.style.setProperty('--c', '#f472b6');
+      b.appendChild(dot);
+      b.appendChild(el('span', '', ((secEdit(s.id) || {}).title) || s.title));
+      b.insertAdjacentHTML('beforeend', '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>');
+      b.title = 'Вернуть карточку в памятку';
+      b.addEventListener('click', function () { unhide([s.id]); });
+      p.appendChild(b);
+    });
+    if (n > 1) {
+      var all = el('button', 'hr all', 'Вернуть все');
+      all.addEventListener('click', function () { unhide(goneNow.map(function (s) { return s.id; })); });
+      p.appendChild(all);
+    }
+    if (p.classList.contains('show')) placeHid();
+  }
+  function placeHid() {
+    var r = E('hidBtn').getBoundingClientRect(), p = E('hidpop');
+    p.style.top = (r.bottom + 6) + 'px';
+    p.style.left = Math.max(6, Math.min(r.right - p.offsetWidth, innerWidth - p.offsetWidth - 6)) + 'px';
+  }
+  function hideHid() {
+    E('hidpop').classList.remove('show');
+    E('hidBtn').classList.remove('on');
+    E('endz').classList.remove('open');
+  }
+  E('hidBtn').addEventListener('click', function () {
+    if (E('hidpop').classList.contains('show')) { hideHid(); return; }
+    closePop();
+    E('hidpop').classList.add('show');
+    E('hidBtn').classList.add('on');
+    E('endz').classList.add('open');
+    placeHid();
+  });
+  document.addEventListener('pointerdown', function (e) {
+    if (E('hidpop').classList.contains('show') && !e.target.closest('#hidpop,#hidBtn')) hideHid();
+  });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') hideHid(); });
+
+  // ── сборка окна ──
+  function render() {
+    if (drag || lift) { pending = true; return; }
+    closePop();
+    var cols = E('cols');
+    var scroll = E('body').scrollTop;
+    cols.textContent = '';
+    var secs = (data && data.sections) || [];
+    var ttl = E('ttl');
+    ttl.textContent = 'Памятка';
+    if (data && data.serverName) ttl.appendChild(el('span', '', ' · ' + data.serverName));
+    var map = {}, def = [];
+    var gone = secs.filter(function (s) { return s.id !== 'pins' && hidden.indexOf(s.id) !== -1; });
+    secs.forEach(function (s) { if (s.id !== 'pins' && hidden.indexOf(s.id) === -1) { map[s.id] = editing && editing.sec && editing.id === s.id ? editorCard() : sectionCard(s); def.push(s.id); } });
+    notes.forEach(function (n) {
+      var id = 'n:' + n.id;
+      map[id] = editing && !editing.sec && editing.id === n.id ? editorCard() : noteCard(n);
+      def.push(id);
+    });
+    secs.forEach(function (s) { if (s.id === 'pins') { map.pins = sectionCard(s); def.push('pins'); } });
+    var ids = order ? order.filter(function (id) { return map[id]; }) : [];
+    // новое — в конец; отличия от прежнего сервера — первыми (нужны в первые дни на новом)
+    def.forEach(function (id) {
+      if (ids.indexOf(id) !== -1) return;
+      if (/^diff-/.test(id) && !(order && order.indexOf(id) !== -1)) ids.unshift(id); else ids.push(id);
+    });
+    ids.forEach(function (id) {
+      if (fresh[id]) { map[id].classList.add('fresh'); delete fresh[id]; }
+      cols.appendChild(map[id]);
+    });
+    if (editing && editing.id === 'new') cols.appendChild(editorCard());
+    // «Добавить своё» — только «+ Своё» в шапке (плитку в ленте убрали по просьбе пользователя 10.12.2026)
+    layout();
+    document.body.classList.toggle('empty', !Object.keys(map).length && !(editing && editing.id === 'new'));
+    E('empty').textContent = !data ? 'Откройте Protocol — памятка соберётся из законов выбранного сервера.'
+      : gone.length ? 'Все карточки убраны. Вернуть — значок с перечёркнутым глазом справа в шапке (наведите мышь) — или добавьте своё: «+ Своё».'
+      : 'В законах этого сервера не нашлось порядка задержания, прав и сроков. Добавьте статьи кнопкой «В памятку» или свою заметку.';
+    // убранные карточки — значок в шапке, список — в меню под ним
+    goneNow = gone;
+    fillHid();
+    E('body').scrollTop = scroll;
+  }
+
+  // ── раскладка: кладка по колонкам ──
+  // Колонок — сколько влезает (от 250 px при обычном размере текста), но не больше карточек:
+  // две карточки в широком окне — две широкие колонки. Карточка — в самую короткую колонку,
+  // поэтому порядок читается слева направо, сверху вниз.
+  var GAP = 9, MINW = 250, look;
+  function layout() {
+    var cols = E('cols');
+    var kids = [].filter.call(cols.children, function (c) { return c.classList.contains('card') && !c.classList.contains('ghost'); });
+    var W = cols.clientWidth;
+    if (!W) return;
+    if (hud) { layoutHud(kids); return; }
+    cols.style.height = '';
+    var minW = MINW * ((look && look.zoom) || 100) / 100;
+    var n = Math.max(1, Math.min(kids.length || 1, Math.floor((W + GAP) / (minW + GAP))));
+    var w = (W - GAP * (n - 1)) / n;
+    kids.forEach(function (c) { c.style.width = w + 'px'; });
+    var hs = []; for (var i = 0; i < n; i++) hs.push(0);
+    kids.forEach(function (c) {
+      var k = hs.indexOf(Math.min.apply(null, hs));
+      c.style.left = (k * (w + GAP)) + 'px';
+      c.style.top = hs[k] + 'px';
+      hs[k] += c.offsetHeight + GAP;
+    });
+    cols.style.height = Math.max(0, Math.max.apply(null, hs) - GAP) + 'px';
+  }
+  // На весь экран: у карточки своё место. Места ещё нет (первый раз, новая заметка) — свободное,
+  // от правого края влево, сверху вниз: середина и левый край (карта, чат) остаются игре.
+  function posKey(c) { return colorKey(c.dataset.id); }
+  function hit(a, b) { return a.x < b.x + b.w + 8 && b.x < a.x + a.w + 8 && a.y < b.y + b.h + 8 && b.y < a.y + a.h + 8; }
+  function layoutHud(kids) {
+    if (lift) return;
+    var W = window.innerWidth, H = window.innerHeight, dw = Math.round(290 * look.zoom / 100), put = [], rest = [], added = false;
+    var bar = E('bar');
+    bar.style.setProperty('--bx', hs.bar ? hs.bar.x : .5);
+    bar.style.setProperty('--by', hs.bar ? hs.bar.y : 0);
+    // Другое разрешение — своя расстановка: первый раз — та же по долям, но что наехало друг на
+    // друга, уходит на свободное место; вернули разрешение — вернулась и прежняя
+    // (chk — место ещё не проверено: карточки из законов приходят позже своих заметок)
+    var size = W + 'x' + H;
+    if (hs.size && hs.size !== size) {
+      if (!hs.sizes || typeof hs.sizes !== 'object') hs.sizes = {};
+      hs.sizes[hs.size] = hs.pos;
+      if (hs.sizes[size]) hs.pos = hs.sizes[size];
+      else { hs.pos = JSON.parse(JSON.stringify(hs.pos)); Object.keys(hs.pos).forEach(function (k) { hs.pos[k].chk = 1; }); }
+      delete hs.sizes[size];
+      Object.keys(hs.sizes).slice(0, -4).forEach(function (k) { delete hs.sizes[k]; });
+    }
+    if (hs.size !== size) { hs.size = size; added = true; }
+    kids.forEach(function (c) {
+      var p = hs.pos[posKey(c)];
+      c.style.width = Math.min(W - 16, (p && p.w) || dw) + 'px';
+      if (!c.querySelector('.cgrip')) { var g = el('div', 'cgrip'); g.title = 'Ширина карточки'; c.appendChild(g); }
+      if (!p) { rest.push(c); return; }
+      var r = place(c, p);
+      var bad = p.chk && data; if (bad) { delete p.chk; added = true; }
+      if (bad && put.some(function (q) { return r.x < q.x + q.w && q.x < r.x + r.w && r.y < q.y + q.h && q.y < r.y + r.h; })) rest.push(c);
+      else put.push(r);
+    });
+    var b = bar.getBoundingClientRect(); put.push({ x: b.left, y: b.top, w: b.width, h: b.height });
+    rest.forEach(function (c) {
+      var r = { w: c.offsetWidth, h: Math.min(c.offsetHeight, H - 16) }, ok = false;
+      for (r.x = W - r.w - 8; r.x >= 8 && !ok; r.x -= ok ? 0 : r.w + 8)
+        for (r.y = 8; r.y + r.h <= H - 8; r.y += 4)
+          if (!put.some(function (q) { return hit(r, q); })) { ok = true; break; }
+      var x = ok ? r.x : 40 + (put.length * 26) % 300, y = ok ? r.y : 50 + (put.length * 26) % 300;
+      var p = hs.pos[posKey(c)] = toPos(c, x, y);
+      put.push(place(c, p)); added = true;
+    });
+    if (added) saveHud();
+  }
+  function toPos(c, x, y) {
+    var W = window.innerWidth, H = window.innerHeight, was = hs.pos[posKey(c)] || {};
+    var p = { x: +(x / Math.max(1, W - c.offsetWidth)).toFixed(4), y: +(y / H).toFixed(4), z: was.z || 1 };
+    if (was.w) p.w = was.w;
+    return p;
+  }
+  // Карточка целиком на экране: раскрытый пункт или закон длиннее — приподнимется, место не забудет
+  function place(c, p) {
+    var W = window.innerWidth, H = window.innerHeight, w = c.offsetWidth, h = c.offsetHeight;
+    var x = Math.round(Math.max(0, Math.min(1, p.x)) * (W - w)), y = Math.round(Math.max(0, Math.min(p.y * H, H - h)));
+    c.style.left = x + 'px'; c.style.top = y + 'px'; c.style.zIndex = p.z || 1;
+    return { x: x, y: y, w: w, h: h };
+  }
+  // Прилипание к краям экрана и соседним карточкам — ровно без прицеливания
+  function snap(c, x, y) {
+    var W = window.innerWidth, H = window.innerHeight, w = c.offsetWidth, h = c.offsetHeight, S = 9, bx = S, by = S, ox = x, oy = y;
+    function tx(v) { var d = Math.abs(v - x); if (d < bx) { bx = d; ox = v; } }
+    function ty(v) { var d = Math.abs(v - y); if (d < by) { by = d; oy = v; } }
+    tx(8); tx(W - w - 8); ty(8); ty(H - h - 8); tx(0); tx(W - w); ty(0); ty(H - h);
+    [].forEach.call(E('cols').querySelectorAll('.card'), function (q) {
+      if (q === c) return;
+      var l = q.offsetLeft, t = q.offsetTop, qw = q.offsetWidth, qh = q.offsetHeight;
+      var nearY = y < t + qh + 40 && t < y + h + 40, nearX = x < l + qw + 40 && l < x + w + 40;
+      if (nearX) { tx(l); tx(l + qw - w); ty(t + qh + 8); ty(t - h - 8); }
+      if (nearY) { ty(t); tx(l + qw + 8); tx(l - w - 8); }
+    });
+    return { x: Math.max(0, Math.min(W - w, ox)), y: Math.max(0, Math.min(H - Math.min(h, 40), oy)) };
+  }
+  function topZ() { var z = 0; Object.keys(hs.pos).forEach(function (k) { z = Math.max(z, hs.pos[k].z || 1); }); return z + 1; }
+  function liftStart(e) {
+    var c = e.target.closest('#cols > .card');
+    if (!c || !c.dataset.id) return;
+    var g = e.target.closest('.cgrip'), h = e.target.closest('.ch');
+    // у редактора шапки нет — берётся за край вокруг полей
+    if (!g && !h && e.target !== c) return;
+    if (!g && e.target.closest('button,input,textarea,.ed-x')) return;
+    var p = hs.pos[posKey(c)] || (hs.pos[posKey(c)] = toPos(c, c.offsetLeft, c.offsetTop));
+    p.z = topZ(); c.style.zIndex = p.z;
+    closePop(); hideHid();
+    lift = { c: c, w: g ? c.offsetWidth : 0, sx: e.clientX, sy: e.clientY, x: c.offsetLeft, y: c.offsetTop, id: e.pointerId };
+    c.classList.add('lift');
+    try { c.setPointerCapture(e.pointerId); } catch (err) {}
+    e.preventDefault();
+  }
+  function liftMove(e) {
+    if (!e.buttons) { liftEnd(); return; }
+    var c = lift.c, dx = e.clientX - lift.sx, dy = e.clientY - lift.sy;
+    if (lift.w) {
+      c.style.width = Math.max(170, Math.min(window.innerWidth - lift.x - 4, lift.w + dx)) + 'px';
+      return;
+    }
+    var s = snap(c, lift.x + dx, lift.y + dy);
+    c.style.left = s.x + 'px'; c.style.top = s.y + 'px';
+  }
+  function liftEnd() {
+    if (!lift) return;
+    var L = lift, c = L.c; lift = null;
+    try { c.releasePointerCapture(L.id); } catch (err) {}
+    c.classList.remove('lift');
+    if (L.w) hs.pos[posKey(c)].w = c.offsetWidth;
+    // просто щёлкнули — место не переписывать (у приподнятой карточки оно своё)
+    if (L.w || c.offsetLeft !== L.x || c.offsetTop !== L.y) hs.pos[posKey(c)] = toPos(c, c.offsetLeft, c.offsetTop);
+    saveHud();
+    if (pending) { pending = false; render(); } else layout();
+  }
+  // ширина окна и высота карточек (раскрыли пункт, сменили размер текста) — разложить заново
+  var lay = 0;
+  function layoutSoon() { if (lay) return; lay = requestAnimationFrame(function () { lay = 0; if (!drag && !lift) layout(); }); }
+  if (window.ResizeObserver) {
+    var ro = new ResizeObserver(layoutSoon);
+    ro.observe(E('body'));
+    new MutationObserver(function () {
+      [].forEach.call(E('cols').children, function (c) { if (!c._ro) { c._ro = 1; ro.observe(c); } });
+    }).observe(E('cols'), { childList: true });
+  } else window.addEventListener('resize', layoutSoon);
+
+  // ── перетаскивание карточек ──
+  // Карточка берётся за шапку; на её месте — пунктирная рамка, сама она едет за мышью.
+  // Остальные расступаются плавно (FLIP: запомнить места, переставить, сыграть сдвиг).
+  function flip(mutate) {
+    var cards = [].slice.call(E('cols').querySelectorAll('.card:not(.holder)'));
+    var was = cards.map(function (c) { return c.getBoundingClientRect(); });
+    mutate();
+    layout();
+    cards.forEach(function (c, i) {
+      var b = c.getBoundingClientRect(), dx = was[i].left - b.left, dy = was[i].top - b.top;
+      if (!dx && !dy) return;
+      c.style.transition = 'none';
+      c.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
+      void c.offsetWidth;
+      c.style.transition = 'transform .24s cubic-bezier(.2,.8,.2,1)';
+      c.style.transform = '';
+    });
+  }
+  E('cols').addEventListener('pointerdown', function (e) {
+    if (hud) { if (e.button === 0) liftStart(e); return; }
+    if (e.button !== 0 || editing || document.body.classList.contains('nofocus')) return;
+    var h = e.target.closest && e.target.closest('.ch');
+    if (!h || e.target.closest('button,input,textarea')) return;
+    var c = h.parentNode;
+    if (!c.dataset.id) return;
+    card = { c: c, h: h, sx: e.clientX, sy: e.clientY, id: e.pointerId };
+    h.setPointerCapture(e.pointerId);
+    e.preventDefault();
+  });
+  document.addEventListener('pointermove', function (e) {
+    if (lift) { liftMove(e); return; }
+    if (!card) return;
+    if (!e.buttons) { endCardDrag(); return; }
+    if (!drag) {
+      if (Math.abs(e.clientX - card.sx) + Math.abs(e.clientY - card.sy) < 5) return;
+      var r = card.c.getBoundingClientRect();
+      var g = card.c.cloneNode(true);
+      g.classList.add('ghost'); g.classList.remove('fresh');
+      g.style.width = r.width + 'px';
+      g.style.fontSize = getComputedStyle(E('body')).fontSize;
+      document.body.appendChild(g);
+      card.c.classList.add('holder');
+      document.body.classList.add('dragging');
+      drag = { g: g, dx: e.clientX - r.left, dy: e.clientY - r.top, t: 0 };
+    }
+    drag.g.style.left = (e.clientX - drag.dx) + 'px';
+    drag.g.style.top = (e.clientY - drag.dy) + 'px';
+    // у краёв ленты — прокрутка
+    var br = E('body').getBoundingClientRect();
+    if (e.clientY < br.top + 28) E('body').scrollTop -= 14;
+    else if (e.clientY > br.bottom - 28) E('body').scrollTop += 14;
+    var now = Date.now();
+    if (now - drag.t < 140) return;   // переставили — дать раскладке устояться, иначе карточки «дрожат»
+    var t = document.elementFromPoint(e.clientX, e.clientY);
+    var over = t && t.closest ? t.closest('#cols > .card') : null;
+    if (!over || over === card.c) return;
+    var cols = E('cols');
+    var rc = over.getBoundingClientRect(), before = e.clientY < rc.top + rc.height / 2;
+    if (before ? card.c.nextSibling === over : over.nextSibling === card.c) return;
+    drag.t = now;
+    flip(function () { cols.insertBefore(card.c, before ? over : over.nextSibling); });
+  });
+  function endCardDrag() {
+    if (!card) return;
+    try { card.h.releasePointerCapture(card.id); } catch (err) {}
+    if (drag) {
+      var g = drag.g, c = card.c, r = c.getBoundingClientRect();
+      // карточка «садится» на своё место
+      g.style.transition = 'left .18s ease, top .18s ease, transform .18s ease';
+      g.style.left = r.left + 'px'; g.style.top = r.top + 'px'; g.style.transform = 'none';
+      setTimeout(function () { g.remove(); c.classList.remove('holder'); }, 180);
+      order = [].map.call(E('cols').querySelectorAll('#cols > .card'), function (x) { return x.dataset.id; })
+        .filter(function (id) { return id && id !== 'n:new'; });
+      saveJ(ORDER_KEY, order);
+      document.body.classList.remove('dragging');
+      drag = null;
+      if (pending) { pending = false; setTimeout(render, 200); }
+    }
+    card = null;
+  }
+  document.addEventListener('pointerup', function () { liftEnd(); endCardDrag(); });
+  document.addEventListener('pointercancel', function () { liftEnd(); endCardDrag(); });
+
+  // ── данные ──
+  render();
+  if (api.onData) api.onData(function (d) {
+    data = d;
+    if (editing) { pending = true; return; }   // не стирать недописанную заметку
+    render();
+  });
+  if (api.ready) api.ready();
+  // Заметки, порядок или вид поменяли в другом окне (вторая копия окна не бывает, но «Сбросить всё» — бывает)
+  window.addEventListener('storage', function (e) {
+    if (e.key === NOTE_KEY || e.key === ORDER_KEY || e.key === INK_KEY || e.key === HIDE_KEY || e.key === COLOR_KEY || e.key === EDIT_KEY || e.key === HUD_KEY || e.key === null) {
+      loadHud();
+      colors = loadObj(COLOR_KEY); edits = loadObj(EDIT_KEY);
+      hidden = loadJ(HIDE_KEY, []); if (!Array.isArray(hidden)) hidden = [];
+      inks = loadJ(INK_KEY, {}); if (!inks || typeof inks !== 'object') inks = {};
+      notes = loadJ(NOTE_KEY, []); if (!Array.isArray(notes)) notes = [];
+      order = loadJ(ORDER_KEY, null); if (!Array.isArray(order)) order = null;
+      if (!editing) render();
+    }
+  });
+
+  // ── «Фокус игры»: окно сквозное, служебного не видно ──
+  var nofoc = false;
+  FocusMark.setup(function () { return { radius: 13 }; });
+  if (api.onNoFocus) api.onNoFocus(function (v) {
+    document.body.classList.toggle('nofocus', v);
+    nofoc = v; FocusMark.set(v && !hud);     // на весь экран — только полоска у верхнего края экрана (focus_tab.js)
+    thr = null;   // main.js заново решил, чья мышь
+    if (v) { wdrag = null; size = null; liftEnd(); endCardDrag(); }
+  });
+
+  // ── перенос окна за шапку ──
+  var wdrag = null;
+  E('bar').addEventListener('pointerdown', function (e) {
+    if (e.button !== 0 || (e.target.closest && e.target.closest('button,input'))) return;
+    wdrag = { sx: e.screenX, sy: e.screenY, first: true, x: E('bar').getBoundingClientRect().left, y: E('bar').offsetTop };
+    E('bar').setPointerCapture(e.pointerId);
+  });
+  E('bar').addEventListener('pointermove', function (e) {
+    if (!wdrag || !api.move) return;
+    if (!e.buttons) { wdrag = null; return; }
+    if (hud) {
+      var b = E('bar'), W = window.innerWidth - 16 - b.offsetWidth, H = window.innerHeight - 48;
+      hs.bar = { x: Math.max(0, Math.min(1, (wdrag.x - 8 + e.screenX - wdrag.sx) / Math.max(1, W))), y: Math.max(0, Math.min(1, (wdrag.y - 8 + e.screenY - wdrag.sy) / H)) };
+      layout(); saveHud();
+      return;
+    }
+    api.move(e.screenX - wdrag.sx, e.screenY - wdrag.sy, wdrag.first);
+    wdrag.first = false;
+  });
+  function endWDrag(e) { if (!wdrag) return; wdrag = null; try { E('bar').releasePointerCapture(e.pointerId); } catch (err) {} }
+  E('bar').addEventListener('pointerup', endWDrag);
+  E('bar').addEventListener('pointercancel', endWDrag);
+
+  // ── размер за угол ──
+  var grip = document.querySelector('.grip');
+  grip.addEventListener('pointerdown', function (e) {
+    if (e.button !== 0) return;
+    size = { sx: e.screenX, sy: e.screenY, first: true };
+    grip.setPointerCapture(e.pointerId);
+    e.preventDefault();
+  });
+  grip.addEventListener('pointermove', function (e) {
+    if (!size || !api.resize) return;
+    if (!e.buttons) { size = null; return; }
+    api.resize(e.screenX - size.sx, e.screenY - size.sy, size.first);
+    size.first = false;
+  });
+  function endSize(e) { if (!size) return; size = null; try { grip.releasePointerCapture(e.pointerId); } catch (err) {} }
+  grip.addEventListener('pointerup', endSize);
+  grip.addEventListener('pointercancel', endSize);
+
+  // ── вид: прозрачность фона и размер текста ──
+  look = { bga: 94, zoom: 100 };
+  var sv = loadJ(LOOK_KEY, null);
+  if (sv) { look.bga = sv.bga || 94; look.zoom = sv.zoom || 100; }
+  function applyLook(save) {
+    look.bga = Math.max(35, Math.min(100, look.bga));
+    look.zoom = Math.max(80, Math.min(150, look.zoom));
+    document.documentElement.style.setProperty('--bga', (look.bga / 100).toFixed(2));
+    document.documentElement.style.setProperty('--zoom', (look.zoom / 100).toFixed(2));
+    E('opacity').min = hud ? 0 : 35;
+    E('opacity').value = hud ? hs.bga : look.bga;
+    document.documentElement.style.setProperty('--hbga', (hs.bga / 100).toFixed(2));
+    document.documentElement.style.setProperty('--hline', Math.min(.1, hs.bga / 400).toFixed(3));
+    document.body.classList.toggle('thin', hs.bga < 60);
+    E('zMinus').disabled = look.zoom <= 80; E('zPlus').disabled = look.zoom >= 150;
+    if (save) saveJ(LOOK_KEY, look);
+    layoutSoon();
+  }
+  applyLook(false);
+  E('opacity').addEventListener('input', function () { if (hud) { hs.bga = Number(E('opacity').value); saveHud(); applyLook(false); } else { look.bga = Number(E('opacity').value); applyLook(true); } });
+  // пока тянут ползунок, кнопки не прячутся, даже если мышь ушла с края
+  E('opacity').addEventListener('pointerdown', function () { E('endz').classList.add('pin'); });
+  document.addEventListener('pointerup', function () { E('endz').classList.remove('pin'); });
+  E('zMinus').addEventListener('click', function () { look.zoom -= 10; applyLook(true); });
+  E('zPlus').addEventListener('click', function () { look.zoom += 10; applyLook(true); });
+
+  // ── «На весь экран»: включение, чья мышь ──
+  var TILE = '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h7v9H4zM15 4h5v5h-5zM15 13h5v7h-5zM4 17h7v3H4z"/></svg>', thr = null;
+  function paintHud() {
+    document.body.classList.toggle('hud', hud);
+    E('hudTile').innerHTML = TILE + 'Разложить';
+  }
+  function setHud(v) {
+    liftEnd(); endCardDrag(); hideHid(); closePop();
+    hud = v; thr = null; FocusMark.set(nofoc && !hud);
+    [].forEach.call(E('cols').children, function (c) { c.style.zIndex = ''; });
+    if (v && !hs.seen) {
+      hs.seen = 1; saveHud();
+      setTimeout(function () { showTip('Карточки тащите за заголовок, ширина — за правый край. Чтобы играть — «Фокус игры»', 7000); }, 400);
+    }
+    // до 16.12.2026 была кнопка «Закрепить»: у кого карточки закреплены — сказать один раз, что теперь вместо неё
+    if (v && hs.fixed != null) {
+      var was = hs.fixed; delete hs.fixed; saveHud();
+      if (was) setTimeout(function () { showTip('«Закрепить» больше нет. Чтобы мышь была у игры, включите «Фокус игры»', 9000); }, 1200);
+    }
+    paintHud(); applyLook(false); render();
+  }
+  if (location.hash === '#hud') setHud(true); else paintHud();
+  if (api.onHud) api.onHud(function (v) { if (v !== hud) setHud(v); });
+  // Первое открытие: вид, законы и фокус пришли (memo-nofocus — последним) и разложены — показывать
+  var told = false;
+  if (api.onNoFocus && api.painted) api.onNoFocus(function () {
+    if (told) return; told = true;
+    layout();                                   // полоса прокрутки появилась — ширина чуть другая
+    var once = function () { if (once) { once = null; api.painted(); } };
+    // скрытому окну Chromium кадры даёт не всегда — поэтому и по времени
+    requestAnimationFrame(function () { setTimeout(function () { if (once) once(); }, 30); });
+    setTimeout(function () { if (once) once(); }, 120);
+  });
+  E('hudBtn').addEventListener('click', function () { if (api.hud) api.hud(true); });
+  E('hudWin').addEventListener('click', function () { if (api.hud) api.hud(false); });
+  // вторым нажатием: расставленное руками жалко терять от случайного щелчка
+  E('hudTile').addEventListener('click', function () {
+    var b = E('hudTile');
+    if (!b._arm) { b._arm = setTimeout(function () { b._arm = 0; paintHud(); }, 3000); b.textContent = 'Точно?'; return; }
+    clearTimeout(b._arm); b._arm = 0;
+    hs.pos = {}; saveHud(); paintHud(); layout();
+  });
+  var MINE = '#bar,#hidpop,#cpop.show,#fmtc.show,#cpyb.show,#cols > .card';
+  function whose(on) { if (hud && api.through && thr !== on) { thr = on; api.through(on); } }
+  document.addEventListener('mousemove', function (e) {
+    if (!hud) return;
+    if (lift || wdrag || (e.buttons && thr === false)) return;   // тащат или выделяют — не отпускать посреди жеста
+    var t = document.elementFromPoint(e.clientX, e.clientY);
+    whose(!(t && t.closest(MINE)));
+  });
+  document.addEventListener('mouseleave', function () { if (!lift && !wdrag) whose(true); });
+  window.addEventListener('resize', function () { if (hud) layoutSoon(); });
+
+  E('addBtn').addEventListener('click', function () { startEdit(null); });
+  E('closeBtn').addEventListener('click', function () { if (editing) { editing = null; if (api.releaseFocus) api.releaseFocus(); render(); } if (api.hide) api.hide(); });
+})();
+</script>
+</body>
+</html>

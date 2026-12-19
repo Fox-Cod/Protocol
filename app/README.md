@@ -58,20 +58,24 @@ npm run dist       # собрать dist/Protocol.exe (portable, один фай
 | `lumen.html` | весь интерфейс одним файлом: React 18 + `htm`, без сборщика (не JSX, а шаблонные строки, стиль ES5) |
 | `ai_engine.js`, `ai_prompts.js`, `ai_client.js` | путь вопроса к ИИ: оглавление законов → нужные главы + поиск BM25 → ответ → сверка номеров статей с базой |
 | `law_loader.js` | загрузка законов: скачанная база из профиля, иначе встроенная `data/` |
-| `ai-overlay.html` | быстрый ИИ поверх игры (Alt+Q) |
-| `scene-overlay.html` | окно Bodycam поверх игры |
-| `voice_brain.js`, `voice_procedure.js` | разбор сцены задержания: этапы, права, сроки, вопросы адвоката — по процессуальному кодексу сервера |
+| `windows/ai-overlay.html` | быстрый ИИ поверх игры (Alt+Q) |
+| `windows/scene-overlay.html` | окно Bodycam поверх игры |
+| `bodycam/voice_brain.js`, `bodycam/voice_procedure.js` | разбор сцены задержания: этапы, права, сроки, вопросы адвоката — по процессуальному кодексу сервера |
 | `voice/` | служба распознавания речи на Python (GigaAM / Whisper, различение голосов) |
-| `bodycam_install.js`, `bodycam-manifest.json` | установка среды распознавания по кнопке во вкладке Bodycam |
-| `update_apply.js` | подмена `Protocol.exe` при автообновлении (с проверкой SHA-256) |
-| `sticker.html`, `note_format.js` | заметки поверх экрана и их оформление (очистка HTML) |
-| `screen-pick.html`, `screen_ocr.js` | «Статья с экрана» (Alt+X): выделить текст на экране → OCR Windows → статьи |
-| `video_time.js` | тайм-коды Bodycam во времени видео: длительность mp4/mkv из заголовка файла |
-| `voice_known.js` | знакомые голоса напарников (отпечатки голоса, только на этом ПК) |
-| `data_sets.js` | какие наборы базы устарели — по отпечаткам SHA-256 |
-| `diag.js` | «Отчёт о проблеме»: сбор сведений и вычистка путей и адресов |
-| `live_bg.js`, `appear.js` | живой фон (WebGL 2, эксперимент) и плавное появление элементов |
-| `portable_cleanup.js` | уборка старых распаковок быстрого запуска |
+| `bodycam/bodycam_install.js`, `bodycam/bodycam-manifest.json` | установка среды распознавания по кнопке во вкладке Bodycam |
+| `system/update_apply.js` | подмена `Protocol.exe` при автообновлении (с проверкой SHA-256) |
+| `windows/sticker.html`, `ui/note_format.js` | заметки поверх экрана и их оформление (очистка HTML) |
+| `windows/screen-pick.html`, `system/screen_ocr.js` | «Статья с экрана» (Alt+X): выделить текст на экране → OCR Windows → статьи |
+| `bodycam/video_time.js` | тайм-коды Bodycam во времени видео: длительность mp4/mkv из заголовка файла |
+| `bodycam/voice_known.js` | знакомые голоса напарников (отпечатки голоса, только на этом ПК) |
+| `windows/memo.html`, `laws/memo_data.js` | памятка офицера поверх игры (Alt+M) |
+| `windows/subs.html`, `subs/` | субтитры игры (Alt+Y) |
+| `laws/report_calc.js`, `laws/server_diff.js` | подсчёт срока, залога и штрафа в рапорте; отличия законов двух серверов |
+| `search/` | поиск живыми словами: фразы игроков и поиск по смыслу |
+| `system/data_sets.js` | какие наборы базы устарели — по отпечаткам SHA-256 |
+| `system/diag.js` | «Отчёт о проблеме»: сбор сведений и вычистка путей и адресов |
+| `ui/live_bg.js`, `ui/appear.js` | живой фон (WebGL 2, эксперимент) и плавное появление элементов |
+| `system/portable_cleanup.js` | уборка старых распаковок быстрого запуска |
 | `data/` | встроенная база законов всех серверов (`{server}.json` + `manifest.json`) |
 | `vendor/` | React, ReactDOM, htm — подключаются без сборщика |
 | `test/` | проверки (см. ниже) |
@@ -116,6 +120,11 @@ npm run test:overlay     # окно Bodycam поверх игры (Electron)
 npm run test:focus       # режим «Фокус игры» (Electron)
 npm run test:focusback   # возврат фокуса в игру (Electron)
 npm run test:video       # тайм-коды для видео
+npm run test:speech      # речь своими словами и фразы-ловушки
+npm run test:subs        # субтитры игры: строки, сетка, статьи в речи
+npm run test:memo        # памятка офицера (Electron)
+npm run test:report      # срок, залог и штраф в рапорте
+npm run test:save        # сохранённое переживает обрыв программы (Electron)
 npm run test:data        # свежесть наборов базы
 npm run test:portable    # обёртка Protocol.exe и кэш распаковки
 npm test                 # качество поиска статей: эталонные наборы и все 19 серверов

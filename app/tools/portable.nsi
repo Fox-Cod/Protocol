@@ -119,18 +119,38 @@ Function prepare
 	Call complete
 	${If} $1 != 1
 	${AndIf} ${FileExists} "$dir\*.*"
-		ClearErrors
-		Rename "$dir" "$dir.old$2"
-		${IfNot} ${Errors}
-			RMDir /r "$dir.old$2"
-		${EndIf}
+		; антивирус или только что закрытая копия держат папку доли секунды — до четырёх попыток
+		${For} $6 1 4
+			ClearErrors
+			Rename "$dir" "$dir.old$2"
+			${IfNot} ${Errors}
+				RMDir /r "$dir.old$2"
+				${Break}
+			${EndIf}
+			Sleep 250
+		${Next}
 	${EndIf}
-	ClearErrors
-	Rename "$tmp" "$dir"
-	${If} ${Errors}
-		; другая копия успела первой — её распаковка готова, наша лишняя
+	; только что распакованное проверяет антивирус, и переименование на миг не даётся: без
+	; повтора запуск шёл из «.part», а следующий распаковывал всё заново (16.12.2026)
+	${For} $6 1 4
+		ClearErrors
+		Rename "$tmp" "$dir"
+		StrCpy $7 0
+		${If} ${Errors}
+			StrCpy $7 1
+		${EndIf}
+		${If} $7 == 0
+			${Break}
+		${EndIf}
 		StrCpy $0 $dir
 		Call complete
+		${If} $1 == 1
+			${Break}
+		${EndIf}
+		Sleep 250
+	${Next}
+	${If} $7 == 1
+		; другая копия успела первой — её распаковка готова, наша лишняя
 		${If} $1 == 1
 			RMDir /r "$tmp"
 		${Else}

@@ -10,6 +10,14 @@
  *   root/models/speaker/  модель голосов
  *   root/installed.json   отметка «установлено» — пишется ПОСЛЕДНЕЙ
  *
+ * Среда ОДНА на Bodycam, «Субтитры игры» и голосовой вопрос (12.12.2026): поставили ради
+ * субтитров — Bodycam уже работает, и наоборот; второй раз ничего не качается. Части:
+ *   wheels.base     — нужно всем: GigaAM, голоса, звук (~0,15 ГБ на диске);
+ *   wheels.whisper  — только если выбрана модель Whisper (~0,17 ГБ);
+ *   wheels.cuda     — ускорение NVIDIA, только для Whisper (~2 ГБ).
+ * Чего не хватает, видно по самим пакетам на диске, а не по номеру в отметке: среда
+ * прежних версий (всё сразу) обновления не требует.
+ *
  * Правила, на которых держится надёжность:
  *   - каждый скачанный файл сверяется по sha256 из списка, иначе удаляется;
  *   - скачивание своё и с докачкой: прерванный файл лежит как .part и
@@ -19,7 +27,9 @@
  *     (--no-index) и только из уже проверенных файлов; без кэша
  *     (--no-cache-dir) — за пределами папки Bodycam ничего не остаётся;
  *   - пока нет installed.json, Bodycam не установлен — недоустановка
- *     не выдаёт себя за готовую.
+ *     не выдаёт себя за готовую;
+ *   - добавление к рабочей среде её не ломает: отметка снимается, только когда
+ *     пакеты правда переставляются, а отмена и обрыв сети возвращают как было.
  *
  * Модуль не знает про окна Electron: его проверяют обычным node
  * (test/bodycam_install_test.js).
@@ -72,9 +82,13 @@ function freeSpace(dir) {
   try { const s = fs.statfsSync(d); return s.bavail * s.bsize; } catch (e) { return null; }
 }
 
+// Whisper — все модели, кроме GigaAM: им нужны свои пакеты (wheels.whisper).
+const isWhisper = (id) => !/^gigaam/.test(String(id));
+const whisperWheels = (m) => (m.wheels && m.wheels.whisper) || [];
+
 /**
- * Что скачать. cuda — ставить ли библиотеки для NVIDIA; models — какие
- * модели речи. Возвращает список файлов и сколько их всего.
+ * Что скачать с нуля. cuda — библиотеки NVIDIA (они только для Whisper, поэтому тянут и его
+ * пакеты); models — какие модели речи. Список файлов и сколько их всего.
  */
 function plan(m, opts) {
   const o = opts || {};
@@ -83,6 +97,7 @@ function plan(m, opts) {
   add('python', 'Python ' + m.python.version, m.python, ['downloads', m.python.file]);
   add('pip', 'pip', m.pip, ['downloads', m.pip.file]);
   for (const w of m.wheels.base) add('wheel', w.name, w, ['downloads', w.file]);
+  if (o.cuda || o.whisper || (o.models || []).some(isWhisper)) for (const w of whisperWheels(m)) add('wheel', w.name, w, ['downloads', w.file]);
   if (o.cuda) for (const w of m.wheels.cuda) add('cuda', w.name, w, ['downloads', w.file]);
   add('speaker', 'модель голосов', m.speaker, ['models', 'speaker', m.speaker.file]);
   for (const id of o.models || []) {
@@ -91,6 +106,49 @@ function plan(m, opts) {
     for (const f of mm.files) add('model', id, f, ['models', id, f.path]);
   }
   return { items, bytes: items.reduce((s, x) => s + x.size, 0) };
+}
+
+/**
+ * То же, но только недостающее в этой папке. inPlace — Python той же версии уже стоит:
+ * качаются и ставятся лишь пакеты, которых нет. Что у среды уже было (модели Whisper,
+ * ускорение), учитывается: переустановка ради субтитров их не теряет.
+ */
+function planFor(root, m, opts) {
+  const o = opts || {};
+  const prev = readMark(root);
+  const inPlace = !!(prev && prev.python === m.python.version && fs.existsSync(pythonExe(root)));
+  const keep = ((prev && prev.models) || []).filter((id) => m.models[id] && modelReady(root, m, id));
+  const cuda = o.cuda == null ? !!(prev && prev.cuda) : !!o.cuda;
+  const p = plan(m, { cuda, models: o.models || [], whisper: keep.some(isWhisper) });
+  const exists = (it) => { try { const n = fs.statSync(path.join(root, ...it.dest)).size; return variants(it).some((v) => v.size === n); } catch (e) { return false; } };
+  if (inPlace) {
+    const have = installedDists(root);
+    p.items = p.items.filter((it) => it.kind !== 'python' &&
+      !((it.kind === 'wheel' || it.kind === 'cuda') && have.has(distKey(it.name, it.version))));
+    if (!p.items.some((it) => it.kind === 'wheel' || it.kind === 'cuda')) p.items = p.items.filter((it) => it.kind !== 'pip');
+    p.bytes = p.items.reduce((s, x) => s + x.size, 0);
+  }
+  // сколько правда придётся скачать: модели, уже лежащие целиком, — нет
+  const dl = p.items.filter((it) => !exists(it)).reduce((s, x) => s + x.size, 0);
+  return { items: p.items, bytes: p.bytes, dl, prev, inPlace, keep, cuda };
+}
+
+/** Чего среде не хватает для модели id: 'python' | 'packages' | 'model' | '' (всё на месте). */
+function lacks(root, m, id) {
+  const mark = readMark(root);
+  if (!mark || !fs.existsSync(pythonExe(root))) return 'python';
+  if (m && m.wheels) {
+    const have = installedDists(root);
+    const need = m.wheels.base.concat(isWhisper(id) ? whisperWheels(m) : []);
+    if (!need.every((w) => have.has(distKey(w.name, w.version)))) return 'packages';
+  }
+  return modelReady(root, m, id) ? '' : 'model';
+}
+
+/** Стоят ли пакеты Whisper (хоть часть — для «Убрать»). */
+function whisperBytes(root, m) {
+  const names = whisperWheels(m).map((w) => w.name);
+  return distsOf(root, names).reduce((s, d) => s + recordFiles(root, d).reduce((a, f) => { try { return a + fs.statSync(f).size; } catch (e) { return a; } }, 0), 0);
 }
 
 /**
@@ -107,29 +165,92 @@ function modelReady(root, m, id) {
 
 // Имя пакета так, как его пишет pip в папке *.dist-info: «onnx-asr» → «onnx_asr».
 const distKey = (name, ver) => String(name).toLowerCase().replace(/[-_.]+/g, '_') + '-' + ver;
-/** Пакеты, уже стоящие в Python установки: «имя-версия». */
+/** Пакеты, уже стоящие в Python установки: «имя-версия». RECORD pip пишет последним: без него пакет недоставлен. */
 function installedDists(root) {
   const out = new Set();
+  const site = path.join(pyDir(root), 'Lib', 'site-packages');
   let list = [];
-  try { list = fs.readdirSync(path.join(pyDir(root), 'Lib', 'site-packages')); } catch (e) { return out; }
+  try { list = fs.readdirSync(site); } catch (e) { return out; }
   for (const d of list) {
-    const m = /^(.+)-([^-]+)\.dist-info$/.exec(d);
-    if (m) out.add(distKey(m[1], m[2]));
+    const m = /^([^~].*)-([^-]+)\.dist-info$/.exec(d);
+    if (m && fs.existsSync(path.join(site, d, 'RECORD'))) out.add(distKey(m[1], m[2]));
   }
   return out;
 }
+
+// Папки *.dist-info пакетов с такими именами, любой версии.
+function distsOf(root, names) {
+  const want = new Set(names.map((n) => distKey(n, '')));
+  let list = [];
+  try { list = fs.readdirSync(path.join(pyDir(root), 'Lib', 'site-packages')); } catch (e) { return []; }
+  return list.filter((d) => { const m = /^(.+)-([^-]+)\.dist-info$/.exec(d); return m && want.has(distKey(m[1], '')); });
+}
+// Файлы пакета по его RECORD — только внутри папки Python этой установки.
+function recordFiles(root, dist) {
+  const site = path.join(pyDir(root), 'Lib', 'site-packages'), base = path.resolve(pyDir(root)) + path.sep;
+  let text = '';
+  try { text = fs.readFileSync(path.join(site, dist, 'RECORD'), 'utf8'); } catch (e) { return []; }
+  return text.split(/\r?\n/).map((l) => { const q = /^"((?:[^"]|"")*)"/.exec(l); return q ? q[1].replace(/""/g, '"') : l.split(',')[0]; })
+    .filter(Boolean).map((f) => path.resolve(site, f)).filter((f) => f.startsWith(base));
+}
+/**
+ * Снять пакеты без pip и без сети: файлы — по списку RECORD, который пишет сам pip.
+ * Чужого не трогает: у каждого пакета свой список.
+ */
+function dropWheels(root, names) {
+  const site = path.join(pyDir(root), 'Lib', 'site-packages');
+  let freed = 0;
+  // «~…» — начатое и прерванное удаление: пакет уже не считается стоящим, pip поставит его заново
+  for (const d of fs.existsSync(site) ? fs.readdirSync(site).filter((x) => /^~protocol-/.test(x)) : []) fs.rmSync(path.join(site, d), { recursive: true, force: true });
+  for (const d of distsOf(root, names)) {
+    const dirs = new Set();
+    const files = recordFiles(root, d), gone = path.join(site, '~protocol-' + d);
+    try { freed += fs.statSync(path.join(site, d, 'RECORD')).size; } catch (e) {}
+    fs.renameSync(path.join(site, d), gone);
+    for (const f of files) {
+      try { freed += fs.statSync(f).size; } catch (e) { continue; }
+      fs.rmSync(f, { force: true, maxRetries: 3, retryDelay: 200 });
+      for (let p = path.dirname(f); p.length > site.length && p.startsWith(site); p = path.dirname(p)) {
+        if (path.basename(p) !== '__pycache__') dirs.add(p);
+        const c = path.join(p, '__pycache__');              // байт-код, написанный уже при работе
+        if (fs.existsSync(c) && !fs.readdirSync(p).some((x) => x.endsWith('.py'))) fs.rmSync(c, { recursive: true, force: true });
+      }
+    }
+    fs.rmSync(gone, { recursive: true, force: true });
+    [...dirs].sort((a, b) => b.length - a.length).forEach((p) => { try { fs.rmdirSync(p); } catch (e) {} });   // только пустые
+  }
+  return freed;
+}
+
+/** Убрать пакеты Whisper и ускорение NVIDIA: GigaAM, субтитры и Alt+V работают без них. */
+function dropWhisper(root, m) {
+  const mark = readMark(root);
+  if (!mark) throw new Error('среда не установлена');
+  const left = (mark.models || []).filter((id) => isWhisper(id) && modelReady(root, m, id));
+  if (left.length) throw new Error('сначала удалите модели Whisper: ' + left.join(', '));
+  // ускорение снимается первым, и отметка о нём — сразу: прерванное не соврёт, что оно стоит
+  fs.writeFileSync(path.join(root, MARK), JSON.stringify(Object.assign(mark, { cuda: false }), null, 1));
+  return dropWheels(root, m.wheels.cuda.map((w) => w.name)) + dropWheels(root, whisperWheels(m).map((w) => w.name));
+}
+
+/** Недокачанное прошлых попыток: сколько лежит и убрать. */
+const leftoverBytes = (root) => dirBytes(dlDir(root));
+function dropLeftover(root) { const n = leftoverBytes(root); fs.rmSync(dlDir(root), { recursive: true, force: true, maxRetries: 3 }); return n; }
 
 /** Что стоит сейчас. */
 function status(root, m) {
   const mark = readMark(root);
   const models = mark ? (mark.models || []).filter((id) => modelReady(root, m, id)) : [];
+  const need = !mark || !m || !m.wheels ? '' : lacks(root, m, models.find(isWhisper) || 'gigaam-v3');
   return {
     installed: !!(mark && fs.existsSync(pythonExe(root))),
     version: mark ? mark.version : 0,
-    needsUpdate: !!(mark && m && mark.version !== m.version),
+    needsUpdate: !!mark && (need === 'packages' || need === 'python'),
     cuda: !!(mark && mark.cuda),
     models,
     bytes: dirBytes(root),
+    whisper: mark && m && m.wheels ? whisperBytes(root, m) : 0,
+    leftover: leftoverBytes(root),
   };
 }
 
@@ -241,36 +362,35 @@ function run(file, args, opts) {
 // for Windows, если он раньше в PATH, zip не понимает.
 const TAR = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
 
+// Колёса ставит pip, запущенный из своего колеса, без сети и кэша.
+async function pipInstall(root, m, items, signal) {
+  const wheels = items.filter((it) => it.kind === 'wheel' || it.kind === 'cuda').map((it) => path.join(root, ...it.dest));
+  if (!wheels.length) return;
+  await run(pythonExe(root), [path.join(dlDir(root), m.pip.file, 'pip'), 'install', '--no-index', '--no-deps',
+    '--disable-pip-version-check', '--no-warn-script-location', '--no-cache-dir', ...wheels], { signal, cwd: pyDir(root) });
+}
+
 /**
- * Поставить Python и пакеты, скачать модели. onProgress({ phase, name,
+ * Поставить среду или добавить к ней недостающее. onProgress({ phase, name,
  * done, total }) — phase: download | unpack | install | done.
- * opts: { cuda, models: [id], signal }.
+ * opts: { cuda, models: [id], signal }. cuda не задан — как было.
+ *
+ * Python той же версии уже стоит — качаются и ставятся только пакеты, которых нет; Python
+ * не трогается (иначе ради одного пакета в 30 КБ каждый перекачивал бы всю среду).
+ * cuda: false у стоявшего ускорения — библиотеки снимаются.
  */
 async function install(root, m, opts) {
   const o = opts || {};
   const onProgress = o.onProgress || (() => {});
   const signal = o.signal;
-  const p = plan(m, o);
   fs.mkdirSync(root, { recursive: true });
-  const prev = readMark(root);
-  // Обновление на месте. Python той же версии — качаются и ставятся только
-  // пакеты, которых в установке нет; Python не трогается. Иначе ради одного
-  // нового пакета (onnx_asr для GigaAM, 30 КБ) каждый перекачивал бы всю
-  // среду — 1,4 ГБ с CUDA. Так же добавляется и убирается ускорение NVIDIA
-  // (выбор пользователя в настройках): добавить — докачать библиотеки CUDA,
-  // убрать — снять их pip-ом. Пакеты, убранные из списка, остаются: мешать
-  // им нечему.
-  const inPlace = !!(prev && prev.python === m.python.version && fs.existsSync(pythonExe(root)));
-  const dropCuda = inPlace && !!prev.cuda && !o.cuda;
-  if (inPlace) {
-    const have = installedDists(root);
-    p.items = p.items.filter((it) => it.kind !== 'python' &&
-      !((it.kind === 'wheel' || it.kind === 'cuda') && have.has(distKey(it.name, it.version))));
-    if (!dropCuda && !p.items.some((it) => it.kind === 'wheel' || it.kind === 'cuda')) p.items = p.items.filter((it) => it.kind !== 'pip');
-    p.bytes = p.items.reduce((s2, x) => s2 + x.size, 0);
-  }
-  // отметку убираем в начале: прерванная установка не должна выглядеть готовой
-  fs.rmSync(path.join(root, MARK), { force: true });
+  const p = planFor(root, m, o);
+  const prev = p.prev, inPlace = p.inPlace;
+  const mark = path.join(root, MARK);
+  // С чистого листа отметки нет до самого конца. На месте она остаётся, пока идёт
+  // скачивание: раньше отменённое добавление ускорения (1,4 ГБ) превращало рабочий
+  // Bodycam в «не установлен», и всё ставилось заново.
+  if (!inPlace) fs.rmSync(mark, { force: true });
 
   let done = 0;
   for (const it of p.items) {
@@ -283,65 +403,49 @@ async function install(root, m, opts) {
 
   // Python — с чистого листа: старые пакеты другой версии не должны мешаться
   if (!inPlace) {
-  onProgress({ phase: 'unpack', name: 'Python', done, total: p.bytes });
-  fs.rmSync(pyDir(root), { recursive: true, force: true });
-  fs.mkdirSync(pyDir(root), { recursive: true });
-  await run(TAR, ['-xf', path.join(dlDir(root), m.python.file), '-C', pyDir(root)], { signal });
-  // Встраиваемый Python видит только то, что перечислено в pythonXY._pth.
-  // Добавляем site-packages и включаем site — иначе пакеты не импортируются.
-  const pth = fs.readdirSync(pyDir(root)).find((f) => /^python\d+\._pth$/.test(f));
-  if (!pth) throw new Error('в архиве Python нет ._pth — не тот архив');
-  const zipName = pth.replace('._pth', '.zip');
-  fs.writeFileSync(path.join(pyDir(root), pth), [zipName, '.', 'Lib\\site-packages', 'import site', ''].join('\r\n'));
-  fs.mkdirSync(path.join(pyDir(root), 'Lib', 'site-packages'), { recursive: true });
+    onProgress({ phase: 'unpack', name: 'Python', done, total: p.bytes });
+    fs.rmSync(pyDir(root), { recursive: true, force: true });
+    fs.mkdirSync(pyDir(root), { recursive: true });
+    await run(TAR, ['-xf', path.join(dlDir(root), m.python.file), '-C', pyDir(root)], { signal });
+    // Встраиваемый Python видит только то, что перечислено в pythonXY._pth.
+    // Добавляем site-packages и включаем site — иначе пакеты не импортируются.
+    const pth = fs.readdirSync(pyDir(root)).find((f) => /^python\d+\._pth$/.test(f));
+    if (!pth) throw new Error('в архиве Python нет ._pth — не тот архив');
+    const zipName = pth.replace('._pth', '.zip');
+    fs.writeFileSync(path.join(pyDir(root), pth), [zipName, '.', 'Lib\\site-packages', 'import site', ''].join('\r\n'));
+    fs.mkdirSync(path.join(pyDir(root), 'Lib', 'site-packages'), { recursive: true });
   }
 
-  // pip прямо из своего колеса, без сети: ставит только скачанное и проверенное
   onProgress({ phase: 'install', name: 'пакеты', done, total: p.bytes });
-  const wheels = p.items.filter((it) => it.kind === 'wheel' || it.kind === 'cuda').map((it) => path.join(root, ...it.dest));
-  if (wheels.length) {
-    await run(pythonExe(root), [path.join(dlDir(root), m.pip.file, 'pip'), 'install', '--no-index', '--no-deps',
-      '--disable-pip-version-check', '--no-warn-script-location', '--no-cache-dir', ...wheels], { signal, cwd: pyDir(root) });
-  }
-  if (dropCuda) {
+  // Пакет меняет версию — его файлы на миг разобраны: отметку снимаем до удачи. Только
+  // добавление нового рабочую среду не задевает.
+  const swap = inPlace && distsOf(root, p.items.filter((it) => it.kind === 'wheel' || it.kind === 'cuda').map((it) => it.name)).length > 0;
+  if (swap) fs.rmSync(mark, { force: true });
+  await pipInstall(root, m, p.items, signal);
+  if (inPlace && prev.cuda && !p.cuda) {
     // ускорение больше не нужно — библиотеки CUDA (~2 ГБ на диске) снимаем
     onProgress({ phase: 'install', name: 'убираю ускорение NVIDIA', done, total: p.bytes });
-    const names = m.wheels.cuda.map((w) => w.name);
-    if (names.length) {
-      await run(pythonExe(root), [path.join(dlDir(root), m.pip.file, 'pip'), 'uninstall', '-y',
-        '--disable-pip-version-check', ...names], { signal, cwd: pyDir(root) });
-    }
+    dropWheels(root, m.wheels.cuda.map((w) => w.name));
   }
 
   const models = Array.from(new Set([...(prev && prev.models || []), ...(o.models || [])]))
     .filter((id) => modelReady(root, m, id));
-  fs.writeFileSync(path.join(root, MARK), JSON.stringify({
-    version: m.version, cuda: !!o.cuda, python: m.python.version, models, date: new Date().toISOString(),
+  fs.writeFileSync(mark, JSON.stringify({
+    version: m.version, cuda: p.cuda, python: m.python.version, models, date: new Date().toISOString(),
   }, null, 1));
-  // скачанные колёса и архив больше не нужны — это ~1,4 ГБ
+  // скачанные колёса и архив больше не нужны — это до 1,4 ГБ
   fs.rmSync(dlDir(root), { recursive: true, force: true });
   onProgress({ phase: 'done', name: '', done: p.bytes, total: p.bytes });
   return status(root, m);
 }
 
-/** Докачать ещё одну модель к готовой установке. */
+/** Докачать ещё одну модель к готовой установке — вместе с её пакетами, если их ещё нет. */
 async function addModel(root, m, id, opts) {
+  if (!m.models[id]) throw new Error('нет такой модели в списке: ' + id);
   const o = opts || {};
-  const mm = m.models[id];
-  if (!mm) throw new Error('нет такой модели в списке: ' + id);
-  const total = mm.files.reduce((s, f) => s + f.size, 0);
-  let done = 0;
-  for (const f of mm.files) {
-    await fetchFile({ name: id, url: f.url, mirror: f.mirror, size: f.size, sha256: f.sha256 }, path.join(modelDir(root, id), f.path), (n) => {
-      done += n;
-      (o.onProgress || (() => {}))({ phase: 'download', name: id, done, total });
-    }, o.signal, o.onNote || ((t) => console.log('bodycam: ' + t)));
-  }
-  const mark = readMark(root);
-  if (mark) {
-    mark.models = Array.from(new Set([...(mark.models || []), id]));
-    fs.writeFileSync(path.join(root, MARK), JSON.stringify(mark, null, 1));
-  }
+  if (!readMark(root)) throw new Error('среда распознавания не установлена');
+  await install(root, m, { models: [id], signal: o.signal, onNote: o.onNote,
+    onProgress: (p) => (o.onProgress || (() => {}))(Object.assign({}, p, p.phase === 'download' ? { name: id } : {})) });
 }
 
 /** Удалить одну модель речи. */
@@ -371,6 +475,6 @@ function remove(root) {
 }
 
 module.exports = {
-  plan, status, install, addModel, removeModel, remove, freeSpace, modelReady,
-  pythonExe, modelDir, speakerFile, fetchFile, sha256File, MARK, installedDists,
+  plan, planFor, lacks, status, install, addModel, removeModel, remove, freeSpace, modelReady, isWhisper,
+  dropWhisper, dropWheels, dropLeftover, pythonExe, modelDir, speakerFile, fetchFile, sha256File, MARK, installedDists,
 };
