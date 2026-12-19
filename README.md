@@ -15,7 +15,7 @@
 [![Windows](https://img.shields.io/badge/Windows-10%20|%2011-2d2d38?style=for-the-badge&logo=windows&logoColor=white)](../../releases/latest)
 <br/>
 [![Лицензия GPL-3.0](https://img.shields.io/badge/GPL--3.0-открытый_код-2d2d38?style=for-the-badge&logo=github&logoColor=white)](LICENSE)
-[![Проверка VirusTotal](https://img.shields.io/badge/VirusTotal-проверить_Protocol.exe-2d2d38?style=for-the-badge&logo=virustotal&logoColor=white)](https://www.virustotal.com/gui/file/dae84e7688dc6d662d747d5acc17a8d6490f44c9d4b4d522afa16f7c69cbc05c)
+[![Проверка VirusTotal](https://img.shields.io/badge/VirusTotal-проверить_Protocol.exe-2d2d38?style=for-the-badge&logo=virustotal&logoColor=white)](https://www.virustotal.com/gui/file/9b685a01d43482fb29c656cfa413f4d783e1470d329945cdc383d2a55ebcb0de)
 
 <br/>
 
