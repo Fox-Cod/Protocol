@@ -164,8 +164,39 @@
   .sr.sem b{color:var(--ink)}
   .sr i{font:500 11px/1.4 'Inter',sans-serif;font-style:normal;color:#f6cf86;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
   .snone{font:600 12px/1.5 'Inter',sans-serif;color:var(--ink2);margin:0 2px 8px}
+  /* «Реплика» (голос персонажа, 22.12.2026): Tab — режим; три реплики ИИ, щелчок или ↑↓ Enter — сказать */
+  #modeBtn{-webkit-app-region:no-drag;flex:none;margin-top:2px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.05);color:var(--muted);
+    border-radius:999px;padding:4px 9px;font:700 10px/1 'Inter',sans-serif;cursor:pointer;white-space:nowrap}
+  #modeBtn:hover{color:var(--ink)}
+  #modeBtn.hide{display:none}
+  #panel.pmode #modeBtn{border-color:rgba(255,143,196,.55);background:rgba(255,143,196,.14);color:#ffc7e1}
+  #panel.pmode #srv{display:none}
+  #panel.pmode #spark{color:#ff8fc4}
+  .tk{display:flex;align-items:center;gap:8px;margin:2px 2px 8px;font:700 12px/1.4 'Inter',sans-serif;color:#9ff0c8}
+  .tk.think{color:#c4bbff}
+  .tk.say{color:#ffc29c}
+  .tkd{flex:none;width:8px;height:8px;border-radius:50%;background:#4ee0a0}
+  .tk.think .tkd{background:#8b7dff}
+  .tk.say .tkd{background:#ff8a4c}
+  .tk.listen .tkd{animation:blink 1.4s ease-in-out infinite}
+  .tkq{margin-left:auto;font:600 10.5px/1 'Inter',sans-serif;color:var(--muted)}
+  .tklog{display:flex;flex-direction:column;gap:4px;margin-bottom:9px}
+  .tkl{font:500 12px/1.45 'Inter',sans-serif;color:var(--ink2);padding:5px 9px;border-radius:9px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.06)}
+  .tkl i{font-style:normal;font-weight:700;color:var(--muted);margin-right:6px}
+  .tkl.me{color:var(--ink);background:rgba(255,143,196,.08);border-color:rgba(255,143,196,.28)}
+  .tkl.me i{color:#ffc7e1}
+  .tkw{font:500 12px/1.55 'Inter',sans-serif;color:var(--ink2);padding:10px 12px;border-radius:11px;border:1px solid rgba(242,181,69,.45);background:rgba(242,181,69,.08)}
+  .beta{display:inline-block;vertical-align:1px;font:800 8px/1 'Inter',sans-serif;letter-spacing:.06em;color:#e0a24e;border:1px solid rgba(224,162,78,.55);border-radius:4px;padding:2px 4px}
+  .tkw b{display:block;color:var(--ink);font-weight:800;margin-bottom:4px}
+  .tkr{display:block;margin:6px 0;font-weight:700;color:#f6cf86}
+  .tkr.sm{font:600 11px/1.45 'Inter',sans-serif;margin:0 2px 4px}
+  .tkb{margin-top:8px;color:var(--muted);font-size:11.5px}
+  .tkon{-webkit-app-region:no-drag;border:0;background:none;padding:0;color:#ffc7e1;font:inherit;font-weight:700;cursor:pointer;text-decoration:underline dotted}
+  .pst{font:600 11.5px/1.5 'Inter',sans-serif;color:var(--ink2);margin:2px 2px 6px}
+  .pst.game{color:#9ff0c8}
+  .pst.local{color:#f6cf86}
   @media (prefers-reduced-motion:reduce){#closeBtn,input[type=range]{transition:none}}
-  @media (prefers-reduced-motion:reduce){#spark.busy,.think i,.card,.listen .dot{animation:none}}
+  @media (prefers-reduced-motion:reduce){#spark.busy,.think i,.card,.listen .dot,.tkd{animation:none}}
 </style>
 </head>
 <body>
@@ -175,6 +206,7 @@
   <div id="top">
     <span id="spark">✦</span>
     <textarea id="q" rows="1" placeholder="Номер статьи или что случилось…"></textarea>
+    <button id="modeBtn" class="hide" title="Tab — переключить: законы или реплика персонажа"></button>
     <span id="srv" title="Ответ — по законам этого сервера"></span>
     <button id="closeBtn" title="Скрыть (Esc)">✕</button>
     <span class="hot" id="topHot"></span>
@@ -200,6 +232,15 @@ window.addEventListener('DOMContentLoaded', function () {
   var q = E('q'), body = E('body'), spark = E('spark'), opacity = E('opacity');
   var busy = false, lastAnswer = '';
   var EXAMPLES = ['угон машины', 'напал на сотрудника полиции', 'какой порядок задержания', 'что такое соучастие'];
+  // режим «Реплика»: есть, только если в Protocol описан персонаж (общий localStorage)
+  var mode = 'law', pres = null, pAudio = { ctx: null, src: null };
+  // «Разговор ИИ» (23.12.2026): думает главное окно, здесь — состояние и ход; talkWarn — показано предупреждение
+  var talk = { on: false, phase: 'off' }, talkWarn = false;
+  function persona() { try { return JSON.parse(localStorage.getItem('lumenPersona') || '{}') || {}; } catch (e) { return {}; } }
+  function personaBio() { var b = persona().bio; return !!(b && typeof b.text === 'string' && b.text.trim()); }
+  // «Реплика» есть, как только стоит голос (eng пишет главное окно) или описан персонаж; описание нужно только ИИ (23.12.2026)
+  // «Реплика» — пока стоит голос: Enter говорит написанное (придумывание вариантов убрано 23.12.2026, решение автора)
+  function personaOn() { var c = persona(); return c.eng === 'live' || c.eng === 'fast'; }
 
   function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
 
@@ -224,6 +265,7 @@ window.addEventListener('DOMContentLoaded', function () {
   // ИИ выключен в настройках Protocol — окно только ищет (общий localStorage с приложением)
   function aiOn() { try { return localStorage.getItem('lumenAI') !== '0'; } catch (e) { return true; } }
   function idle() {
+    if (mode === 'persona') { personaIdle(); return; }
     fbHide();
     body.innerHTML = '<div class="lead">Начните печатать — номер статьи или что случилось: статьи появятся сразу, без ИИ.'
       + (aiOn() ? ' Нужно объяснение — <kbd>Enter</kbd>спросить ИИ.' : '')
@@ -264,7 +306,8 @@ window.addEventListener('DOMContentLoaded', function () {
   function resetForInput() {
     q.value = ''; grow();
     busy = false; spark.className = '';
-    sres = null; sel = -1;
+    sres = null; sel = -1; pres = null; talkWarn = false;
+    modeUi();
     if (window._askTimer) { clearTimeout(window._askTimer); window._askTimer = null; }
     idle();
     setTimeout(function () { q.focus(); }, 30);
@@ -346,6 +389,7 @@ window.addEventListener('DOMContentLoaded', function () {
       if (!r || !r.ok) { error((r && r.error) || 'Не получилось распознать.'); return; }
       if (!r.text) { error('Не разобрал слов — нажмите ' + keyText(micKey) + ' и повторите.'); return; }
       q.value = r.text; grow();
+      if (mode === 'persona') { pSay(r.text); return; }   // «Реплика»: сказанное голосом — голосом персонажа
       if (aiOn()) send(); else doSearch();   // ИИ выключен — голосом тоже ищем
     }).catch(function () { spark.className = ''; error('Нет связи с приложением.'); });
   }
@@ -414,11 +458,15 @@ window.addEventListener('DOMContentLoaded', function () {
   // выбора Enter спрашивает ИИ, а если ИИ выключен — открывает первую.
   var sid = 0, sres = null, sel = -1, sTimer = null;
   function doSearch() {
+    if (mode === 'persona') return;
     var t = q.value.trim();
     if (!t) { sres = null; sel = -1; if (!busy) idle(); return; }
     if (api.search) api.search({ id: ++sid, text: t });
   }
-  q.addEventListener('input', function () { clearTimeout(sTimer); sTimer = setTimeout(doSearch, 90); });
+  q.addEventListener('input', function () {
+    if (mode === 'persona') return;              // «Реплика»: Enter скажет написанное, поиска нет
+    clearTimeout(sTimer); sTimer = setTimeout(doSearch, 90);
+  });
   function renderSearch() {
     var r = sres || {}, items = r.items || [], ai = r.ai !== false && aiOn();
     spark.className = '';
@@ -439,6 +487,12 @@ window.addEventListener('DOMContentLoaded', function () {
     sres = r; sel = -1; renderSearch();
   });
   q.addEventListener('keydown', function (e) {
+    if (e.key === 'Tab' && !e.altKey && !e.ctrlKey) {
+      e.preventDefault();
+      if (personaOn() || mode === 'persona') setMode(mode === 'persona' ? 'law' : 'persona');
+      return;
+    }
+    if (mode === 'persona') { personaKey(e); return; }
     var items = (sres && sres.items) || [];
     if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && items.length && !busy) {
       e.preventDefault();
@@ -455,6 +509,7 @@ window.addEventListener('DOMContentLoaded', function () {
   });
 
   body.addEventListener('click', function (e) {
+    if (e.target.closest('[data-talk]')) { talkKey(); setTimeout(function () { q.focus(); }, 20); return; }
     var ex = e.target.closest('[data-ex]');
     if (ex) { q.value = ex.getAttribute('data-ex'); grow(); doSearch(); return; }
     if (e.target.closest('[data-ask]')) { send(); return; }
@@ -579,6 +634,159 @@ window.addEventListener('DOMContentLoaded', function () {
     fit();
   }
   if (api.onAskResult) api.onAskResult(showResult);
+
+  // ── «Реплика» ────────────────────────────────────────────────────────────
+  E('modeBtn').addEventListener('click', function () { setMode(mode === 'persona' ? 'law' : 'persona'); setTimeout(function () { q.focus(); }, 20); });
+  function modeUi() {
+    var on = personaOn(), b = E('modeBtn');
+    if (!on && mode === 'persona') mode = 'law';
+    b.className = on ? '' : 'hide';
+    b.textContent = mode === 'persona' ? 'Реплика · Tab' : 'Законы · Tab';
+    E('panel').classList.toggle('pmode', mode === 'persona');
+    q.placeholder = mode === 'persona' ? 'Что сказать? Enter — в игру' : 'Номер статьи или что случилось…';
+    // внизу — модель, которая сейчас работает: в «Реплике» — голос, иначе — ИИ ответов
+    var am = E('aimodel'), c = persona();
+    if (!am.dataset.ai) { am.dataset.ai = am.textContent; am.dataset.aiTitle = am.title; }
+    am.textContent = mode === 'persona' ? (c.eng === 'live' ? 'Живой · Qwen3-TTS' : 'Быстрый · Silero') : am.dataset.ai;
+    am.title = mode === 'persona' ? 'Голос персонажа — модель выбирается в Protocol → Voice → «Alt+Q в игре говорит»' : am.dataset.aiTitle;
+  }
+  function setMode(m) {
+    mode = m === 'persona' && personaOn() ? 'persona' : 'law';
+    try { localStorage.setItem('overlay_mode', mode); } catch (e) {}
+    busy = false; spark.className = ''; sres = null; sel = -1; pres = null; talkWarn = false;
+    modeUi();
+    if (q.value.trim() && mode === 'law') doSearch(); else idle();
+  }
+  function personaIdle() { renderPersona(); }
+  function personaKey(e) {
+    if (e.key !== 'Enter' || e.shiftKey) return;
+    e.preventDefault();
+    if (e.ctrlKey) { talkKey(); return; }
+    var t = q.value.trim(); if (t) pSay(t);
+  }
+  // Ctrl+Enter: разговор ИИ. Первый раз — предупреждение об ответственности, второй Ctrl+Enter — согласие
+  function talkKey() {
+    if (!api.talkToggle) return;
+    pres = null;                                  // прошлое «Сказано в игру» к разговору не относится
+    if (talk.on) { talkWarn = false; api.talkToggle({ on: false }); return; }
+    var ack = false; try { ack = localStorage.getItem('lumenTalkAck') === '1'; } catch (e) {}
+    if (!ack && !talkWarn) { talkWarn = true; renderPersona(); return; }
+    if (talkWarn) { try { localStorage.setItem('lumenTalkAck', '1'); } catch (e) {} talkWarn = false; }
+    talk = { on: true, phase: 'start' };
+    renderPersona();
+    api.talkToggle({ on: true });
+  }
+  var TALK_PH = { start: 'запускаю распознавание…', listen: 'слушаю', think: 'думаю…', say: 'говорю' };
+  function talkHtml() {
+    if (talkWarn) return '<div class="tkw"><b>Разговор ИИ <span class="beta">BETA</span></b>ИИ будет слушать собеседников и сам отвечать им голосом персонажа — без вашей проверки.'
+      + '<span class="tkr">Игроки должны знать, что с ними говорит ИИ. Сообщить им об этом — ваша обязанность и ваша ответственность.</span>'
+      + 'Рацию для этого выберите в Protocol → Voice → «Рация в игре»: «Открытый микрофон» или «Нажимать за меня» — с другими режимами каждую реплику придётся открывать клавишей самому.'
+      + '<div class="tkb"><kbd>Ctrl+Enter</kbd>понятно, включить · <kbd>Esc</kbd>отмена</div></div>';
+    var c = persona(), b = c.bio || {};
+    if (!talk.on) {
+      return (talk.phase === 'error' && talk.error ? '<div class="pst local">⚠ ' + esc(talk.error) + '</div>' : '')
+        + '<div class="lead"><kbd>Ctrl+Enter</kbd>— <button class="tkon" data-talk="1">разговор ИИ</button>: персонаж сам отвечает собеседникам по ходу разговора.'
+        + (personaBio() ? '' : ' Нужно описание персонажа: Protocol → Voice.') + '</div>';
+    }
+    var me = talk.name || b.name || 'Персонаж';
+    var log = (talk.log || []).map(function (x) {
+      return '<div class="tkl ' + (x.who === 'me' ? 'me' : 'them') + '"><i>' + esc(x.who === 'me' ? me : x.spk) + '</i>' + esc(x.t) + '</div>';
+    }).join('');
+    return '<div class="tk ' + esc(talk.phase || '') + '"><span class="tkd"></span><b>Разговор ИИ <span class="beta">BETA</span> · ' + esc(TALK_PH[talk.phase] || '') + '</b>'
+      + (talk.quota ? '<span class="tkq" title="Ответов ИИ на сегодня">' + talk.quota.left + ' из ' + talk.quota.max + '</span>' : '') + '</div>'
+      + (talk.error ? '<div class="pst local">⚠ ' + esc(talk.error) + '</div>' : '')
+      + (log ? '<div class="tklog">' + log + '</div>' : '<div class="lead">Пока тихо — ИИ ответит, когда к персонажу обратятся.</div>')
+      + '<div class="lead"><kbd>Ctrl+Enter</kbd>выключить · <kbd>Enter</kbd>сказать своё</div>'
+      + '<div class="tkr sm">Игроки должны знать, что с ними говорит ИИ, — сообщить им должны вы.</div>';
+  }
+  function renderPersona() {
+    fbHide();
+    var p = pres || {}, c = persona(), b = c.bio || {};
+    var h = p.status && !talkWarn ? '<div class="pst ' + (p.where || '') + '">' + esc(p.status) + '</div>' : '';
+    if (!talk.on && !talkWarn) {
+      h += '<div class="lead">Голос ' + esc(b.name ? b.name : 'персонажа') + ': напишите, что сказать, — <kbd>Enter</kbd>скажет как написано. '
+        + (micKey ? 'Или <kbd>' + esc(keyText(micKey)) + '</kbd>— скажите сами, персонаж повторит своим голосом.' : '') + '</div>'
+        + (c.eng === 'live' ? '<div class="lead">Говорит «Живой»: в игре фраза может готовиться полминуты и дольше.</div>' : '')
+        + (p.status ? '' : '<div class="lead">Звучит в игре через «В голосовой чат игры» — ' + esc(pttLead()) + '</div>');
+    }
+    body.innerHTML = h + talkHtml();
+    fit();
+  }
+  function pStatus(text, where) {
+    if (!pres) pres = {};
+    pres.status = text; pres.where = where;
+    renderPersona();
+  }
+  function talkUpdate(st) {
+    if (!st || typeof st !== 'object') return;
+    talk = st;
+    if (talk.on) talkWarn = false;
+    if (mode === 'persona') renderPersona();
+  }
+  if (api.onTalkStatus) api.onTalkStatus(talkUpdate);
+  if (api.talkGet) api.talkGet().then(talkUpdate).catch(function () {});
+  function b64buf(s) { var bin = atob(s), buf = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i); return buf.buffer; }
+  function playLocal(wav) {
+    if (pAudio.src) { try { pAudio.src.stop(); } catch (e) {} pAudio.src = null; }
+    if (!pAudio.ctx) pAudio.ctx = new AudioContext();
+    var ctx = pAudio.ctx;
+    return ctx.resume().then(function () { return ctx.decodeAudioData(b64buf(wav)); }).then(function (ab) {
+      var s = ctx.createBufferSource(); s.buffer = ab; s.connect(ctx.destination); pAudio.src = s; s.start();
+    });
+  }
+  // Рация в игре — режим выбирают на странице Voice (lumenPersona.mic.ptt); когда держать клавишу, подскажет полоска вверху экрана
+  function pttCfg() { var m = persona().mic || {}; return { mode: m.ptt || 'hint', key: m.pttKey || 'N' }; }
+  function pttLead() {
+    var p = pttCfg();
+    return p.mode === 'toggle' ? 'рация «по нажатию»: включите ' + p.key + ' в игре один раз.'
+      : p.mode === 'wait' ? 'фраза ждёт, пока вы зажмёте ' + p.key + ' в игре.'
+      : p.mode === 'press' ? 'клавишу ' + p.key + ' зажмёт Protocol, пока звучит фраза.'
+      : 'когда зажать ' + p.key + ', подскажет полоска вверху экрана.';
+  }
+  function pttSaying() {
+    var p = pttCfg();
+    return p.mode === 'toggle' ? 'Озвучиваю в игру…'
+      : p.mode === 'wait' ? 'Зажмите ' + p.key + ' в игре — фраза начнётся'
+      : p.mode === 'press' ? 'Озвучиваю в игру — ' + p.key + ' держит Protocol, в чат не пишите'
+      : 'Зажмите ' + p.key + ' — фраза через секунду';
+  }
+  // Сказать: в игру, если виртуальный микрофон готов; иначе — только себе, с подсказкой
+  function pSay(text) {
+    if (!text || !api.personaSay) return;
+    var c = persona();
+    // модель и голос решает страница «Голос персонажа» (lumenPersona.eng / lvoice)
+    var live = c.eng === 'live';
+    var args = live ? { engine: 'live', voice: c.lvoice || 'f20' } : { speaker: c.voice || 'eugene', rate: c.rate || 'medium', pitch: c.pitch || 'medium' };
+    var go = function (game) {
+      // «Живой» готовит фразу секунды — сначала приготовить, потом в игру (когда держать рацию, скажет режим рации)
+      if (game && live && !go.ready) {
+        pStatus('Готовлю фразу «Живым»… рацию пока не держите (в игре — до минуты)', 'local');
+        api.personaSay(Object.assign({ text: text, prep: true }, args)).then(function (r) {
+          if (!r || !r.ok) { pStatus('⚠ ' + ((r && r.error) || 'не получилось'), 'local'); return; }
+          go.ready = true;
+          go(true);
+        }).catch(function (e) { pStatus('⚠ ' + String((e && e.message) || e), 'local'); });
+        return;
+      }
+      pStatus(game ? pttSaying() : 'Озвучиваю…', game ? 'game' : 'local');
+      // фокус — в игру сразу: рацию в игре держат, пока звучит
+      if (game && focusBack() && api.returnFocus && document.hasFocus()) api.returnFocus();
+      api.personaSay(Object.assign({ text: text, to: game ? 'game' : undefined }, args)).then(function (r) {
+        if (!r || !r.ok) { if (!(r && r.stopped)) pStatus('⚠ ' + ((r && r.error) || 'не прозвучало'), 'local'); return; }
+        if (game) { pStatus('Сказано в игру', 'game'); if (api.personaAsk) api.personaAsk({ said: text }); return; }
+        return playLocal(r.wav).then(function () {
+          pStatus('Прозвучало только у вас — в игру: Protocol → Voice → «В голосовой чат игры»', 'local');
+        });
+      }).catch(function (e) { pStatus('⚠ ' + String((e && e.message) || e), 'local'); });
+    };
+    if (api.personaMicState) api.personaMicState().then(function (st) { go(!!(st && st.ready)); }).catch(function () { go(false); });
+    else go(false);
+  }
+  document.addEventListener('visibilitychange', function () { if (document.hidden && pAudio.src) { try { pAudio.src.stop(); } catch (e) {} pAudio.src = null; } });
+  window.addEventListener('storage', function (e) { if (e.key === 'lumenPersona') modeUi(); });
+  try { if (localStorage.getItem('overlay_mode') === 'persona') mode = 'persona'; } catch (e) {}
+  modeUi();
+  if (mode === 'persona') idle();
 
   function send() {
     var text = q.value.trim();

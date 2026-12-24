@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'" />
+<title>Protocol — рация</title>
+<style>
+  /* Окошко рации (23.12.2026, Voice — «Рация в игре»): вверху экрана, мышь и фокус не берёт.
+     Как окна поверх игры: сплошной тёмный фон, тонкая рамка, без свечения и градиентов; цвет — смысл:
+     жёлтый — «зажмите», фиолетовый — «держите, персонаж говорит», зелёный — «отпустите». */
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; font-family: 'Inter', 'Segoe UI', system-ui, sans-serif; -webkit-user-select: none; user-select: none; }
+  #p { position: absolute; left: 8px; right: 8px; top: 6px; height: 56px; box-sizing: border-box; display: flex; align-items: center; gap: 12px;
+       padding: 0 16px 0 10px; border-radius: 14px; background: #16161f; border: 1px solid rgba(255,255,255,.09); color: #f2f0f8;
+       opacity: 0; transform: translateY(-8px) scale(.97); transition: opacity .18s, transform .22s cubic-bezier(.2,.8,.2,1); overflow: hidden; --c: #e6b422; }
+  #p.on { opacity: 1; transform: none; }
+  #k { flex: none; min-width: 38px; height: 38px; padding: 0 8px; box-sizing: border-box; border-radius: 10px; display: grid; place-items: center;
+       border: 1.5px solid var(--c); border-bottom-width: 4px; color: var(--c); font: 800 15px/1 'Inter', 'Segoe UI', sans-serif; white-space: nowrap; transition: color .2s, border-color .2s, background .2s, transform .12s; }
+  #p.hold #k { background: var(--c); color: #16161f; transform: translateY(2px); border-bottom-width: 1.5px; }
+  #p.ask #k { animation: tap 1s ease-in-out infinite; }
+  @keyframes tap { 0%, 100% { transform: none; } 45% { transform: translateY(2px); border-bottom-width: 1.5px; } }
+  #t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+  #t b { font: 750 14px/1.15 'Inter', 'Segoe UI', sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #t i { font: 500 11.5px/1.2 'Inter', 'Segoe UI', sans-serif; font-style: normal; color: #9a98ad; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #bar { position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: var(--c); transform-origin: left; transform: scaleX(0); }
+  @media (prefers-reduced-motion: reduce) { #p, #k { transition: none; } #p.ask #k { animation: none; } }
+</style>
+</head>
+<body>
+<div id="p"><span id="k">N</span><span id="t"><b id="tt"></b><i id="ts"></i></span><span id="bar"></span></div>
+<script>
+'use strict';
+var P = document.getElementById('p'), K = document.getElementById('k'), TT = document.getElementById('tt'), TS = document.getElementById('ts'), BAR = document.getElementById('bar');
+var anim = null;
+function bar(from, to, ms) {
+  if (anim) { anim.cancel(); anim = null; }
+  BAR.style.transform = 'scaleX(' + from + ')';
+  if (ms > 0) anim = BAR.animate([{ transform: 'scaleX(' + from + ')' }, { transform: 'scaleX(' + to + ')' }], { duration: ms, easing: 'linear', fill: 'forwards' });
+}
+function secs(s) { s = Math.max(1, Math.round(s)); return s + ' с'; }
+var C = { amber: '#e6b422', violet: '#9b7bff', green: '#3fbf7f', grey: '#74728b' };
+window.pttAPI.onShow(function (d) {
+  var key = String(d.key || 'N'), ph = d.phase;
+  K.textContent = key;
+  P.className = '';
+  var col = C.amber, title = '', sub = '';
+  if (ph === 'hide') { P.className = ''; bar(0, 0, 0); return; }
+  if (ph === 'ready') { title = 'Зажмите ' + key; sub = 'фраза через секунду'; P.className = 'on ask'; bar(1, 0, d.lead || 1000); }
+  else if (ph === 'wait') { title = 'Зажмите ' + key + ' — фраза начнётся'; sub = 'жду до ' + secs((d.max || 20000) / 1000); P.className = 'on ask'; bar(1, 0, d.max || 20000); }
+  else if (ph === 'talk') { col = C.violet; title = 'Держите ' + key; sub = 'персонаж говорит · ' + secs(d.sec || 1); P.className = 'on hold'; bar(0, 1, (d.sec || 1) * 1000); }
+  else if (ph === 'press') { col = C.violet; title = 'Protocol держит ' + key; sub = 'персонаж говорит · ' + secs(d.sec || 1) + ' · не пишите в чат'; P.className = 'on hold'; bar(0, 1, (d.sec || 1) * 1000 + 400); }
+  else if (ph === 'done') { col = C.green; title = 'Отпустите ' + key; sub = 'фраза прозвучала'; P.className = 'on'; bar(1, 1, 0); }
+  else if (ph === 'cut') { col = C.grey; title = 'Отпустили — фраза остановлена'; sub = 'в игре её уже не слышно'; P.className = 'on'; bar(0, 0, 0); }
+  // макрос Селектора (24.12.2026, system/macro.js)
+  else if (ph === 'macro') { K.textContent = d.i + '/' + d.n; col = C.violet; title = d.name; sub = 'Esc — отмена · ' + d.text; P.className = 'on'; bar((d.i - 1) / d.n, d.i / d.n, 400); }
+  else if (ph === 'macro-keys') { K.textContent = '…'; title = 'Отпустите клавиши'; sub = d.name + ' · иначе они попадут в чат'; P.className = 'on ask'; bar(0, 0, 0); }
+  else if (ph === 'macro-done') { K.textContent = '✓'; col = C.green; title = d.name; sub = 'отправлено'; P.className = 'on'; bar(1, 1, 0); }
+  else if (ph === 'macro-err') { K.textContent = '!'; title = d.name + ' — не отправлено'; sub = d.error; P.className = 'on'; bar(0, 0, 0); }
+  P.style.setProperty('--c', col);
+  TT.textContent = title; TS.textContent = sub;
+});
+</script>
+</body>
+</html>

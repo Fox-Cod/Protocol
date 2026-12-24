@@ -12,7 +12,7 @@
 > базы, счётчика запусков, прокси ИИ и комнат «Сцены на двоих» пустые, и
 > пользоваться серверами автора из своих сборок нельзя. Без своих серверов
 > работают законы, поиск, заметки и Bodycam — база встроена. Нет обновления
-> базы, ИИ-помощника и «Сцены на двоих». Как поднять
+> базы, ИИ-помощника, «Сцены на двоих» и отправки отчётов автору. Как поднять
 > свои — [servers/README.md](../servers/README.md), образцы воркеров там же.
 
 ## Что нужно
@@ -59,27 +59,35 @@ npm run dist       # собрать dist/Protocol.exe (portable, один фай
 | `ai_engine.js`, `ai_prompts.js`, `ai_client.js` | путь вопроса к ИИ: оглавление законов → нужные главы + поиск BM25 → ответ → сверка номеров статей с базой |
 | `law_loader.js` | загрузка законов: скачанная база из профиля, иначе встроенная `data/` |
 | `windows/ai-overlay.html` | быстрый ИИ поверх игры (Alt+Q) |
-| `windows/scene-overlay.html` | окно Bodycam поверх игры |
+| `windows/selector.html`, `windows/selector_views.js`, `ui/selector_look.js`, `system/selector.js` | Селектор поверх игры: окно, шесть видов, действия и оформление, поведение |
+| `mouse/`, `system/mouse_hold.js`, `system/ptt.js` | помощники на C#: колёсико мыши для Селектора (`protocol_mouse.cs`) и рация, макросы, отпускание клавиши (`protocol_ptt.cs`). `.exe` собираются сами компилятором .NET Framework, который есть в Windows (`tools/build-mouse.js`) |
+| `system/macro.js`, `system/clip_keep.js` | макросы: строки в чат игры; буфер обмена возвращается как был |
+| `windows/scene-overlay.html`, `windows/scene-cue.html`, `ui/scene_cue.js` | Bodycam поверх игры: окно (по настройке) и строка-подсказка |
 | `bodycam/voice_brain.js`, `bodycam/voice_procedure.js` | разбор сцены задержания: этапы, права, сроки, вопросы адвоката — по процессуальному кодексу сервера |
 | `voice/` | служба распознавания речи на Python (GigaAM / Whisper, различение голосов) |
-| `bodycam/bodycam_install.js`, `bodycam/bodycam-manifest.json` | установка среды распознавания по кнопке во вкладке Bodycam |
+| `bodycam/bodycam_install.js`, `bodycam/bodycam-manifest.json` | установка среды распознавания и голосов Voice по кнопке, перенос на другой диск |
+| `bodycam/bodycam_rm.js` | удаление моделей в отдельном потоке, чтобы окно не замирало |
+| `system/mic_bridge.js`, `windows/mic-bridge.html`, `windows/ptt.html` | Voice: голос персонажа в виртуальный микрофон (VB-Cable) и подсказка о рации |
+| `ui/voices/` | образцы готовых голосов Voice |
 | `system/update_apply.js` | подмена `Protocol.exe` при автообновлении (с проверкой SHA-256) |
 | `windows/sticker.html`, `ui/note_format.js` | заметки поверх экрана и их оформление (очистка HTML) |
 | `windows/screen-pick.html`, `system/screen_ocr.js` | «Статья с экрана» (Alt+X): выделить текст на экране → OCR Windows → статьи |
 | `bodycam/video_time.js` | тайм-коды Bodycam во времени видео: длительность mp4/mkv из заголовка файла |
 | `bodycam/voice_known.js` | знакомые голоса напарников (отпечатки голоса, только на этом ПК) |
-| `windows/memo.html`, `laws/memo_data.js` | памятка офицера поверх игры (Alt+M) |
+| `windows/memo.html`, `laws/memo_data.js`, `laws/common_arts.js` | памятка офицера поверх игры и карточки частых статей |
+| `ui/law_edits.js`, `laws/law_text.js` | «Мои правки»: закон одним текстом и обратно в статьи |
 | `windows/subs.html`, `subs/` | субтитры игры (Alt+Y) |
 | `laws/report_calc.js`, `laws/server_diff.js` | подсчёт срока, залога и штрафа в рапорте; отличия законов двух серверов |
 | `search/` | поиск живыми словами: фразы игроков и поиск по смыслу |
 | `system/data_sets.js` | какие наборы базы устарели — по отпечаткам SHA-256 |
+| `system/safe_write.js` | запись файлов, которая переживает обрыв |
 | `system/diag.js` | «Отчёт о проблеме»: сбор сведений и вычистка путей и адресов |
 | `ui/live_bg.js`, `ui/appear.js` | живой фон (WebGL 2, эксперимент) и плавное появление элементов |
 | `system/portable_cleanup.js` | уборка старых распаковок быстрого запуска |
 | `data/` | встроенная база законов всех серверов (`{server}.json` + `manifest.json`) |
 | `vendor/` | React, ReactDOM, htm — подключаются без сборщика |
 | `test/` | проверки (см. ниже) |
-| `tools/` | сжатие базы, сборка списка установки Bodycam, сборка portable-`Protocol.exe` |
+| `tools/` | сжатие базы, список установки Bodycam и Voice, помощники на C#, сборка portable-`Protocol.exe`, запуск проверок на невидимом рабочем столе (`quiet.js`) |
 
 **Схема базы** — общий контракт приложения и парсера: `parts → chapters →
 articles`, статья `{num, title, parts:[{n, t}]}`, `num` — строка.
@@ -96,7 +104,7 @@ articles`, статья `{num, title, parts:[{n, t}]}`, `num` — строка.
 
 Готовая программа ставит среду распознавания сама, по кнопке во вкладке
 Bodycam: встраиваемый Python, пакеты и модели, в
-`%LOCALAPPDATA%\Protocol\Bodycam`. Из исходников можно использовать её же
+`%LOCALAPPDATA%\Protocol\Voice` или в папку, которую выбрали. Из исходников можно использовать её же
 (поставьте Bodycam один раз из собранного `.exe`) или своё окружение:
 
 ```bash
@@ -127,8 +135,20 @@ npm run test:report      # срок, залог и штраф в рапорте
 npm run test:save        # сохранённое переживает обрыв программы (Electron)
 npm run test:data        # свежесть наборов базы
 npm run test:portable    # обёртка Protocol.exe и кэш распаковки
+npm run test:selector    # Селектор (Electron); test:selviews — шесть видов, test:selset — настройки
+npm run test:mouse       # помощник колёсика мыши
+npm run test:macro       # макросы в чат
+npm run test:lawtext     # закон ↔ текст; test:lawedits — раздел «Мои правки» (Electron)
+npm run test:wipe        # копия данных и оба сброса (Electron)
+npm run test:persona     # Voice (Electron); test:persona-mic, test:persona-lines, test:ptt — микрофон, разговор, рация
+npm run test:voicesetup  # папка моделей, скачивание, перенос (Electron)
 npm test                 # качество поиска статей: эталонные наборы и все 19 серверов
 ```
+
+Остальные — в `scripts` файла `package.json`. Сначала один раз `npm run pack-data`:
+часть проверок читает сжатую базу. Проверки с окнами идут на невидимом
+рабочем столе Windows; посмотреть глазами — `SHOW=1`. Настоящих нажатий клавиш и
+мыши проверки не посылают.
 
 `test/ai_eval.js` гоняет живые запросы к ИИ: он тратит деньги на прокси и
 без `ai_config.js` не запустится. `test:service` проверяет службу
@@ -140,6 +160,16 @@ GPL это разрешает. Чтобы ваша сборка не путал�
 `main.js` адрес обновлений `REPO` и адреса своих серверов, а в `package.json` —
 `productName`, `appId` и `name`. Подробно, со всеми «почему», — в
 [servers/README.md](../servers/README.md), раздел «Своя сборка».
+
+## Чужие материалы
+
+| Что | Лицензия |
+|---|---|
+| Шрифты Manrope и Unbounded (`windows/fonts/`) | SIL OFL 1.1, тексты рядом |
+| Silero TTS — «Быстрый» голос Voice (скачивается по кнопке; образцы `ui/voices/fast_*.ogg`) | CC BY-NC-SA 4.0: **только некоммерческое использование** |
+| Qwen3-TTS — «Живой» голос Voice (скачивается по кнопке; образцы `ui/voices/live_*.ogg`) | Apache-2.0 |
+
+Модели в репозитории не лежат. Если ваша сборка коммерческая, уберите «Быстрый» голос.
 
 ## Автор
 

@@ -95,6 +95,7 @@
   .card:hover{border-color:rgba(255,255,255,.11)}
   .card.order{--c:var(--accent)} .card.miranda{--c:var(--ok)} .card.timers{--c:var(--warn)}
   .card.gov{--c:var(--blue)} .card.warrant{--c:var(--orange)} .card.pins{--c:#c9c5e2}
+  .card.top-uk{--c:#ff7a72} .card.top-ak{--c:#e8b0ff} .card.top-dk{--c:#22d3ee}
   /* отличия от прежнего сервера (server_diff.js, 11.12.2026): было — приглушённо, стало — ярко */
   .card.diff{--c:#f472b6}
   .it.df .x b{font-weight:800}
@@ -131,6 +132,8 @@
     font-weight:800;font-size:.82em;line-height:1;font-family:inherit;cursor:pointer;white-space:nowrap;max-width:150px;overflow:hidden;text-overflow:ellipsis;
     transition:background .15s ease,color .15s ease}
   .ref:hover{background:rgba(139,125,255,.26);color:#fff}
+  .lnk{cursor:pointer;border-radius:4px;background:rgba(139,125,255,.16);padding:0 .25em;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+  .lnk:hover{background:rgba(139,125,255,.34);color:#fff}
   .ref.gone{color:var(--faint);text-decoration:line-through;cursor:default;background:rgba(255,255,255,.03)}
   .note{font-weight:600;font-size:.86em;line-height:1.35;color:var(--warn);margin:-.15em 0 .5em}
   .stg{font-weight:800;font-size:.88em;line-height:1.3;color:var(--accent-ink);margin:.75em 0 .3em}
@@ -399,9 +402,12 @@
   function loadJ(k, d) { try { var v = JSON.parse(localStorage.getItem(k) || 'null'); return v == null ? d : v; } catch (e) { return d; } }
   function saveJ(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
 
+  // непохожее на заметку (копия, правленная руками) — мимо: одна такая роняла всю памятку
+  function okNotes(a) { return (Array.isArray(a) ? a : []).filter(function (n) { return n && typeof n === 'object' && typeof n.id === 'string'; }); }
+
   var data = null;                        // сводка из главного окна
   var notes = loadJ(NOTE_KEY, []);        // свои заметки
-  if (!Array.isArray(notes)) notes = [];
+  notes = okNotes(notes);
   var order = loadJ(ORDER_KEY, null);     // порядок карточек (id), null — как пришло
   if (!Array.isArray(order)) order = null;
   var editing = null;                     // {id|'new', title, text, color, ink}
@@ -461,6 +467,53 @@
     b.title = (title ? title + ' — ' : '') + 'открыть в Protocol';
     b.addEventListener('click', function (e) { e.stopPropagation(); if (api.openRef) api.openRef(ref); });
     return b;
+  }
+  // Номера в тексте, который человек написал сам (24.12.2026, просьба пользователя): «УК 12.8», «ст. 12.8 УК ч. 3», «12.8 УК»,
+  // «ук ст.12.8» — щелчок открывает статью; кодекс без номера («УК», заглавными) — сам кодекс. Ссылкой становится только то, что
+  // у этого сервера есть (data.arts); копируется всё по-прежнему обычным текстом.
+  var LN = null, lnFor = null;
+  function linkRe() {
+    if (!data || !data.arts) return null;
+    if (lnFor === data.arts) return LN;
+    lnFor = data.arts; LN = null;
+    var al = {}, all = Object.keys(lnFor);
+    all.forEach(function (k) { al[k] = k; });
+    // «АК» вместо «АКШS»: как пишут игроки — если такой кодекс один
+    ['УК', 'ПК', 'АК', 'ДК', 'ГК', 'ТК', 'ЭК'].forEach(function (k) { if (al[k]) return; var f = all.filter(function (q) { return q.indexOf(k) === 0; }); if (f.length === 1) al[k] = f[0]; });
+    var C = Object.keys(al).sort(function (a, b) { return b.length - a.length; }).map(function (k) { return k.replace(/[^A-ZА-ЯЁ0-9]/gi, '\\$&'); }).join('|');
+    if (!C) return null;
+    var S = '(?:ст(?:атья|атьи|атью)?\\.?\\s*)', N = '(\\d+(?:\\.\\d+)*)', P = '(?:,?\\s*(?:ч|п)\\.?\\s?\\d+(?:\\.\\d+)*)?', E = '(?![A-Za-zА-Яа-яЁё0-9])';
+    LN = { al: al, re: new RegExp('(^|[^A-Za-zА-Яа-яЁё0-9.])(?:(' + C + ')\\s*' + S + '?' + N + P + E + '|' + S + '?' + N + P + '\\s+(' + C + ')' + P + E + '(?!\\s*' + S + '?\\d)|(' + C + ')' + E + ')', 'gi') };
+    return LN;
+  }
+  function linkify(box) {
+    var L = linkRe(); if (!L) return;
+    var walk = document.createTreeWalker(box, NodeFilter.SHOW_TEXT, null), list = [], q;
+    while ((q = walk.nextNode())) if (!q.parentNode.closest('.ref,.lnk,button')) list.push(q);
+    list.forEach(function (node) {
+      var s = node.nodeValue, at = 0, out = null, m;
+      L.re.lastIndex = 0;
+      while ((m = L.re.exec(s))) {
+        var code = m[2] || m[5] || m[6], num = m[3] || m[4] || '', law = L.al[code.toUpperCase()], from = m.index + m[1].length;
+        if (!law) { L.re.lastIndex = from + 1; continue; }   // сокращение со строчными буквами заглавными не нашлось — просто текст
+        var good = num ? data.arts[law].indexOf(num) >= 0 : code === code.toUpperCase();
+        if (!good) { L.re.lastIndex = from + 1; continue; }
+        out = out || document.createDocumentFragment();
+        out.appendChild(document.createTextNode(s.slice(at, from)));
+        at = m.index + m[0].length;
+        out.appendChild(lnk(s.slice(from, at), num ? law + ' ст.' + num : law));
+      }
+      if (out) { out.appendChild(document.createTextNode(s.slice(at))); node.parentNode.replaceChild(out, node); }
+    });
+  }
+  function lnk(text, ref) {
+    var a = el('span', 'lnk', text);
+    a.title = ref + ' — открыть в Protocol';
+    a.addEventListener('click', function (e) {
+      if (String(window.getSelection() || '').trim()) return;   // выделяли текст, а не щёлкали
+      e.stopPropagation(); if (api.openRef) api.openRef(ref);
+    });
+    return a;
   }
   // Длинный пункт — две строки; щелчок раскрывает целиком
   function clampToggle(row, box, title) {
@@ -769,6 +822,7 @@
             px.innerHTML = NF.canon(pe.html);
             requestAnimationFrame(function () { px.classList.toggle('more', px.scrollHeight > px.clientHeight + 2); });
           }
+          linkify(px);
           w.appendChild(px);
           px.addEventListener('click', function () { if (!String(window.getSelection() || '').trim()) { w.classList.toggle('open'); keepOpen(w); } });
           if (hud && hs.open[openKey(w)]) w.classList.add('open');
@@ -888,6 +942,7 @@
       if (node.style && node.style.textAlign === 'center') d.style.textAlign = 'center';
       var ln = pre + NF.toText('<div>' + node.innerHTML + '</div>');
       if (ln.trim()) selectable(d, ln); else { d.classList.add('empty'); d.dataset.copy = ''; }
+      linkify(d);
       tx.appendChild(d);
     }
     // пункт списка — строкой как в карточках из законов: точка или номер цветом полосы
@@ -903,6 +958,7 @@
         row.appendChild(el('span', 'n', mark));
         var x = el('span', 'x'); x.innerHTML = own.innerHTML; row.appendChild(x);
         if (deco) deco(row, row.firstChild, x);
+        linkify(x);
         var ln = NF.toText('<div>' + own.innerHTML + '</div>');
         if (ln.trim()) selectable(row, mark + ' ' + ln); else row.dataset.copy = '';
         tx.appendChild(row);
@@ -1003,7 +1059,7 @@
       });
     });
     c.appendChild(t); c.appendChild(x); c.appendChild(acts);
-    var hint = el('div', 'ed-hint'); hint.innerHTML = 'Выделите текст — над ним жирный, списки и цвета<br>Ctrl+Enter — сохранить · Esc — отмена · ' + o.hint;
+    var hint = el('div', 'ed-hint'); hint.innerHTML = 'Выделите текст — над ним жирный, списки и цвета<br>«УК 12.8» станет ссылкой на статью, «УК» — на кодекс<br>Ctrl+Enter — сохранить · Esc — отмена · ' + o.hint;
     c.appendChild(hint);
     setTimeout(function () { if (editing && editing.id === 'new') t.focus(); else caretEnd(x); }, 60);
   }
@@ -1215,7 +1271,8 @@
     goneNow.forEach(function (s) {
       var b = el('button', 'hr');
       b.setAttribute('role', 'menuitem');
-      var dot = el('i'), dc = { order: '--accent', miranda: '--ok', timers: '--warn', gov: '--blue', warrant: '--orange' }[s.id];
+      var dot = el('i'), dc = { order: '--accent', miranda: '--ok', timers: '--warn', gov: '--blue', warrant: '--orange' }[s.id], tc = { 'top-uk': '#ff7a72', 'top-ak': '#e8b0ff', 'top-dk': '#22d3ee' }[s.id];
+      if (tc) dot.style.setProperty('--c', tc);
       if (colorOf(s.id)) dot.style.setProperty('--c', colorOf(s.id));
       else if (dc) dot.style.setProperty('--c', 'var(' + dc + ')');
       else if (s.kind === 'diff') dot.style.setProperty('--c', '#f472b6');
@@ -1543,7 +1600,7 @@
       colors = loadObj(COLOR_KEY); edits = loadObj(EDIT_KEY);
       hidden = loadJ(HIDE_KEY, []); if (!Array.isArray(hidden)) hidden = [];
       inks = loadJ(INK_KEY, {}); if (!inks || typeof inks !== 'object') inks = {};
-      notes = loadJ(NOTE_KEY, []); if (!Array.isArray(notes)) notes = [];
+      notes = okNotes(loadJ(NOTE_KEY, []));
       order = loadJ(ORDER_KEY, null); if (!Array.isArray(order)) order = null;
       if (!editing) render();
     }
@@ -1648,6 +1705,8 @@
     paintHud(); applyLook(false); render();
   }
   if (location.hash === '#hud') setHud(true); else paintHud();
+  // main.js показал окно и ждёт кадра: нет — создаст окно заново
+  if (api.onPing) api.onPing(function () { requestAnimationFrame(function () { api.pong(); }); });
   if (api.onHud) api.onHud(function (v) { if (v !== hud) setHud(v); });
   // Первое открытие: вид, законы и фокус пришли (memo-nofocus — последним) и разложены — показывать
   var told = false;

@@ -1538,6 +1538,8 @@ class Session:
                                    '(модели скачивать заново не нужно)')
             except Exception as e:
                 raise RuntimeError('модель GigaAM не запустилась: ' + str(e)[:200])
+        if LIVE.model is not None:
+            LIVE.drop()       # видеопамять — записи: «Живой» голос держит ~4 ГБ и загрузится со следующей фразой
         for dev, ct in (('cuda', 'float16'), ('cpu', 'int8')):
             try:
                 t = time.time()
@@ -2026,6 +2028,456 @@ class Dictation:
 DICT = Dictation()
 
 
+# ── Голос персонажа (22.12.2026) ─────────────────────────────────────────
+# Озвучка фраз отыгровки: Silero TTS v5 (русская, на процессоре, лицензия
+# CC BY-NC-SA 4.0 — Protocol бесплатный). Модель — архив torch.package: она
+# сама выполняет свой код при загрузке, поэтому берётся только файл со сверенной
+# суммой (список установки) или файл разработчика. Модель грузится при первой
+# фразе и живёт, пока жива служба (служба сама закрывается после простоя).
+TTS_MODEL = os.environ.get('PROTOCOL_TTS_MODEL') or os.path.join(HERE, 'models', 'v5_6_ru.pt')
+TTS_SPEAKERS = ('aidar', 'eugene', 'baya', 'kseniya', 'xenia')
+TTS_RATES = ('x-slow', 'slow', 'medium', 'fast', 'x-fast')
+TTS_PITCHES = ('x-low', 'low', 'medium', 'high', 'x-high')
+TTS_SR = 48000
+TTS_MAX = 1000          # знаков на одну фразу: дольше — уже не реплика
+TTS_PIECE = 700         # кусками по предложениям: длинный кусок модель не берёт
+
+_LAT = {'a': 'а', 'b': 'б', 'c': 'к', 'd': 'д', 'e': 'е', 'f': 'ф', 'g': 'г', 'h': 'х', 'i': 'и',
+        'j': 'дж', 'k': 'к', 'l': 'л', 'm': 'м', 'n': 'н', 'o': 'о', 'p': 'п', 'q': 'к', 'r': 'р',
+        's': 'с', 't': 'т', 'u': 'у', 'v': 'в', 'w': 'в', 'x': 'кс', 'y': 'й', 'z': 'з'}
+_LAT2 = (('sh', 'ш'), ('ch', 'ч'), ('zh', 'ж'), ('kh', 'х'), ('ph', 'ф'), ('th', 'т'), ('ya', 'я'),
+         ('yu', 'ю'), ('yo', 'ё'), ('ee', 'и'), ('oo', 'у'), ('ck', 'к'))
+_LAT_NAME = dict(zip('ABCDEFGHIJKLMNOPQRSTUVWXYZ', ('эй', 'би', 'си', 'ди', 'и', 'эф', 'джи', 'эйч', 'ай', 'джей',
+                     'кей', 'эл', 'эм', 'эн', 'оу', 'пи', 'кью', 'ар', 'эс', 'ти', 'ю', 'ви', 'дабл ю', 'экс', 'уай', 'зед')))
+_RU_NAME = dict(zip('БВГДЖЗКЛМНПРСТФХЦЧШЩ', ('бэ', 'вэ', 'гэ', 'дэ', 'жэ', 'зэ', 'ка', 'эл', 'эм', 'эн', 'пэ', 'эр',
+                    'эс', 'тэ', 'эф', 'ха', 'цэ', 'че', 'ша', 'ща')))
+# сокращения с гласной, которые читаются по буквам (без гласных — по буквам и так)
+_RU_ABBR = {'УК', 'АК', 'ЭК', 'ОВД', 'МВД', 'ГИБДД', 'ОПГ', 'ИП', 'ООО'}
+_ONES = ('ноль', 'один', 'два', 'три', 'четыре', 'пять', 'шесть', 'семь', 'восемь', 'девять',
+         'десять', 'одиннадцать', 'двенадцать', 'тринадцать', 'четырнадцать', 'пятнадцать',
+         'шестнадцать', 'семнадцать', 'восемнадцать', 'девятнадцать')
+_TENS = ('', '', 'двадцать', 'тридцать', 'сорок', 'пятьдесят', 'шестьдесят', 'семьдесят',
+         'восемьдесят', 'девяносто')
+_HUNDS = ('', 'сто', 'двести', 'триста', 'четыреста', 'пятьсот', 'шестьсот', 'семьсот',
+          'восемьсот', 'девятьсот')
+
+
+def _num_words(n, fem=False):
+    """Целое 0…999 999 999 словами (именительный падеж)."""
+    if n == 0:
+        return _ONES[0]
+
+    def tri(x, f):
+        out = []
+        if x >= 100:
+            out.append(_HUNDS[x // 100])
+            x %= 100
+        if x >= 20:
+            out.append(_TENS[x // 10])
+            x %= 10
+        if x:
+            w = _ONES[x]
+            if f and x == 1:
+                w = 'одна'
+            elif f and x == 2:
+                w = 'две'
+            out.append(w)
+        return out
+
+    def form(x, one, few, many):
+        x %= 100
+        if 11 <= x <= 19:
+            return many
+        return one if x % 10 == 1 else few if 2 <= x % 10 <= 4 else many
+
+    words = []
+    mil, rest = divmod(n, 1000000)
+    th, low = divmod(rest, 1000)
+    if mil:
+        words += tri(mil, False) + [form(mil, 'миллион', 'миллиона', 'миллионов')]
+    if th:
+        words += tri(th, True) + [form(th, 'тысяча', 'тысячи', 'тысяч')]
+    words += tri(low, fem)
+    return ' '.join(words)
+
+
+def tts_text(text):
+    """Текст — в то, что модель прочтёт: цифры словами, латиница русскими буквами,
+    без служебных знаков. Модель знает только кириллицу и пунктуацию."""
+    t = str(text or '')
+    t = _re.sub(r'[\r\n\t]+', '. ', t)
+    t = _re.sub(r'(?<=\d)[ \u00a0\u202f](?=\d{3}(?!\d))', '', t)        # «20 000» — одно число
+    t = _re.sub(r'\$\s?(\d+(?:[.,]\d+)?)', r'\1 долларов', t)             # «$500» — «500 долларов»
+    t = t.replace('$', ' долларов ').replace('%', ' процентов ').replace('№', ' номер ').replace('&', ' и ')
+
+    t = _re.sub(r'<[^>]*>', ' ', t)
+    for a, b in (('ст', 'статья'), ('ч', 'часть'), ('п', 'пункт'), ('гл', 'глава'), ('мин', 'минут'), ('сек', 'секунд')):
+        t = _re.sub(r'\b' + a + r'\.\s*(?=\d)', b + ' ', t, flags=_re.I)
+
+    def abbr(m):
+        w = m.group(0)
+        if _re.fullmatch(r'[A-Z]{2,5}', w):
+            return ' ' + ' '.join(_LAT_NAME[c] for c in w) + ' '
+        if w in _RU_ABBR or (len(w) >= 2 and not _re.search(r'[АЕЁИОУЫЭЮЯ]', w)):
+            return ' ' + ' '.join(_RU_NAME.get(c, c.lower()) for c in w) + ' '
+        return w
+    t = _re.sub(r'\b[A-ZА-ЯЁ]{2,6}\b', abbr, t)
+
+    def lat(m):
+        w = m.group(0).lower()
+        for a, b in _LAT2:
+            w = w.replace(a, b)
+        return ''.join(_LAT.get(c, c) for c in w)
+    t = _re.sub(r'[A-Za-z]+', lat, t)
+
+    def num(m):
+        s = m.group(0).replace(' ', '')
+        if '.' in s or ',' in s:
+            a, b = _re.split(r'[.,]', s, maxsplit=1)
+            if len(a) <= 9 and len(b) <= 3:
+                return ' ' + _num_words(int(a)) + ' точка ' + ' '.join(_ONES[int(c)] for c in b) + ' '
+            return ' '.join(_ONES[int(c)] for c in s if c.isdigit())
+        if len(s) > 9:
+            return ' '.join(_ONES[int(c)] for c in s)
+        return ' ' + _num_words(int(s)) + ' '
+    t = _re.sub(r'\d+(?:[.,]\d+)?', num, t)
+    t = _re.sub(r'[^0-9А-Яа-яЁё.,!?:;\-—–()«»"\' ]+', ' ', t)
+    t = _re.sub(r'\s+', ' ', t)
+    return _re.sub(r'\s+([.,!?:;])', r'\1', t).strip()
+
+
+def tts_pieces(t, size=TTS_PIECE):
+    """Кусками не длиннее size — по концам предложений, иначе по пробелам."""
+    out, cur = [], ''
+    for s in _re.split(r'(?<=[.!?…])\s+', t):
+        while len(s) > size:
+            cut = s.rfind(' ', 0, size)
+            cut = cut if cut > size // 2 else size
+            if cur:
+                out.append(cur)
+                cur = ''
+            out.append(s[:cut].strip())
+            s = s[cut:].strip()
+        if cur and len(cur) + 1 + len(s) > size:
+            out.append(cur)
+            cur = s
+        else:
+            cur = (cur + ' ' + s).strip()
+    if cur:
+        out.append(cur)
+    return [p for p in out if _re.search(r'[А-Яа-яЁё]', p)]
+
+
+def _ssml(piece, rate, pitch):
+    esc = piece.replace('&', ' и ').replace('<', ' ').replace('>', ' ')
+    return '<speak><prosody rate="%s" pitch="%s">%s</prosody></speak>' % (rate, pitch, esc)
+
+
+class Voicer:
+    def __init__(self):
+        self.model = None
+        self.lock = threading.Lock()
+
+    def get(self):
+        if self.model is None:
+            if not os.path.exists(TTS_MODEL):
+                raise RuntimeError('нет модели «Быстрого» голоса — скачайте её в разделе Voice')
+            import torch
+            torch.set_num_threads(2)   # игре — остальное
+            import warnings
+            with warnings.catch_warnings():   # код модели пишет предупреждения о своих же регулярках
+                warnings.simplefilter('ignore')
+                m = torch.package.PackageImporter(TTS_MODEL).load_pickle('tts_models', 'model')
+            m.to(torch.device('cpu'))
+            self.model = m
+        return self.model
+
+    def say(self, text, speaker, rate='medium', pitch='medium'):
+        """Фраза → int16 моно 48 кГц (bytes) и длительность, с."""
+        if speaker not in TTS_SPEAKERS:
+            raise ValueError('нет такого голоса')
+        rate = rate if rate in TTS_RATES else 'medium'
+        pitch = pitch if pitch in TTS_PITCHES else 'medium'
+        t = tts_text(str(text or '')[:TTS_MAX])
+        pieces = tts_pieces(t)
+        if not pieces:
+            raise ValueError('нечего озвучивать')
+        import torch
+        with self.lock:
+            m = self.get()
+            parts = []
+            gap = torch.zeros(int(TTS_SR * 0.12))
+            for p in pieces:
+                with torch.no_grad():
+                    if rate == 'medium' and pitch == 'medium':
+                        a = m.apply_tts(text=p, speaker=speaker, sample_rate=TTS_SR)
+                    else:
+                        try:
+                            a = m.apply_tts(ssml_text=_ssml(p, rate, pitch), speaker=speaker, sample_rate=TTS_SR)
+                        except Exception:
+                            a = m.apply_tts(text=p, speaker=speaker, sample_rate=TTS_SR)
+                if parts:
+                    parts.append(gap)
+                parts.append(a.flatten())
+            audio = torch.cat(parts).clamp(-1, 1)
+        pcm = (audio * 32767).to(torch.int16).numpy().tobytes()
+        return pcm, len(pcm) / 2 / TTS_SR
+
+
+# «Живой» голос (22.12.2026): Qwen3-TTS на видеокарте, Apache-2.0. Две модели одной папки:
+#   VoiceDesign (models/live) — создаёт голос по описанию словами; от фразы к фразе звучит разными
+#     людьми (сходство отпечатков 0,39–0,62), поэтому им делается только образец — один раз;
+#   Base (models/live/base) — говорит каждую фразу голосом образца, по его отпечатку (x-vector):
+#     сходство 0,80–0,86, разборчивость GigaAM 1,00 (замер 22.12.2026, scratchpad сессии).
+# Описание эмоции Base не даётся — голос уплывает (0,83 → 0,32–0,47); подачу задаёт сам текст.
+# В памяти — одна модель за раз (по ~4 ГБ видеопамяти). torchaudio и sox заменены заглушками:
+# их ждёт только 25-герцовый токенизатор, а torchaudio под torch 2.16 не выпущен.
+LIVE_DIR = os.environ.get('PROTOCOL_LIVE_MODEL') or os.path.join(HERE, 'models', 'live')
+LIVE_SR = 24000
+LIVE_PIECE = 220        # знаков на кусок: длинный кусок модель читает хуже
+LIVE_BATCH = 4          # кусков за один проход видеокарты
+LIVE_REF_MAX = 15.0     # секунд образца — больше отпечатку не нужно
+LIVE_DESIGN_MAX = 400   # знаков в описании голоса
+
+
+def _live_stubs():
+    import types
+    import importlib.machinery
+
+    def stub(n):
+        if n in sys.modules:
+            return
+        m = types.ModuleType(n)
+        m.__spec__ = importlib.machinery.ModuleSpec(n, None)
+
+        def ga(a):
+            if a.startswith('__'):
+                raise AttributeError(a)
+            return lambda *x, **k: None
+        m.__getattr__ = ga
+        sys.modules[n] = m
+    for n in ('torchaudio', 'torchaudio.compliance', 'torchaudio.compliance.kaldi', 'sox'):
+        stub(n)
+    sys.modules['torchaudio'].compliance = sys.modules['torchaudio.compliance']
+    sys.modules['torchaudio.compliance'].kaldi = sys.modules['torchaudio.compliance.kaldi']
+
+
+def live_files(kind):
+    """Папка модели и её главные файлы: 'design' — VoiceDesign, 'base' — Base."""
+    d = LIVE_DIR if kind == 'design' else os.path.join(LIVE_DIR, 'base')
+    return d, [os.path.join(d, 'config.json'), os.path.join(d, 'model.safetensors'),
+               os.path.join(LIVE_DIR, 'speech_tokenizer', 'model.safetensors')]
+
+
+def live_ready(kind='base'):
+    return all(os.path.exists(f) for f in live_files(kind)[1])
+
+
+def upsample2(x):
+    """24 → 48 кГц: нули между отсчётами и фильтр — без «звона» линейной интерполяции."""
+    y = np.zeros(len(x) * 2, dtype=np.float32)
+    y[::2] = x * 2
+    return _lowpass(y, LIVE_SR * 2, LIVE_SR * 0.46)
+
+
+def read_ref(path):
+    """Образец голоса → моно float32 и частота; не длиннее LIVE_REF_MAX."""
+    import soundfile as sf
+    a, sr = sf.read(path, dtype='float32', always_2d=True)
+    a = a.mean(1)
+    a = a[:int(sr * LIVE_REF_MAX)]
+    if len(a) < sr * 1.0:
+        raise ValueError('образец голоса короче секунды')
+    return a, sr
+
+
+def trim_ram():
+    """Отдать Windows память, которой служба сейчас не пользуется: после загрузки «Живого» в ОЗУ оставались черновики
+    весов и библиотеки (24.12.2026, просьба автора: «не у всех мощный ПК»). Понадобится — вернётся сама."""
+    import gc
+    gc.collect()
+    try:
+        import ctypes
+        k = ctypes.windll.kernel32
+        k.GetCurrentProcess.restype = ctypes.c_void_p
+        ctypes.windll.psapi.EmptyWorkingSet(ctypes.c_void_p(k.GetCurrentProcess()))
+    except Exception:
+        pass
+
+
+def _oom(e):
+    return 'OutOfMemory' in type(e).__name__ or 'out of memory' in str(e).lower()
+
+
+def gpu_words(fn):
+    """Видеопамяти не хватило (рядом игра) — модель выгрузить и сказать словами, что делать."""
+    def call(self, *a, **k):
+        try:
+            return fn(self, *a, **k)
+        except Exception as e:
+            if not _oom(e):
+                raise
+        # вне except: у исключения — ссылки на тензоры, с ними память не освободилась бы
+        self.drop(True)
+        raise RuntimeError('видеокарте не хватило памяти для «Живого» голоса — её занимает игра. Снизьте качество текстур '
+                           'в игре или говорите «Быстрым»')
+    return call
+
+
+class LiveVoicer:
+    def __init__(self):
+        self.model = None
+        self.kind = ''
+        self.device = ''
+        self.prompts = {}          # путь образца → (время изменения, отпечаток)
+        self.lock = threading.Lock()
+
+    def _unload(self, force=False):
+        if self.model is None and not force:
+            return
+        self.model, self.kind, self.prompts = None, '', {}
+        import gc
+        gc.collect()
+        try:
+            import torch
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+        except Exception:
+            pass
+        trim_ram()
+
+    def drop(self, force=False):
+        with self.lock:
+            self._unload(force)
+
+    def _load(self, kind):
+        if self.kind == kind and self.model is not None:
+            return self.model
+        if not live_ready(kind):
+            raise RuntimeError('«Живой» голос не установлен целиком — раздел Voice')
+        self._unload()
+        os.environ['HF_HUB_OFFLINE'] = '1'
+        os.environ['TRANSFORMERS_OFFLINE'] = '1'
+        _live_stubs()
+        import torch
+        from qwen_tts import Qwen3TTSModel
+        import qwen_tts.core.models.modeling_qwen3_tts as qm
+        # speech_tokenizer у обеих моделей один — лежит только у VoiceDesign
+        if not getattr(qm, '_protocol_st', False):
+            orig = qm.cached_file
+
+            def cached(repo, name, *a, **k):
+                if str(name).startswith('speech_tokenizer/') and not os.path.exists(os.path.join(str(repo), name)):
+                    return os.path.join(LIVE_DIR, *str(name).split('/'))
+                return orig(repo, name, *a, **k)
+            qm.cached_file = cached
+            qm._protocol_st = True
+        cuda = torch.cuda.is_available()
+        if not cuda:
+            torch.set_num_threads(max(2, (os.cpu_count() or 4) // 2))
+        kw = dict(device_map='cuda:0', dtype=torch.bfloat16) if cuda else dict(device_map='cpu', dtype=torch.float32)
+        self.model = Qwen3TTSModel.from_pretrained(live_files(kind)[0], attn_implementation='sdpa', **kw)
+        self.kind, self.device = kind, 'cuda' if cuda else 'cpu'
+        if cuda:
+            trim_ram()
+        return self.model
+
+    def warm(self, kind='base'):
+        with self.lock:
+            self._load(kind)
+
+    def _prompt(self, ref):
+        st = os.stat(ref)
+        key = ref
+        got = self.prompts.get(key)
+        if got and got[0] == st.st_mtime:
+            return got[1]
+        a, sr = read_ref(ref)
+        pr = self.model.create_voice_clone_prompt(ref_audio=(a, sr), x_vector_only_mode=True)
+        if len(self.prompts) > 16:
+            self.prompts.clear()
+        self.prompts[key] = (st.st_mtime, pr)
+        return pr
+
+    @gpu_words
+    def say(self, text, ref):
+        """Фраза голосом образца ref → int16 моно 48 кГц (bytes) и длительность, с."""
+        t = tts_text(str(text or '')[:TTS_MAX])
+        pieces = tts_pieces(t, LIVE_PIECE)
+        if not pieces:
+            raise ValueError('нечего озвучивать')
+        if not ref or not os.path.isfile(ref):
+            raise ValueError('нет образца голоса')
+        import torch
+        import zlib
+        with self.lock:
+            m = self._load('base')
+            pr = self._prompt(ref)
+            # одна и та же фраза — одна и та же озвучка
+            torch.manual_seed(zlib.crc32(t.encode('utf-8')) & 0x7fffffff)
+            out = []
+            for i in range(0, len(pieces), LIVE_BATCH):
+                b = pieces[i:i + LIVE_BATCH]
+                with torch.inference_mode():
+                    wavs, sr = m.generate_voice_clone(text=b, language=['Russian'] * len(b), voice_clone_prompt=pr * len(b))
+                out.extend(np.asarray(w, dtype=np.float32).flatten() for w in wavs)
+        return self._pcm(out, sr)
+
+    @gpu_words
+    def design(self, instruct, text, seed=0):
+        """Новый голос по описанию → (образец 24 кГц int16, звук 48 кГц int16, длительность)."""
+        ins = ' '.join(str(instruct or '').split())[:LIVE_DESIGN_MAX]
+        if len(ins) < 3:
+            raise ValueError('опишите голос хоть парой слов')
+        t = tts_text(str(text or '')[:300])
+        if not _re.search(r'[А-Яа-яЁё]', t):
+            raise ValueError('нечего озвучивать')
+        import torch
+        with self.lock:
+            m = self._load('design')
+            torch.manual_seed(int(seed) & 0x7fffffff)
+            with torch.inference_mode():
+                wavs, sr = m.generate_voice_design(text=t, language='Russian', instruct=ins)
+        a = np.asarray(wavs[0], dtype=np.float32).flatten()
+        peak = float(np.max(np.abs(a))) if len(a) else 0
+        if peak > 0.98:
+            a = a * (0.95 / peak)
+        ref = (np.clip(a, -1, 1) * 32767).astype('<i2').tobytes()
+        pcm, sec = self._pcm([a], sr)
+        return ref, pcm, sec
+
+    @staticmethod
+    def _pcm(parts, sr):
+        gap = np.zeros(int(sr * 0.15), dtype=np.float32)
+        seq = []
+        for p in parts:
+            if seq:
+                seq.append(gap)
+            seq.append(p)
+        a = np.concatenate(seq) if seq else np.zeros(1, dtype=np.float32)
+        peak = float(np.max(np.abs(a))) if len(a) else 0
+        if peak > 0.98:
+            a = a * (0.95 / peak)
+        a = upsample2(a) if sr == LIVE_SR else resample(a, sr, TTS_SR)
+        pcm = (np.clip(a, -1, 1) * 32767).astype('<i2').tobytes()
+        return pcm, len(pcm) / 2 / TTS_SR
+
+
+def wav_bytes(pcm, sr=TTS_SR):
+    import wave
+    b = io.BytesIO()
+    with wave.open(b, 'wb') as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(sr)
+        w.writeframes(pcm)
+    return b.getvalue()
+
+
+VOICER = Voicer()
+LIVE = LiveVoicer()
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
 
@@ -2054,9 +2506,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         u = urlparse(self.path)
         if u.path == '/health':
-            return self._send({'ok': True, 'running': SESSION.running, 'mode': SESSION.mode,
+            return self._send({'ok': True, 'api': API, 'running': SESSION.running, 'mode': SESSION.mode,
                                'device': SESSION.device, 'model': SESSION.model_size,
-                               'loaded': SESSION.model is not None})
+                               'loaded': SESSION.model is not None, 'tts': VOICER.model is not None})
         if u.path == '/events':
             q = parse_qs(u.query)
             since = int((q.get('since') or ['0'])[0])
@@ -2132,6 +2584,68 @@ class Handler(BaseHTTPRequestHandler):
                     pass
             threading.Thread(target=warm, daemon=True).start()
             return self._send({'ok': True})
+        if u.path == '/tts':
+            # фраза персонажа → WAV (int16, 48 кГц, моно) в base64; текст нигде не хранится
+            import base64
+            b = self._body()
+            try:
+                pcm, sec = VOICER.say(b.get('text') or '', b.get('speaker') or '', b.get('rate') or 'medium',
+                                      b.get('pitch') or 'medium')
+                return self._send({'ok': True, 'sec': round(sec, 2), 'sr': TTS_SR,
+                                   'wav': base64.b64encode(wav_bytes(pcm)).decode('ascii')})
+            except ValueError as e:
+                return self._send({'ok': False, 'error': str(e)[:200]}, 400)
+            except Exception as e:
+                return self._send({'ok': False, 'error': str(e)[:200]}, 500)
+        if u.path == '/tts-warm':
+            self._body()
+            def warm_tts():
+                try:
+                    with VOICER.lock:
+                        VOICER.get()
+                except Exception:
+                    pass
+            threading.Thread(target=warm_tts, daemon=True).start()
+            return self._send({'ok': True})
+        if u.path == '/live-say':
+            # фраза «Живым» голосом: ref — путь к образцу (его выбирает главный процесс); текст нигде не хранится
+            import base64
+            b = self._body()
+            try:
+                pcm, sec = LIVE.say(b.get('text') or '', b.get('ref') or '')
+                return self._send({'ok': True, 'sec': round(sec, 2), 'sr': TTS_SR, 'device': LIVE.device,
+                                   'wav': base64.b64encode(wav_bytes(pcm)).decode('ascii')})
+            except ValueError as e:
+                return self._send({'ok': False, 'error': str(e)[:200]}, 400)
+            except Exception as e:
+                return self._send({'ok': False, 'error': str(e)[:200]}, 500)
+        if u.path == '/live-design':
+            # новый голос по описанию: образец (24 кГц) — сохранить, звук (48 кГц) — послушать
+            import base64
+            b = self._body()
+            try:
+                ref, pcm, sec = LIVE.design(b.get('instruct') or '', b.get('text') or '', b.get('seed') or 0)
+                return self._send({'ok': True, 'sec': round(sec, 2), 'device': LIVE.device,
+                                   'ref': base64.b64encode(wav_bytes(ref, LIVE_SR)).decode('ascii'),
+                                   'wav': base64.b64encode(wav_bytes(pcm)).decode('ascii')})
+            except ValueError as e:
+                return self._send({'ok': False, 'error': str(e)[:200]}, 400)
+            except Exception as e:
+                return self._send({'ok': False, 'error': str(e)[:200]}, 500)
+        if u.path == '/live-warm':
+            kind = 'design' if self._body().get('kind') == 'design' else 'base'
+            def warm_live():
+                try:
+                    LIVE.warm(kind)
+                except Exception:
+                    pass
+            threading.Thread(target=warm_live, daemon=True).start()
+            return self._send({'ok': True})
+        if u.path == '/live-drop':
+            # видеопамять — игре: модель выгружается, служба живёт
+            self._body()
+            LIVE.drop()
+            return self._send({'ok': True})
         if u.path == '/stop':
             SESSION.halt()
             return self._send({'ok': True})
@@ -2142,6 +2656,28 @@ class Handler(BaseHTTPRequestHandler):
         return self._send({'error': 'нет такого адреса'}, 404)
 
 
+# Номер договора с приложением (VOICE_API в main.js): сменились запросы — +1 в обоих местах
+API = 6
+
+
+def watch_parent(pid):
+    """Protocol закрылся — закрыться тоже. Штатно он просит сам, но снятый через «Диспетчер задач» или упавший —
+    не успевает: служба оставалась жить с микрофоном сцены и до 4,5 ГБ видеопамяти «Живого» голоса."""
+    k = ctypes.WinDLL('kernel32', use_last_error=True)
+    k.OpenProcess.restype = ctypes.c_void_p
+    k.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+    h = k.OpenProcess(0x00100000, False, pid)      # SYNCHRONIZE
+    if not h:
+        if ctypes.get_last_error() == 87:          # такого процесса уже нет
+            os._exit(0)
+        return
+
+    def wait():
+        if k.WaitForSingleObject(h, 0xFFFFFFFF) == 0:
+            os._exit(0)
+    threading.Thread(target=wait, daemon=True).start()
+
+
 def main():
     global SESSION
     ap = argparse.ArgumentParser()
@@ -2149,7 +2685,10 @@ def main():
     ap.add_argument('--model', default='large-v3-turbo')
     ap.add_argument('--spk-thr', type=float, default=Speakers.THR,
                     help='порог сходства голоса (выше — чаще считает разными людьми)')
+    ap.add_argument('--parent', type=int, default=0, help='процесс Protocol: закрылся — закрыться')
     a = ap.parse_args()
+    if a.parent:
+        watch_parent(a.parent)
     Speakers.THR = a.spk_thr
     SESSION = Session(a.model)
     srv = ThreadingHTTPServer(('127.0.0.1', a.port), Handler)

@@ -17,6 +17,7 @@ const path = require('path');
 const http = require('http');
 const crypto = require('crypto');
 const { execFileSync } = require('child_process');
+process.env.PROTOCOL_DL_IDLE = process.env.PROTOCOL_DL_IDLE || '700';   // сколько терпеть молчащий сервер
 const BI = require('../bodycam/bodycam_install');
 
 let fails = 0;
@@ -37,7 +38,11 @@ const server = http.createServer((q, r) => {
   const body = q.url === '/bad/a.bin' ? OTHER : DATA;
   const m = /bytes=(\d+)-/.exec(q.headers.range || '');
   const from = m && q.url !== '/norange/a.bin' ? Number(m[1]) : 0;
+  if (from && from >= body.length) { r.writeHead(416); return r.end(); }
   const part = body.subarray(from);
+  if (q.url === '/stall/a.bin' && hits.length === 1) {       // отдал треть и замолчал, соединение живо
+    r.writeHead(200, { 'Content-Length': part.length }); return r.write(part.subarray(0, 1048576));
+  }
   r.writeHead(from ? 206 : 200, { 'Content-Length': part.length });
   if (q.url !== '/slow/a.bin') { served += part.length; return r.end(part); }
   // медленно, кусками — чтобы успеть оборвать посреди файла
@@ -191,6 +196,7 @@ const server = http.createServer((q, r) => {
   ok(BI.planFor(R2, M, { models: [GIGA], cuda: false }).cuda === false, 'снять ускорение — только когда об этом сказано прямо');
   let refused = ''; try { BI.dropWhisper(R2, M); } catch (e) { refused = e.message; }
   ok(/small/.test(refused) && BI.lacks(R2, M, 'small') === '', 'библиотеки Whisper при скачанной модели Whisper не убираются: ' + refused);
+  for (const id of ['tts', 'live', 'speaker', '..']) { let no = ''; try { BI.removeModel(R2, id); } catch (e) { no = e.message; } ok(/не модель речи/.test(no), 'голоса Voice и модель голосов здесь не удаляются: ' + id); }
   BI.removeModel(R2, 'small');
   fs.mkdirSync(path.join(site(R2), 'ctranslate2', '__pycache__')); fs.writeFileSync(path.join(site(R2), 'ctranslate2', '__pycache__', 'a.pyc'), 'x');
   const before = BI.status(R2, M).whisper, fr = BI.dropWhisper(R2, M), s2 = BI.status(R2, M);
@@ -206,6 +212,187 @@ const server = http.createServer((q, r) => {
   const ac2 = new AbortController(); setTimeout(() => ac2.abort(), 300); let er2 = null;
   try { await BI.install(R2, M2, { models: [GIGA], signal: ac2.signal }); } catch (e) { er2 = e; }
   ok(er2 && er2.cancelled && BI.status(R2, M).installed, 'отмена посреди добавления: среда по-прежнему установлена и работает');
+
+  // ── голос персонажа (22.12.2026): torch и модель Silero — отдельной частью ──
+  console.log('голос персонажа:');
+  const MT = JSON.parse(JSON.stringify(M));
+  const shared = MT.wheels.whisper.find((w) => w.name === 'filelock');
+  MT.wheels.tts = [{ name: 'torch', version: '9.9.9', file: 'torch-9.9.9-cp314-cp314-win_amd64.whl', url: base + '/a.bin', size: DATA.length, sha256: sha(DATA) },
+    { name: 'sympy', version: '1.0', file: 'sympy-1.0-py3-none-any.whl', url: base + '/a.bin', size: 10, sha256: sha('s') }, shared];
+  MT.tts = { file: 'v5_6_ru.pt', url: base + '/a.bin', size: DATA.length, sha256: sha(DATA) };
+  const pt = BI.plan(MT, { models: [GIGA], tts: true, whisper: true });
+  ok(pt.items.filter((x) => x.name === 'filelock').length === 1 && pt.items.some((x) => x.kind === 'tts') && pt.items.some((x) => x.name === 'torch'),
+    'голос: torch и модель в плане, общий с Whisper пакет — один раз');
+  ok(!BI.plan(MT, { models: [GIGA] }).items.some((x) => x.kind === 'tts' || x.name === 'torch'), 'без голоса — ни torch, ни модели');
+  const M0 = JSON.parse(JSON.stringify(M)); delete M0.tts;
+  let noTts = ''; try { BI.plan(M0, { tts: true }); } catch (e) { noTts = e.message; }
+  ok(/нет голоса/.test(noTts), 'список без голоса — понятный отказ');
+  const T1 = path.join(tmp, 't1');
+  fake(T1, MT.wheels.base, {}, [GIGA]);
+  ok(BI.lacksTts(T1, MT) === 'packages' && !BI.status(T1, MT).tts, 'среда без голоса — не хватает пакетов');
+  const pT = BI.planFor(T1, MT, { models: [GIGA], tts: true });
+  ok(pT.tts && kinds(pT) === 'pip,wheel,speaker,tts,model' && !pT.items.some((x) => x.kind === 'python'), 'добавить голос — на месте, Python не трогается: ' + kinds(pT));
+  fake(T1, MT.wheels.base.concat(MT.wheels.tts), { tts: true }, [GIGA]);
+  ok(BI.lacksTts(T1, MT) === 'model', 'пакеты есть, модели нет — «model»');
+  fs.mkdirSync(path.dirname(BI.ttsFile(T1, MT)), { recursive: true }); fs.writeFileSync(BI.ttsFile(T1, MT), DATA);
+  const sT = BI.status(T1, MT);
+  ok(BI.lacksTts(T1, MT) === '' && sT.tts && sT.ttsBytes > DATA.length && sT.whisper === 0 && BI.lacks(T1, MT, GIGA) === '',
+    'голос готов; общий пакет не выдаёт себя за «Библиотеки Whisper»');
+  const kT = BI.planFor(T1, MT, { models: [GIGA] });
+  ok(kT.tts && !kT.items.some((x) => /wheel|pip|python/.test(x.kind)) && kT.items.some((x) => x.kind === 'tts'),
+    'установка ради субтитров голос не теряет, пакеты голоса не перекачивает');
+  fake(T1, MT.wheels.base.concat(MT.wheels.tts, MT.wheels.whisper), { tts: true }, [GIGA]);
+  BI.dropWhisper(T1, MT);
+  ok(BI.lacksTts(T1, MT) === '' && fs.existsSync(path.join(site(T1), 'filelock')) && !fs.existsSync(path.join(site(T1), 'faster_whisper')),
+    'убрали Whisper — общий с голосом пакет остался');
+  const frT = BI.dropTts(T1, MT), sT2 = BI.status(T1, MT);
+  ok(frT >= DATA.length && !sT2.tts && !fs.existsSync(BI.ttsFile(T1, MT)) && !fs.existsSync(path.join(site(T1), 'torch')) && BI.lacks(T1, MT, GIGA) === '',
+    'убрали голос — torch и модель сняты (' + (frT / 1048576).toFixed(1) + ' МБ), GigaAM работает');
+  ok(!JSON.parse(fs.readFileSync(path.join(T1, BI.MARK), 'utf8')).tts && BI.planFor(T1, MT, { models: [GIGA] }).tts === false, 'отметка снята — переустановка голос не вернёт');
+
+  // ── «Живой» голос (22.12.2026): Qwen3-TTS, свои torch, huggingface-hub, tokenizers ──
+  console.log('«Живой» голос:');
+  const lvBase = M.live.files.filter((f) => /^base\//.test(f.path)), lvDes = M.live.files.filter((f) => !/^base\//.test(f.path));
+  ok(M.live && M.live.license === 'Apache-2.0' && /^[0-9a-f]{40}$/.test(M.live.commit) && M.live.base && /^[0-9a-f]{40}$/.test(M.live.base.commit) &&
+    M.live.files.every((f) => /^[0-9a-f]{64}$/.test(f.sha256)) && lvDes.every((f) => f.url.includes(M.live.commit)) && lvBase.every((f) => f.url.includes(M.live.base.commit)),
+    'в списке: обе модели по коммиту, у каждого файла сумма (' + M.live.files.length + ' файлов, ' + gb(M.live.files.reduce((a, f) => a + f.size, 0)) + ')');
+  ok(/VoiceDesign/.test(M.live.repo) && /-Base$/.test(M.live.base.repo) && lvBase.some((f) => f.path === 'base/model.safetensors') && lvBase.some((f) => f.path === 'base/config.json'),
+    'Base (держит голос) — в base/: ' + lvBase.length + ' файлов, ' + gb(lvBase.reduce((a, f) => a + f.size, 0)));
+  ok(!lvBase.some((f) => /speech_tokenizer/.test(f.path)) && lvDes.some((f) => f.path === 'speech_tokenizer/model.safetensors'),
+    'speech_tokenizer один на обе модели — лежит только у VoiceDesign');
+  ok(M.wheels.live.some((w) => w.name === 'qwen-tts') && M.wheels.live.some((w) => w.name === 'torch' && /\+cu\d+$/.test(w.version) && /download(-r2)?\.pytorch\.org/.test(w.url)),
+    'пакеты: qwen-tts и torch с CUDA с индекса pytorch (' + gb(M.wheels.live.reduce((a, w) => a + w.size, 0)) + ')');
+  ok(!M.wheels.live.some((w) => /^(torchaudio|sox|gradio)$/.test(w.name)), 'torchaudio, sox и gradio не едут — служба обходится заглушками');
+  const ML = JSON.parse(JSON.stringify(MT));
+  const hub = ML.wheels.whisper.find((w) => /^huggingface[-_]hub$/.test(w.name));
+  const w9 = (name, version) => ({ name, version, file: name.replace(/-/g, '_') + '-' + version + '-py3-none-any.whl', url: base + '/a.bin', size: 10 + version.length, sha256: sha(name + version) });
+  ML.wheels.live = [w9('torch', '9.9.9+cu132'), w9('huggingface-hub', '0.36.2'), w9('qwen-tts', '0.1.1'), ML.wheels.tts.find((w) => w.name === 'sympy'), shared];
+  ML.live = { repo: 'Qwen/x', commit: 'c'.repeat(40), license: 'Apache-2.0', files: [
+    { path: 'config.json', url: base + '/a.bin', size: 5, sha256: sha('cfg') },
+    { path: 'speech_tokenizer/model.safetensors', url: base + '/a.bin', size: 7, sha256: sha('st') }] };
+  const pl = BI.plan(ML, { models: [GIGA], tts: true, live: true, whisper: true });
+  const torches = pl.items.filter((x) => x.name === 'torch'), hubs = pl.items.filter((x) => /^huggingface[-_]hub$/.test(x.name));
+  ok(torches.length === 1 && torches[0].version === '9.9.9+cu132' && hubs.length === 1 && hubs[0].version === '0.36.2' && pl.items.filter((x) => x.name === 'filelock').length === 1,
+    'вместе с Silero и Whisper: torch и huggingface-hub — версии «Живого», по одному разу');
+  ok(pl.items.filter((x) => x.kind === 'live').map((x) => x.dest.join('/')).join(' ') === 'models/live/config.json models/live/speech_tokenizer/model.safetensors',
+    'модель — в models/live, с подпапкой');
+  ok(!BI.plan(ML, { models: [GIGA], tts: true }).items.some((x) => x.kind === 'live' || x.name === 'qwen-tts' || x.version === '9.9.9+cu132'), 'без «Живого» — ни его пакетов, ни модели');
+  const MN = JSON.parse(JSON.stringify(MT)); delete MN.live;
+  let noLive = ''; try { BI.plan(MN, { live: true }); } catch (e) { noLive = e.message; }
+  ok(/Живого/.test(noLive), 'список без «Живого» — понятный отказ');
+  const L1 = path.join(tmp, 'l1');
+  fake(L1, ML.wheels.base.concat(ML.wheels.tts, ML.wheels.whisper), { tts: true }, [GIGA, 'small']);
+  fs.mkdirSync(path.dirname(BI.ttsFile(L1, ML)), { recursive: true }); fs.writeFileSync(BI.ttsFile(L1, ML), DATA);
+  ok(BI.lacksLive(L1, ML) === 'packages' && !BI.status(L1, ML).live, 'Silero и Whisper стоят, «Живого» нет — не хватает пакетов');
+  const pL = BI.planFor(L1, ML, { live: true });
+  ok(pL.live && pL.tts && !pL.items.some((x) => x.kind === 'python') && pL.items.some((x) => x.name === 'torch' && x.version === '9.9.9+cu132') && !pL.items.some((x) => x.name === 'sympy'),
+    'добавить «Живой» — на месте: заменить torch и hub, общее той же версии не трогать');
+  // как после pip: torch и hub заменены версиями «Живого»
+  const swapTo = (r, from, to) => { for (const w of from) for (const d of fs.readdirSync(site(r)).filter((x) => x.startsWith(w.name.toLowerCase().replace(/[-_.]+/g, '_') + '-'))) fs.rmSync(path.join(site(r), d), { recursive: true }); fake(r, to, {}, []); };
+  swapTo(L1, [ML.wheels.tts[0], hub], ML.wheels.live);
+  const mk = JSON.parse(fs.readFileSync(path.join(L1, BI.MARK), 'utf8'));
+  fs.writeFileSync(path.join(L1, BI.MARK), JSON.stringify(Object.assign(mk, { tts: true, live: true, models: [GIGA, 'small'] })));
+  ok(BI.lacksLive(L1, ML) === 'model', 'пакеты есть, модели нет — «model»');
+  for (const f of ML.live.files) { const p = path.join(BI.liveDir(L1), ...f.path.split('/')); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, 'x'.repeat(f.size - 1)); }
+  ok(BI.lacksLive(L1, ML) === 'model', 'файл модели не того размера — не готова');
+  for (const f of ML.live.files) fs.writeFileSync(path.join(BI.liveDir(L1), ...f.path.split('/')), 'x'.repeat(f.size));
+  const sL = BI.status(L1, ML);
+  ok(BI.lacksLive(L1, ML) === '' && sL.live && sL.liveBytes > 0, '«Живой» готов');
+  { // размеры: общие пакеты (torch…) считаются за «Живым» — «Убрать Быстрый» их не освободит
+    const mp = path.join(L1, BI.MARK), keep = fs.readFileSync(mp, 'utf8');
+    fs.writeFileSync(mp, JSON.stringify(Object.assign(JSON.parse(keep), { live: false })));
+    const solo = BI.status(L1, ML).ttsBytes;
+    fs.writeFileSync(mp, keep);
+    ok(sL.ttsBytes >= DATA.length && sL.ttsBytes < solo, 'оба стоят — у «Быстрого» без общего с «Живым»: ' + sL.ttsBytes + ' < ' + solo + ' байт');
+  }
+  ok(BI.lacksTts(L1, ML) === '' && BI.lacks(L1, ML, 'small') === '' && BI.lacks(L1, ML, GIGA) === '' && !sL.needsUpdate && sL.tts,
+    'Silero и Whisper с версиями «Живого» — не «недоставлены», обновления не просят');
+  const kL = BI.planFor(L1, ML, { models: [GIGA] });
+  ok(kL.live && !kL.items.some((x) => /wheel|pip|python/.test(x.kind)), 'установка ради субтитров «Живой» не теряет и прежние torch и hub не возвращает');
+  const L2 = path.join(tmp, 'l2');
+  fs.cpSync(L1, L2, { recursive: true });
+  BI.dropTts(L2, ML);
+  ok(fs.existsSync(path.join(site(L2), 'torch')) && BI.lacksLive(L2, ML) === '' && !BI.status(L2, ML).tts, 'убрали Silero — torch остался: он нужен «Живому»');
+  BI.removeModel(L2, 'small'); BI.dropWhisper(L2, ML);
+  ok(fs.existsSync(path.join(site(L2), 'huggingface_hub')) && fs.existsSync(path.join(site(L2), 'filelock')) && BI.lacksLive(L2, ML) === '' && !fs.existsSync(path.join(site(L2), 'faster_whisper')),
+    'убрали Whisper — huggingface-hub и общее остались: нужны «Живому»');
+  const dl = BI.dropLive(L1, ML), sL2 = BI.status(L1, ML);
+  ok(dl.freed > 0 && dl.restore && !sL2.live && !fs.existsSync(BI.liveDir(L1)) && !fs.existsSync(path.join(site(L1), 'qwen_tts')) && !fs.existsSync(path.join(site(L1), 'torch'))
+    && fs.existsSync(path.join(site(L1), 'sympy')) && fs.existsSync(path.join(site(L1), 'filelock')),
+    'убрали «Живой» — модель, qwen-tts и его torch сняты, общее той же версии осталось; restore — вернуть прежние');
+  const rL = BI.planFor(L1, ML, {});
+  ok(!rL.live && rL.items.some((x) => x.name === 'torch' && x.version === '9.9.9') && rL.items.some((x) => x.name === hub.name && x.version === hub.version) && BI.lacksTts(L1, ML) === 'packages',
+    'после — переустановка возвращает torch Silero и hub Whisper, «Живой» не возвращает');
+  const L3 = path.join(tmp, 'l3');
+  fake(L3, ML.wheels.base.concat(ML.wheels.live), { live: true }, [GIGA]);
+  for (const f of ML.live.files) { const p = path.join(BI.liveDir(L3), ...f.path.split('/')); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, 'x'.repeat(f.size)); }
+  const d3 = BI.dropLive(L3, ML);
+  ok(!d3.restore && !fs.existsSync(path.join(site(L3), 'torch')) && !fs.existsSync(path.join(site(L3), 'huggingface_hub')) && BI.lacks(L3, ML, GIGA) === '',
+    'только «Живой», без Silero и Whisper: снимается всё его, возвращать нечего, GigaAM работает');
+
+  // 24.12.2026: прерванное и испорченное — не «начните сначала руками»
+  console.log('обрывы и нестандартное:');
+  {
+    const f = path.join(tmp, 'odd', 'a.bin'), put = (b) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.rmSync(f, { force: true }); fs.writeFileSync(f + '.part', b); };
+    const grab = async (it, sig) => { hits = []; got = 0; let e = null, max = 0; try { await BI.fetchFile(it, f, (n) => { got += n; max = Math.max(max, got); }, sig); } catch (x) { e = x; } return { e, max }; };
+    const good = () => fs.existsSync(f) && sha(fs.readFileSync(f)) === sha(DATA);
+
+    put(Buffer.concat([DATA.subarray(0, 1048576), Buffer.alloc(524288)]));   // ПК выключили: хвост — нули
+    let r = await grab(item('/a.bin'));
+    ok(!r.e && good() && hits.length === 2 && got === DATA.length, 'испорченный недокачанный файл — скачан заново сам, прогресс сошёлся: ' + (r.e ? r.e.message : got));
+    r = null; put(DATA.subarray(0, 1000));
+    r = await grab(item('/bad/a.bin'));
+    ok(r.e && r.e.bad && hits.length === 2 && got === 0, 'чужой файл на сервере — отказ после одного повтора, не по кругу: ' + hits.length + ' запроса');
+    put(crypto.randomBytes(DATA.length + 5));                                  // длиннее основного, но короче варианта
+    r = await grab(Object.assign(item('/a.bin'), { alt: [{ size: DATA.length + 9, sha256: sha(OTHER) }] }));
+    ok(!r.e && good() && got === DATA.length, 'начатое длиннее файла (сервер отвечает 416) — с начала, а не вечная ошибка: ' + (r.e ? r.e.message : 'ок'));
+
+    fs.rmSync(f, { force: true });
+    const t0 = Date.now();
+    r = await grab(item('/stall/a.bin'));
+    ok(!r.e && good() && hits.length === 2 && hits[1].range === 'bytes=1048576-' && got === DATA.length && r.max === DATA.length && Date.now() - t0 < 6000,
+      'сервер замолчал посреди файла — докачано с места за ' + ((Date.now() - t0) / 1000).toFixed(1) + ' с, прогресс не больше целого');
+
+    fs.rmSync(f, { force: true });
+    const acW = new AbortController(), tw = Date.now();
+    setTimeout(() => acW.abort(), 300);
+    r = await grab(Object.assign(item('/a.bin'), { url: 'http://127.0.0.1:1/a.bin' }), acW.signal);
+    ok(r.e && r.e.cancelled && Date.now() - tw < 900, '«Отменить» во время паузы между попытками — сразу: ' + (Date.now() - tw) + ' мс');
+
+    const t = BI.plain;
+    ok(/не хватило места/.test(t(Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' }))) && /не хватило места/.test(t(new Error('ERROR: Could not install packages due to an OSError: [Errno 28] No space left on device'))) &&
+      /антивирус/.test(t(Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' }))) && /интернет/.test(t(new Error('fetch failed'))) && /диск отключён/.test(t(Object.assign(new Error("ENOENT: no such file or directory, mkdir 'E:\\x'"), { code: 'ENOENT' }))),
+      'ошибки диска и сети — по-русски и с тем, что делать');
+
+    // место кончается во время записи: повторять нечего
+    const WS = fs.createWriteStream; let tries = 0;
+    fs.createWriteStream = () => { tries++; const { Writable } = require('stream'); return new Writable({ write(c, e, cb) { cb(Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' })); } }); };
+    const td = Date.now();
+    r = await grab(Object.assign(item('/a.bin'), { mirror: base + '/a.bin' }));
+    fs.createWriteStream = WS;
+    ok(r.e && /не хватило места/.test(r.e.message) && tries === 1 && Date.now() - td < 900, 'кончилось место — сразу и понятно, без полуминуты повторов: ' + (r.e && r.e.message));
+
+    // отметка: запись не обнуляет файл (снятие процесса, выключение)
+    const src = fs.readFileSync(path.join(__dirname, '..', 'bodycam', 'bodycam_install.js'), 'utf8');
+    ok(!/fs\.writeFileSync\([^\n]*MARK/.test(src) && (src.match(/writeMark\(root/g) || []).length >= 5, 'installed.json пишется рядом и переименовывается — пустым не останется');
+
+    // недокачанная модель: «скачать» показывает остаток
+    const dq = path.join(tmp, 'dq'), m0 = M.models[GIGA].files[0];
+    const full = BI.planFor(dq, M, { models: [GIGA] }).dl;
+    fs.mkdirSync(path.join(dq, 'models', GIGA), { recursive: true });
+    fs.writeFileSync(path.join(dq, 'models', GIGA, m0.path + '.part'), Buffer.alloc(100));
+    ok(full - BI.planFor(dq, M, { models: [GIGA] }).dl === 100, 'сколько ещё скачать — за вычетом недокачанного');
+
+    // удаление пакета оборвалось посреди: следующее доводит его до конца, а чужое не трогает
+    const D = path.join(tmp, 'drop'), sd = site(D);
+    const mk = (d, name, files, rec) => { for (const x of files) { fs.mkdirSync(path.dirname(path.join(sd, x)), { recursive: true }); fs.writeFileSync(path.join(sd, x), x); }
+      fs.mkdirSync(path.join(sd, d), { recursive: true }); if (rec !== false) fs.writeFileSync(path.join(sd, d, 'RECORD'), files.concat(d + '/RECORD').map((x) => x + ',,').join('\n')); };
+    mk('~protocol-aa-1.dist-info', 'aa', ['aa/left.py', 'common/x.py']);
+    mk('bb-2.dist-info', 'bb', ['bb/b.py', 'common/x.py']);
+    BI.dropWheels(D, ['zz']);
+    ok(!fs.existsSync(path.join(sd, 'aa', 'left.py')) && fs.existsSync(path.join(sd, 'common', 'x.py')) && fs.existsSync(path.join(sd, 'bb', 'b.py')) && !fs.readdirSync(sd).some((x) => /^~/.test(x)),
+      'прерванное удаление пакета доводится до конца, файлы другого пакета целы');
+  }
 
   if (NET) {
     console.log('настоящая установка (python.org, PyPI):');
@@ -263,11 +450,62 @@ const server = http.createServer((q, r) => {
     ok(can('idna') && !can('colorama') && !can('typing_extensions') && !BI.status(root4, mini4).needsUpdate, 'Whisper и ускорение убраны, основа работает');
     await BI.addModel(root4, mini4, 'small', {});
     ok(can('colorama') && BI.lacks(root4, mini4, 'small') === '', 'передумали — ставится снова');
+    // 24.12.2026: Protocol закрыли, пока pip ставил пакеты. Пакет без RECORD pip сам не чинит
+    {
+      const s4 = path.join(root4, 'python', 'Lib', 'site-packages');
+      const di = fs.readdirSync(s4).find((d) => /^idna-.*\.dist-info$/.test(d));
+      fs.rmSync(path.join(s4, di, 'RECORD')); fs.rmSync(path.join(s4, 'idna', 'core.py'));
+      ok(BI.status(root4, mini4).needsUpdate, 'прерванная установка пакета видна');
+      await BI.install(root4, mini4, { models: ['gigaam-v3'] });
+      ok(can('idna.core') && !BI.status(root4, mini4).needsUpdate && BI.status(root4, mini4).models.join() === 'gigaam-v3,small', 'и чинится повторной установкой, модели на месте');
+      // замена версии прервана: отметка с моделями остаётся, повтор ставит недостающее
+      const di2 = fs.readdirSync(s4).find((d) => /^idna-.*\.dist-info$/.test(d));
+      fs.renameSync(path.join(s4, di2), path.join(s4, 'idna-0.0.1.dist-info'));       // «прежняя версия»
+      const bad = JSON.parse(JSON.stringify(mini4)); const w0 = bad.wheels.base[0]; w0.size = DATA.length; w0.sha256 = sha(DATA); w0.url = base + '/a.bin';   // колесо, которое pip не поставит
+      let e5 = null; try { await BI.install(root4, bad, { models: ['gigaam-v3'] }); } catch (e) { e5 = e; }
+      fs.rmSync(path.join(root4, 'downloads'), { recursive: true, force: true });
+      const s5 = BI.status(root4, mini4);
+      ok(e5 && s5.installed && s5.needsUpdate && s5.models.join() === 'gigaam-v3,small', 'замена пакета сорвалась — «нужно доставить», а не «не установлено»');
+      await BI.install(root4, mini4, { models: ['gigaam-v3'] });
+      ok(can('idna.core') && !BI.status(root4, mini4).needsUpdate, 'повтор ставит недостающее');
+    }
     BI.remove(root4);
     const freed = BI.remove(root);
     ok(!fs.existsSync(root) && freed > 0, 'удаление целиком: освобождено ' + (freed / 1048576).toFixed(0) + ' МБ');
   } else {
     console.log('(настоящая установка — npm run test:install -- --net)');
+  }
+
+  // удаление в отдельном потоке и остаток прерванного (24.12.2026)
+  { const V = path.join(tmp, 'rm', 'Voice'), mk = (d) => { fs.mkdirSync(path.join(d, 'a'), { recursive: true }); fs.writeFileSync(path.join(d, 'a', 'f'), 'xyz'); };
+    mk(V); mk(V + '.removing-abc1'); mk(V + '.removing-не наше'); mk(path.join(tmp, 'rm', 'Чужая'));
+    ok(await BI.off('removeLeft', V) === 3 && fs.existsSync(V) && !fs.existsSync(V + '.removing-abc1') && fs.existsSync(V + '.removing-не наше'), 'остаток прерванного удаления убран, остальное не тронуто');
+    ok(await BI.off('remove', V) === 3 && fs.readdirSync(path.dirname(V)).sort().join() === ['Voice.removing-не наше', 'Чужая'].sort().join(), 'удаление потоком: папки и временного имени нет');
+    ok(await BI.off('remove', V) === 0, 'удалять нечего — не ошибка');
+    let e1 = null, e2 = null; try { await BI.off('remove', path.join(tmp, 'rm', 'Чужая')); } catch (e) { e1 = e; } try { await BI.off('install', V); } catch (e) { e2 = e; }
+    ok(e1 && /не похожа/.test(e1.message) && fs.existsSync(path.join(tmp, 'rm', 'Чужая')) && e2, 'чужую папку поток не трогает: ' + (e1 && e1.message.slice(0, 40)));
+  }
+
+  // перенос на другой диск (24.12.2026): в проверке «другой диск» — отказ в простом переименовании
+  { const A = path.join(tmp, 'mv', 'Voice'), B = path.join(tmp, 'mv2', 'Protocol Voice'), rn = fs.renameSync;
+    const fill = () => { fs.mkdirSync(path.join(A, 'models', 'live'), { recursive: true }); fs.mkdirSync(path.join(A, 'пусто')); fs.writeFileSync(path.join(A, 'installed.json'), '{}'); fs.writeFileSync(path.join(A, 'models', 'live', 'big'), Buffer.alloc(40 * 1048576, 7)); fs.writeFileSync(path.join(A, 'models', 's'), 'мал'); };
+    fs.renameSync = (x, y) => { if (path.resolve(x) === path.resolve(A)) throw Object.assign(new Error('EXDEV'), { code: 'EXDEV' }); return rn(x, y); };
+    fill();
+    const list = (d) => fs.readdirSync(d, { recursive: true }).map(String).sort().join();
+    const was = list(A), seen = []; let e = null;
+    const ac = new AbortController();
+    try { await BI.moveTo(A, B, { signal: ac.signal, onProgress: () => ac.abort() }); } catch (x) { e = x; }
+    ok(e && e.cancelled && list(A) === was && !fs.existsSync(B) && !fs.existsSync(B + '.moving'), 'перенос отменён — прежнее цело, на новом месте чисто');
+    await BI.moveTo(A, B, { onProgress: (p) => seen.push(p) });
+    const lastP = seen[seen.length - 1];
+    ok(list(B) === was && list(A) === was && !fs.existsSync(B + '.moving') && lastP.done === lastP.total && fs.readFileSync(path.join(B, 'models', 'live', 'big')).equals(fs.readFileSync(path.join(A, 'models', 'live', 'big'))), 'перенос: всё на новом месте, ход до 100 %');
+    const no = async (x, y) => { try { await BI.moveTo(x, y); return ''; } catch (q) { return q.message; } };
+    ok(/уже есть/.test(await no(A, B)) && /уже лежат/.test(await no(A, A)) && /внутри/.test(await no(A, path.join(A, 'x', 'Protocol Voice'))) && list(A) === was, 'занятое место, та же папка, внутрь себя — отказ');
+    fs.renameSync = rn;
+    fs.rmSync(B, { recursive: true });
+    ok((await BI.moveTo(A, B)).renamed && !fs.existsSync(A) && list(B) === was, 'тот же диск — просто переименование');
+    fs.mkdirSync(B + '.moving'); await BI.off('dropMoving', B);
+    ok(!fs.existsSync(B + '.moving') && fs.existsSync(B), 'недокопированное убирается, настоящее — нет');
   }
 
   server.close();

@@ -33,18 +33,54 @@ function clean(s) {
 // Память, а не файл: отчёт описывает то, что случилось сейчас. Подряд
 // одинаковые записи складываются («×3»), иначе повтор раз в секунду
 // вытеснил бы всё остальное.
-function makeLog(max) {
+function makeLog(max, onChange) {
   const items = [];
+  const changed = () => { if (onChange) { try { onChange(); } catch (e) {} } };
   return {
     add(src, text) {
       const tx = clean(text).replace(/\s+/g, ' ').trim().slice(0, 300);
       if (!tx) return;
       const last = items[items.length - 1];
-      if (last && last.src === src && last.text === tx) { last.n++; last.t = Date.now(); return; }
+      if (last && last.src === src && last.text === tx) { last.n++; last.t = Date.now(); changed(); return; }
       items.push({ t: Date.now(), src: String(src), text: tx, n: 1 });
       if (items.length > max) items.shift();
+      changed();
     },
     list() { return items.slice(); },
+  };
+}
+
+// ── прошлые запуски (21.12.2026) ──
+// Журнал выше живёт в памяти: окно не открылось, человек перезапустил Protocol —
+// и в отчёте уже пусто. Поэтому ошибки последних запусков лежат ещё и файлом у
+// человека на диске (userData/diag-runs.json; наружу — только в составе отчёта,
+// который он сам отправит или скопирует). У запуска отмечается штатный выход:
+// нет отметки — запуск оборвался (зависание, снятие задачи, выключение ПК).
+// o = { read() → текст | null, write(текст), keep = 5, delay = 2000, now }
+function makeRuns(o) {
+  const keep = o.keep || 5, now = o.now || Date.now;
+  let runs = [], cur = null, timer = null;
+  const save = () => { if (timer) { clearTimeout(timer); timer = null; } try { o.write(JSON.stringify(runs)); } catch (e) {} };
+  return {
+    begin(ver) {
+      let old = [];
+      try { old = JSON.parse(o.read() || '[]'); } catch (e) { old = []; }
+      if (!Array.isArray(old)) old = [];
+      old = old.filter((r) => r && typeof r.start === 'number' && Array.isArray(r.items)).slice(-(keep - 1));
+      cur = { start: now(), ver: String(ver || ''), items: [] };
+      runs = old.concat([cur]);
+      save();
+    },
+    /** журнал этого запуска изменился — записать не чаще раза в delay мс */
+    touch(items) {
+      if (!cur) return;
+      cur.items = (items || []).slice(-40);
+      if (!timer) timer = setTimeout(save, o.delay || 2000);
+    },
+    /** штатный выход — записать сразу */
+    end() { if (!cur) return; cur.end = now(); save(); },
+    /** прошлые запуски, свежий первым */
+    previous() { return runs.filter((r) => r !== cur).slice().reverse(); },
   };
 }
 
@@ -94,6 +130,7 @@ async function sysInfo() {
 // ── сборка текста ──
 const gb = (b) => (b / 1073741824).toFixed(1).replace('.', ',') + ' ГБ';
 const two = (n) => String(n).padStart(2, '0');
+const dm = (t) => { const d = new Date(t); return two(d.getDate()) + '.' + two(d.getMonth() + 1); };
 const hms = (t) => { const d = new Date(t); return two(d.getHours()) + ':' + two(d.getMinutes()) + ':' + two(d.getSeconds()); };
 const yes = (v) => (v ? 'да' : 'нет');
 
@@ -103,7 +140,7 @@ function winName(release) {
 }
 
 /**
- * d = { app, sys, screens, bodycam, service, ui, errors, serviceLog, serviceErr, updateLog }
+ * d = { app, sys, screens, bodycam, service, ui, errors, previous, serviceLog, serviceErr, updateLog }
  * Каждое поле может отсутствовать — отчёт пишет, что есть.
  */
 function format(d) {
@@ -157,6 +194,19 @@ function format(d) {
   if (!ev.length) L.push('нет');
   ev.forEach((e) => L.push('[' + hms(e.t) + '] ' + e.src + ': ' + e.text + (e.n > 1 ? ' (×' + e.n + ')' : '')));
 
+  const pr = d.previous || [];
+  if (pr.length) {
+    L.push('', '— Прошлые запуски —');
+    pr.forEach((r) => {
+      const it = r.items || [];
+      L.push(dm(r.start) + ' ' + hms(r.start) + (r.ver ? ' · v' + r.ver : '') + ' · '
+        + (r.end ? 'закрыт штатно' : 'не закрылся штатно (зависание, снятие задачи или выключение ПК)')
+        + ' · ' + (it.length ? 'ошибок: ' + it.length : 'ошибок нет'));
+      it.slice(-10).forEach((e) => L.push('  [' + hms(e.t) + '] ' + clean(e.src) + ': ' + clean(e.text) + (e.n > 1 ? ' (×' + e.n + ')' : '')));
+      if (it.length > 10) L.push('  …и ещё ' + (it.length - 10) + ' раньше');
+    });
+  }
+
   const sl = d.serviceLog || [];
   if (sl.length) {
     L.push('', '— Журнал службы Bodycam —');
@@ -173,4 +223,4 @@ function format(d) {
   return L.join('\n') + '\n';
 }
 
-module.exports = { clean, makeLog, sysInfo, format, winName };
+module.exports = { clean, makeLog, makeRuns, sysInfo, format, winName };

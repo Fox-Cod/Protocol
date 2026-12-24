@@ -101,3 +101,14 @@ function invalidateServerLaws(server) {
   try { delete LAW_LOADING[server]; } catch (e) {}
 }
 if (typeof window !== 'undefined') window.invalidateServerLaws = invalidateServerLaws;
+
+// Перечитать набор после обновления базы. Прежний остаётся в памяти, пока не прочитан новый (24.12.2026): фоновое
+// обновление на миг оставляло сервер без законов — открытый закон пропадал, а редактор «Мои правки» закрывался вместе с набранным.
+function reloadServerLaws(server) {
+  const old = LAW_CACHE[server];
+  invalidateServerLaws(server);
+  const p = loadServerLaws(server);
+  if (old && !LAW_CACHE[server]) LAW_CACHE[server] = old;
+  return p;
+}
+if (typeof window !== 'undefined') window.reloadServerLaws = reloadServerLaws;

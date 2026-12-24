@@ -138,13 +138,37 @@
 				items: modes.warrant.items.map(function (x) { return { text: x.t, ref: x.ref || '', quote: squash(x.quote) }; }) });
 		}
 
+		// ── частые статьи УК, АК и ДК — у каждого сервера свои номера и наказания (common_arts.js, 24.12.2026) ──
+		var CA = o.CA || g.CommonArts;
+		if (CA) CA.find(laws, { SD: o.SD || g.ServerDiff, RC: o.RC || g.ReportCalc, engine: EN }).forEach(function (x) {
+			out.sections.push({ id: x.id, kind: 'refs', title: x.title, ref: '',
+				items: x.rows.map(function (r) { return { text: r.label + (r.pun ? ' — ' + r.pun : ''), ref: r.ref, quote: r.title }; }) });
+		});
+
 		// ── свои статьи ──
 		var pins = (o.pins || []).map(function (p) { return pinRow(laws, p, EN); });
 		if (pins.length) out.sections.push({ id: 'pins', kind: 'pins', title: 'Мои статьи', ref: '', items: pins });
 		return out;
 	}
 
-	var API = { build: build, pinRow: pinRow, splitTitle: splitTitle };
+	/**
+	 * Какие статьи есть у сервера: { 'УК': ['1', '12.8', …], … } — по нему окно памятки делает ссылками номера в тексте,
+	 * который человек написал сам («УК 12.8»). Законы важнее правил проекта, если сокращение одно.
+	 */
+	function artIndex(laws, rules) {
+		var out = {};
+		(laws || []).concat(rules || []).forEach(function (l) {
+			var k = String(l.short || '').toUpperCase(), seen = {}, list = [];
+			if (!k || out[k]) return;
+			(l.parts || []).forEach(function (p) { (p.chapters || []).forEach(function (c) { (c.articles || []).forEach(function (a) {
+				var n = String(a.num || ''); if (n && !seen[n]) { seen[n] = 1; list.push(n); }
+			}); }); });
+			out[k] = list;
+		});
+		return out;
+	}
+
+	var API = { build: build, pinRow: pinRow, splitTitle: splitTitle, artIndex: artIndex };
 	if (typeof window !== 'undefined') window.MemoData = API;
 	if (typeof module !== 'undefined' && module.exports) module.exports = API;
 })();

@@ -1,0 +1,78 @@
+{
+ "_": "Пред-обзор Voice. live_* — образцы готовых голосов (23.12.2026, выбор автора из кастинга): Qwen3-TTS-12Hz-1.7B-VoiceDesign, language=Russian, seed; они же — отпечаток голоса для Base. fast_* — Silero v5_6_ru, та же фраза, что у «Живого» на том же месте (pair). Opus 32 кбит/с, моно 24 кГц.",
+ "live": [
+  {
+   "id": "f20",
+   "name": "Алина, 20 — возмущённая",
+   "text": "Я не убегала, я просто очень быстро шла домой! Это разные вещи, офицер!",
+   "instruct": "Russian young woman, about 20 years old, bright expressive voice, indignant and playful, natural lively intonation. Emotion: defensive, half-laughing, sincerely outraged.",
+   "seed": 2,
+   "file": "live_f20.ogg",
+   "pair": "xenia"
+  },
+  {
+   "id": "m20",
+   "name": "Витёк, 20 — грубый",
+   "text": "Э, слышь, ты чё докопался, а? Я ваще ничё не делал! Отвали, начальник, ха-ха!",
+   "instruct": "Russian young man, about 20 years old, loud obnoxious gopnik, rude and brash, dumb-sounding nasal voice, slurred lazy speech, laughs stupidly, very disrespectful, natural intonation. Emotion: rude, cocky, clueless, mocking.",
+   "seed": 5,
+   "file": "live_m20.ogg",
+   "pair": "eugene"
+  },
+  {
+   "id": "f25",
+   "name": "Вика, 25 — скандальная",
+   "text": "Да как вы смеете?! Я буду жаловаться! Немедленно позовите вашего начальника!",
+   "instruct": "Russian woman, about 45 years old, loud shrill voice, scandalous and outraged, speaks fast and emotional, natural intonation. Emotion: furious, demanding.",
+   "seed": 1,
+   "file": "live_f25.ogg",
+   "pair": "baya",
+   "note": "описание — «45 лет», звучит на 20–25: так и подписан (решение автора)"
+  },
+  {
+   "id": "m60",
+   "name": "Михалыч, 60 — прокуренный",
+   "text": "Эх, сынок… я в твои годы тоже всех подряд останавливал. Ладно, держи документы.",
+   "instruct": "Russian old man, about 60 years old, low gravelly smoker's voice, slow and wise, a little tired, natural intonation. Emotion: calm, kindly grumbling.",
+   "seed": 1,
+   "file": "live_m60.ogg",
+   "pair": "aidar"
+  },
+  {
+   "id": "m15",
+   "name": "Тёмка, 15 — писклявый",
+   "text": "Чё?! Да я ничё не делал, понял?! Вы вообще кто такой?! Щас пацанов позову, я тебе отвечаю!",
+   "instruct": "Парень лет пятнадцати, мужской голос, писклявый и гнусавый, голос ломается и срывается на писк, когда он злится; дерзкий и обидчивый, говорит быстро.",
+   "seed": 1,
+   "file": "live_m15.ogg",
+   "pair": "kseniya"
+  }
+ ],
+ "fast": [
+  {
+   "id": "xenia",
+   "file": "fast_xenia.ogg",
+   "text": "Я не убегала, я просто очень быстро шла домой! Это разные вещи, офицер!"
+  },
+  {
+   "id": "eugene",
+   "file": "fast_eugene.ogg",
+   "text": "Э, слышь, ты чё докопался, а? Я ваще ничё не делал! Отвали, начальник, ха-ха!"
+  },
+  {
+   "id": "baya",
+   "file": "fast_baya.ogg",
+   "text": "Да как вы смеете?! Я буду жаловаться! Немедленно позовите вашего начальника!"
+  },
+  {
+   "id": "aidar",
+   "file": "fast_aidar.ogg",
+   "text": "Эх, сынок… я в твои годы тоже всех подряд останавливал. Ладно, держи документы."
+  },
+  {
+   "id": "kseniya",
+   "file": "fast_kseniya.ogg",
+   "text": "Чё?! Да я ничё не делал, понял?! Вы вообще кто такой?! Щас пацанов позову, я тебе отвечаю!"
+  }
+ ]
+}

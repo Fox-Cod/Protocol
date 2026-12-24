@@ -11,6 +11,10 @@ const path = require('path');
 const exe = require('electron'), args = process.argv.slice(2), cwd = process.cwd();
 const env = Object.assign({}, process.env);
 delete env.ELECTRON_RUN_AS_NODE;
+env.PROTOCOL_MOUSE_DRY = '1';   // щелчки и курсор человека проверки не трогают (system/mouse_hold.js)
+// Свой порт службы распознавания: на общем (8777) может работать Protocol самого человека, а main.js проверки, выходя, шлёт
+// службе «стоп» — и останавливал бы чужую запись (найдено 24.12.2026)
+if (!env.PROTOCOL_VOICE_PORT) env.PROTOCOL_VOICE_PORT = String(20000 + process.pid % 20000);
 const show = env.SHOW || process.platform !== 'win32';
 const r = show
 	? spawnSync(exe, args, { stdio: 'inherit', env, cwd })

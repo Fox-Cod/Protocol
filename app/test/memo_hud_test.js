@@ -81,7 +81,7 @@ app.whenReady().then(async () => {
   ok(!f.show && await ev(`document.getElementById('bar').offsetWidth > 0`), 'фокус выключен — виден пульт, язычка нет');
   w.webContents.send('memo-nofocus', true); await wait(1500);
   f = await strip(); await shot('foc_on');
-  ok(!f.show, '«Фокус игры» — в самом окне знака нет: полоска у верхнего края экрана общая для всех окон (focus_tab.js, test/focus_test.js)', JSON.stringify(f));
+  ok(!f.show, '«Фокус игры» — в самом окне знака нет: вместо него полоска у верхнего края экрана (focus_tab.js, test/focus_test.js)', JSON.stringify(f));
   ok(await ev(`getComputedStyle(document.getElementById('cpyb')).display === 'none' && getComputedStyle(document.getElementById('bar')).display === 'none'`), '«Фокус игры»: служебного не видно');
   w.webContents.send('memo-nofocus', false); await wait(80);
   const h = await at('.card.own .ch');

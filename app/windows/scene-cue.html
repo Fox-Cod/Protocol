@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'" />
+<title>Protocol — подсказка Bodycam</title>
+<style>
+  /* Подсказка Bodycam (24.12.2026): текст внизу экрана, как субтитры, — без рамки и кнопок, мышь и фокус не берёт. Пусто — окна на
+     экране нет. Что и когда показать — ui/scene_cue.js; место и размер — настройки → «Селектор». Цвет — смысл, как в окне Bodycam. */
+  html,body{margin:0;background:transparent;overflow:hidden;font-family:'Inter','Segoe UI',system-ui,sans-serif;-webkit-user-select:none;user-select:none;color:#fff}
+  #box{display:flex;flex-direction:column;align-items:center;gap:.4em;padding:4px 6px;font-size:var(--fs,17px);opacity:0;transition:opacity .18s}
+  #box.on{opacity:1}
+  .c{max-width:100%;box-sizing:border-box;padding:.42em .9em .5em;border-radius:.6em;background:rgba(8,8,12,.66);text-align:center;
+    text-shadow:0 1px 2px rgba(0,0,0,.95),0 0 6px rgba(0,0,0,.6);line-height:1.36;overflow-wrap:anywhere}
+  .c b{font-weight:750} .c .a{font-weight:650}
+  .c .h{font-size:.78em;color:#c9c6da;font-weight:600}
+  .c .s{font-size:.74em;color:#b7b4c8}
+  .time b{color:#ffc264} .over b,.bad b{color:#ff9a92}
+  .ask .h{color:#ffd58a} .ask .tip{color:#ffd58a;font-size:.74em}
+  .read{text-align:left} .read .h{color:#b9adff}
+  @media (prefers-reduced-motion: reduce){#box{transition:none}}
+</style>
+</head>
+<body>
+<div id="box"></div>
+<script src="../ui/scene_cue.js"></script>
+<script>
+(function () {
+  'use strict';
+  var api = window.sceneAPI || {}, box = document.getElementById('box'), C = window.SceneCue.cue();
+  var d = null, last = '', told = '', offT = null;
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function one(x) {
+    if (x.k === 'ask') return '<div class="c ask"><div class="h">' + esc(x.t) + '</div>' + (x.a ? '<div class="a">' + esc(x.a) + '</div>' : '')
+      + (x.s ? '<div class="tip">вам, не вслух: ' + esc(x.s) + '</div>' : '') + '<div class="s">' + esc(x.src) + '</div></div>';
+    if (x.k === 'read') return '<div class="c read"><div class="h">' + esc(x.t) + ' — вслух' + (x.s ? ' · ' + esc(x.s) : '') + '</div><div class="a">' + esc(x.a) + '</div></div>';
+    return '<div class="c ' + x.k + '"><b>' + esc(x.t) + '</b>' + (x.s ? ' <span class="s">' + esc(x.s) + '</span>' : '') + '</div>';
+  }
+  function tell(on) {
+    var h = on ? Math.ceil(box.getBoundingClientRect().height) : 0, s = on + ':' + h;
+    if (s !== told) { told = s; if (api.cue) api.cue({ on: on, h: h }); }
+  }
+  function draw() {
+    var html = C.view(d, Date.now()).map(one).join('');
+    if (html === last) return;
+    last = html;
+    clearTimeout(offT); offT = null;
+    if (html) { box.innerHTML = html; box.classList.add('on'); tell(true); }
+    // сначала гаснет, потом окно прячется: иначе при следующем показе мелькнул бы старый текст
+    else { box.classList.remove('on'); offT = setTimeout(function () { box.innerHTML = ''; setTimeout(function () { if (!last) tell(false); }, 60); }, 220); }
+  }
+  if (api.onScene) api.onScene(function (x) { d = x; draw(); });
+  if (api.onCueLook) api.onCueLook(function (p) { document.documentElement.style.setProperty('--fs', p.fs + 'px'); if (last) { told = ''; tell(true); } });
+  window.addEventListener('resize', function () { if (last) tell(true); });
+  setInterval(draw, 500);
+  window.onerror = function () { box.innerHTML = ''; last = ''; tell(false); };
+  if (api.ready) api.ready();
+})();
+</script>
+</body>
+</html>

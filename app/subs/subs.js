@@ -30,6 +30,9 @@ module.exports = function (d) {
   let laws = null;         // номера и названия статей сервера — для подсветки (присылает главное окно)
   let heard = '';          // что слушаем на самом деле: game | pc
   let gen = 0;             // номер запуска: поздний ответ отменённого ничего не включает
+  // «Разговор ИИ» (Voice, 23.12.2026): слушает игру без окна субтитров — готовые чужие реплики уходят в d.heard
+  let talk = false;
+  const want = () => on || talk;
   const file = () => d.path.join(d.app.getPath('userData'), 'subs-window.json');
   const load = () => { try { return JSON.parse(d.fs.readFileSync(file(), 'utf8')) || {}; } catch (e) { return {}; } };
   const alive = () => !!(win && !win.isDestroyed());
@@ -42,7 +45,7 @@ module.exports = function (d) {
   const source = () => (load().src === 'pc' ? 'pc' : 'game');
 
   const gridOn = () => load().grid !== false;
-  function state() { return { on, phase, error, need, prog, src: source(), heard, grid: gridOn(), scene: on && !own && d.scene() }; }
+  function state() { return { on, talk, phase, error, need, prog, src: source(), heard, grid: gridOn(), scene: want() && !own && d.scene() }; }
   function tell() {
     const s = state();
     if (alive()) win.webContents.send('subs-state', s);
@@ -135,7 +138,7 @@ module.exports = function (d) {
     if (d.starting()) return;                  // идёт запуск Bodycam — подхватим в resume()
     if (d.scene() && !own) {                   // запись Bodycam уже идёт
       await d.live();
-      if (me === gen && on) { heard = ''; set('on'); }
+      if (me === gen && want()) { heard = ''; set('on'); }
       return;
     }
     const av = d.available();
@@ -144,20 +147,20 @@ module.exports = function (d) {
     need = d.need();
     // ставится (нами или из вкладки Bodycam) — покажем ход; кончится — resume() начнёт слушать.
     // Качается другая модель, а GigaAM на месте — субтитрам это не мешает
-    if (job && (job.kind !== 'model' || need)) { prog = job.p || null; return set('load'); }
+    if (job && (job.kind !== 'model' || job.hold || need)) { prog = job.p || null; return set('load'); }
     if (need) return set('need', need.dev ? 'нет модели GigaAM-v3 в кэше' : failed);
     failed = '';
     set('start');
     const h = await d.ensure();
-    if (me !== gen || !on) return;
+    if (me !== gen || !want()) return;
     if (!h) return set('error', 'служба распознавания не запустилась');
     const ask = () => d.req('POST', '/start', { mode: 'subs', model: 'gigaam-v3', split: 'full', src: source() });
     let r = await ask();
-    if (!r && me === gen && on) {              // достучались до службы, которую как раз закрывали, — ещё раз
+    if (!r && me === gen && want()) {              // достучались до службы, которую как раз закрывали, — ещё раз
       await new Promise((k) => setTimeout(k, 1500));
-      if (me === gen && on && await d.ensure()) r = await ask();
+      if (me === gen && want() && await d.ensure()) r = await ask();
     }
-    if (me !== gen || !on) { if (r && r.ok && !d.starting() && !d.scene()) await d.req('POST', '/stop'); return; }
+    if (me !== gen || !want()) { if (r && r.ok && !d.starting() && !d.scene()) await d.req('POST', '/stop'); return; }
     if (!r || !r.ok) return set('error', (r && r.error) || 'не удалось начать слушать');
     own = true; heard = '';
     d.pump(r.since);
@@ -169,12 +172,33 @@ module.exports = function (d) {
     else if (d.scene()) await d.live();
   }
   function toggle(v) {
-    const want = v == null ? !on : !!v;
-    if (want === on && phase !== 'error') return;
-    if (want) { on = true; phase = 'start'; error = ''; open(); tell(); return listen(); }
+    const w = v == null ? !on : !!v;
+    if (w === on && phase !== 'error') return;
+    if (w) {
+      const already = talk && (phase === 'on' || phase === 'start');   // разговор уже слушает — окно просто показывает
+      on = true; open();
+      if (already) { tell(); return; }
+      phase = 'start'; error = ''; tell(); return listen();
+    }
     on = false; failed = '';
+    close();
+    if (talk) { tell(); return; }               // разговору слушать дальше
     const q = quiet();
-    close(); set('off');
+    set('off');
+    return q;
+  }
+  /** Разговор ИИ: слушать игру без окна. Выключили — служба отпускается, если и субтитры выключены. */
+  function talkSet(v) {
+    v = !!v;
+    if (v === talk) { if (v && phase === 'error' && !on) return listen(); tell(); return; }
+    talk = v;
+    if (v) {
+      if (on && phase !== 'error' && phase !== 'off') { tell(); return; }
+      phase = 'start'; error = ''; tell(); return listen();
+    }
+    if (on) { tell(); return; }
+    const q = quiet();
+    set('off');
     return q;
   }
 
@@ -199,13 +223,19 @@ module.exports = function (d) {
   function progress(p) { if (on && p && phase === 'load') { prog = p; tell(); } }
 
   // Bodycam начинает запись: служба нужна ему
-  async function yieldTo() { if (on) await quiet(); }
+  async function yieldTo() { if (want()) await quiet(); }
   // запуск или запись Bodycam кончились (или начались) — субтитры продолжаются
-  function resume() { if (on) listen(); }
+  function resume() { if (want()) listen(); }
   // насос остановился сам: служба упала или остановлена
-  function ended() { if (own) { own = false; if (on) set('error', 'распознавание остановилось — выключите и включите субтитры'); } }
+  function ended() { if (own) { own = false; if (want()) set('error', on ? 'распознавание остановилось — выключите и включите субтитры' : 'распознавание остановилось'); } }
 
   function feed(items) {
+    if (talk && d.heard) {
+      // разговору — только готовые реплики чужих голосов (свой микрофон — дорожка you — не идёт)
+      for (const x of items) {
+        if (x && x.kind === 'utt' && x.track !== 'you' && String(x.text || '').trim()) d.heard({ text: String(x.text).slice(0, 600), spk: x.spk == null ? null : String(x.spk), t0: x.t0, t1: x.t1 });
+      }
+    }
     if (!on || !alive()) return;
     const out = [];
     for (const x of items) {
@@ -242,7 +272,7 @@ module.exports = function (d) {
   d.ipcMain.on('subs-source', async (e, v) => {
     if (!mine(e) || source() === v) return;
     save({ src: v === 'pc' ? 'pc' : 'game' });
-    if (own || phase === 'error') { await quiet(); if (on) listen(); } else tell();
+    if (own || phase === 'error') { await quiet(); if (want()) listen(); } else tell();
   });
   d.ipcMain.on('subs-through', (e, v) => {
     if (!mine(e) || (d.noFocus() && !v)) return;
@@ -284,5 +314,5 @@ module.exports = function (d) {
     try { d.fs.unlinkSync(file()); } catch (e) {}
     await q;
   }
-  return { toggle, reset, win: () => (alive() ? win : null), progress, off: async () => { if (on) await toggle(false); }, feed, ended, resume, yield: yieldTo, focus, own: () => own, on: () => on, shutdown: () => { on = false; own = false; gen++; close(); } };
+  return { toggle, talk: talkSet, talking: () => talk, listening: want, reset, win: () => (alive() ? win : null), progress, off: async () => { const t = talk; talk = false; if (on) await toggle(false); else if (t) { await quiet(); set('off'); } }, feed, ended, resume, yield: yieldTo, focus, own: () => own, on: () => on, shutdown: () => { on = false; talk = false; own = false; gen++; close(); } };
 };

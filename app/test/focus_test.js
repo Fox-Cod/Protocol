@@ -61,7 +61,8 @@ app.whenReady().then(async () => {
 		ok(!main.isFocusable(), 'кнопка: главное окно больше не берёт фокус');
 		ok(await uiFocus(), 'кнопка: интерфейс показывает режим включённым');
 
-		// 2. окно Bodycam открывается уже в фокусе
+		// 2. окно Bodycam открывается уже в фокусе (с 24.12.2026 оно — по настройке, по умолчанию Bodycam — в Селекторе)
+		await ui("localStorage.setItem('lumenSelectorCfg', JSON.stringify({ cam: 'win' })); window.winAPI.setSelectorCfg({ cam: 'win' }); 1"); await wait(150);
 		ipcMain.emit('scene-open', fake);
 		await wait(1500);
 		const scene = BrowserWindow.getAllWindows().find((w) => /scene-overlay/.test(w.webContents.getURL()));
@@ -95,20 +96,27 @@ app.whenReady().then(async () => {
 		ipcMain.emit('win-nofocus', fake, true); await wait(300);
 		note.destroy();
 
-		// Полоска у верхнего края экрана — одна на все окна: есть, пока есть хоть одно окно поверх игры
+		// Полоска у верхнего края экрана — только у памятки (21.12.2026, решение автора): у заметок, Bodycam и
+		// Protocol свой знак в окне (чёрточка), у памятки на весь экран его нет
 		const tab = () => { const t = M.focusTab(); return !!t && t.isVisible() && M.focusTabLevel(); };
-		const scr = require('electron').screen.getDisplayMatching(scene.getBounds()).bounds;
 		await wait(600);
+		ok(tab() === false, 'на экране Bodycam и Protocol поверх игры, памятки нет — полоски нет', tab());
+		await ui("window.winAPI.openMemo(true); 1");
+		let memo = null;
+		for (let i = 0; i < 30 && !(memo && memo.isVisible()); i++) { await wait(200); memo = BrowserWindow.getAllWindows().find((x) => /memo\.html/.test(x.webContents.getURL())); }
+		await wait(700);
+		const scr = require('electron').screen.getDisplayMatching(memo.getBounds()).bounds;
 		const t = M.focusTab(), tb = t && t.getBounds();
-		ok(tab() === 1 && Math.abs(tb.x + tb.width / 2 - scr.x - scr.width / 2) <= 1 && tb.y === scr.y, 'полоска у верхнего края экрана по центру: ' + JSON.stringify(tb));
+		ok(tab() === 1 && Math.abs(tb.x + tb.width / 2 - scr.x - scr.width / 2) <= 1 && tb.y === scr.y, 'открыли памятку — полоска у верхнего края экрана по центру: ' + JSON.stringify(tb));
 		ok(t && !t.isFocusable() && t.isAlwaysOnTop(), 'полоска фокус не берёт и стоит поверх игры');
 		M.hideAllToggle(); await wait(500); const t1 = tab();
 		M.hideAllToggle(); await wait(700); const t2 = tab();
-		ok(t1 === false && t2 === 1, 'Alt+H — полоска прячется и возвращается вместе с окнами');
+		ok(t1 === false && t2 === 1, 'Alt+H — полоска прячется и возвращается вместе с памяткой');
 		ipcMain.emit('win-nofocus', fake, false); await wait(500); const t3 = tab();
-		scene.hide(); ipcMain.emit('win-minimize', fake); await wait(300); M.toggleFocusMode(); await wait(600); const t4 = tab();
-		scene.showInactive(); await wait(600); const t5 = tab();
-		ok(t3 === false && t4 === false && t5 === 1, 'режим выключен или окон на экране нет — полоски нет; показали Bodycam — есть', [t3, t4, t5]);
+		M.toggleFocusMode(); await wait(600); const t4 = tab();
+		await ui("window.winAPI.openMemo(false); 1"); await wait(600); const t5 = tab();
+		ok(t3 === false && t4 === 1 && t5 === false, 'режим выключен — полоски нет; включили — есть; спрятали памятку — нет', [t3, t4, t5]);
+		ipcMain.emit('win-nofocus', fake, false); await wait(300);
 		main.restore(); await wait(700); ipcMain.emit('win-nofocus', fake, true); await wait(300);
 
 		// Окно открыли или вернули, когда режим уже включён, — линия знака бежит на глазах (жалоба 16.12.2026 «иногда анимации нет»)

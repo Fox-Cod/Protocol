@@ -55,17 +55,27 @@ contextBridge.exposeInMainWorld('winAPI', {
   setVoiceAskHotkey: (accel) => ipcRenderer.invoke('set-voiceask-hotkey', accel || null),
   // «Статья с экрана»: клавиша; распознанный текст приходит сюда за поиском статей
   setScreenPickHotkey: (accel) => ipcRenderer.invoke('set-screenpick-hotkey', accel || null),
+  // вид и поведение Селектора, макросы (24.12.2026): ui/selector_look.js, system/macro.js
+  setSelectorCfg: (c) => ipcRenderer.send('set-selector-cfg', c || null),
+  setSelectorMacros: (m) => ipcRenderer.send('set-selector-macros', m || null),
+  setSelectorItems: (ids) => ipcRenderer.send('set-selector-items', Array.isArray(ids) ? ids : null),
   // Памятка офицера: окно поверх игры (open(false) — спрятать), готовая сводка, действия из окна
   subsToggle: (on) => ipcRenderer.send('subs-toggle', on == null ? null : !!on),
   setSubsLaws: (d) => ipcRenderer.send('subs-laws', d || null),
   onBodycamInstalled: (cb) => ipcRenderer.on('bodycam-installed', (e, d) => cb(d || {})),
   onSubsState: (cb) => ipcRenderer.on('subs-state', (e, d) => cb(d || {})),
+  // «Разговор ИИ»: слушать игру без окна субтитров; услышанное; состояние — окну Alt+Q
+  talkListen: (on) => ipcRenderer.invoke('talk-listen', !!on),
+  onTalkHeard: (cb) => ipcRenderer.on('talk-heard', (e, u) => cb(u || {})),
+  talkStatus: (s) => ipcRenderer.send('talk-status', s || {}),
   openMemo: (on) => ipcRenderer.send('memo-open', on !== false),
   setMemoData: (d) => ipcRenderer.send('memo-data', d || null),
   onMemoAction: (cb) => ipcRenderer.on('memo-action', (e, a) => cb(a || {})),
   onMemoShown: (cb) => ipcRenderer.on('memo-shown', (e, v) => cb(!!v)),
   // назначение горячей клавиши: Alt+буква и занятые Protocol сочетания приходят отсюда
   hotkeyCapture: (on) => ipcRenderer.send('hotkey-capture', !!on),
+  // клавиши, которые не дала занять другая программа: { действие: { want, got? } } — после каждой смены клавиш
+  onHotkeysBusy: (cb) => ipcRenderer.on('hotkeys-busy', (e, m) => cb(m || {})),
   // Сцена на двоих: комната по коду; через неё — только факты сцены (этапы, сроки, режим)
   duoJoin: (o) => ipcRenderer.invoke('duo-join', o || {}),
   duoLeave: () => ipcRenderer.send('duo-leave'),
@@ -83,10 +93,28 @@ contextBridge.exposeInMainWorld('winAPI', {
   bodycamDrop: (what) => ipcRenderer.invoke('bodycam-drop', what),
   bodycamCancel: () => ipcRenderer.invoke('bodycam-cancel'),
   bodycamAddModel: (id) => ipcRenderer.invoke('bodycam-add-model', id),
-  bodycamRemove: () => ipcRenderer.invoke('bodycam-remove'),
+  bodycamRemove: (o) => ipcRenderer.invoke('bodycam-remove', o && o.forget ? { forget: true } : undefined),
   bodycamChooseDir: (reset) => ipcRenderer.invoke('bodycam-choose-dir', !!reset),
   bodycamVideoPick: () => ipcRenderer.invoke('bodycam-video-pick'),
   onBodycamProgress: (cb) => ipcRenderer.on('bodycam-progress', (e, p) => cb(p || null)),
+  // голос персонажа: озвучка фраз (Silero, без сети)
+  personaStatus: () => ipcRenderer.invoke('persona-status'),
+  personaInstall: (o) => ipcRenderer.invoke('persona-install', o && o.engine === 'live' ? { engine: 'live' } : {}),
+  personaDrop: (o) => ipcRenderer.invoke('persona-drop', o && o.engine === 'live' ? { engine: 'live' } : {}),
+  personaWarm: (o) => ipcRenderer.invoke('persona-warm', o && o.engine === 'live' ? { engine: 'live', kind: o.kind === 'design' ? 'design' : 'base' } : {}),
+  personaDesign: (o) => ipcRenderer.invoke('persona-design', o || {}),
+  personaVoiceSave: (o) => ipcRenderer.invoke('persona-voice-save', o || {}),
+  personaVoiceDel: (id) => ipcRenderer.invoke('persona-voice-del', String(id || '')),
+  personaVoiceRef: (id) => ipcRenderer.invoke('persona-voice-ref', String(id || '')),
+  personaSay: (o) => ipcRenderer.invoke('persona-say', o || {}),
+  // виртуальный микрофон: настройки, состояние, уровень своего микрофона, «замолчать»
+  personaMicSet: (c) => ipcRenderer.send('persona-mic-set', c || {}),
+  personaMicState: () => ipcRenderer.invoke('persona-mic-state'),
+  personaMicMeter: (on) => ipcRenderer.send('persona-mic-meter', !!on),
+  personaMicRescan: () => ipcRenderer.send('persona-mic-rescan'),
+  personaMicStop: () => ipcRenderer.send('persona-mic-stop'),
+  onPersonaMic: (cb) => ipcRenderer.on('persona-mic-state', (e, s) => cb(s || {})),
+  onPersonaMicLevel: (cb) => ipcRenderer.on('persona-mic-level', (e, v) => cb(Number(v) || 0)),
   voiceModelDelete: (what) => ipcRenderer.invoke('voice-model-delete', what),
   onSceneStage: (cb) => ipcRenderer.on('scene-stage', (e, dir) => cb(dir)),
   onSceneStop: (cb) => ipcRenderer.on('scene-stop', () => cb()),
@@ -125,6 +153,7 @@ contextBridge.exposeInMainWorld('winAPI', {
   onHotkey: (cb) => {
     ipcRenderer.on('hk-fav', () => cb('fav'));
     ipcRenderer.on('hk-class', () => cb('class'));
+    ipcRenderer.on('hk-panic', () => cb('panic'));
   },
 });
 
@@ -155,6 +184,15 @@ contextBridge.exposeInMainWorld('overlayAPI', {
   // главное окно (оно помнит вопрос, ответ и тип), сюда приходит итог
   feedback: () => ipcRenderer.send('overlay-feedback'),
   onFeedbackDone: (cb) => ipcRenderer.on('overlay-feedback-done', (e, r) => cb(r || {})),
+  // «Реплика» (голос персонажа, 22.12.2026): придумывает главное окно (биография и ИИ — там), озвучка — служба
+  personaAsk: (q) => ipcRenderer.send('overlay-persona', q || {}),
+  // «Разговор ИИ» (Ctrl+Enter): включает и думает главное окно, сюда — состояние и ход разговора
+  talkToggle: (q) => ipcRenderer.send('overlay-talk', q || {}),
+  talkGet: () => ipcRenderer.invoke('overlay-talk-get'),
+  onTalkStatus: (cb) => ipcRenderer.on('overlay-talk-status', (e, s) => cb(s || {})),
+  personaSay: (o) => ipcRenderer.invoke('persona-say', o || {}),
+  personaMicState: () => ipcRenderer.invoke('persona-mic-state'),
+  personaMicStop: () => ipcRenderer.send('persona-mic-stop'),
 });
 // Мост в главном окне: принять запрос от оверлея и вернуть ответ ИИ
 contextBridge.exposeInMainWorld('overlayBridge', {
@@ -164,6 +202,8 @@ contextBridge.exposeInMainWorld('overlayBridge', {
   searchAnswer: (r) => ipcRenderer.send('overlay-search-answer', r),
   onFeedback: (cb) => ipcRenderer.on('ai-overlay-feedback', () => cb()),
   feedbackDone: (r) => ipcRenderer.send('overlay-feedback-done', r),
+  onPersona: (cb) => ipcRenderer.on('ai-overlay-persona', (e, q) => cb(q || {})),
+  onTalk: (cb) => ipcRenderer.on('ai-overlay-talk', (e, q) => cb(q || {})),
 });
 
 // API окна «Статья с экрана» (screen-pick.html)
@@ -172,6 +212,23 @@ contextBridge.exposeInMainWorld('pickAPI', {
   ocr: (rect) => ipcRenderer.invoke('pick-ocr', rect || null),
   open: (ref) => ipcRenderer.send('pick-open', String(ref || '')),
   close: () => ipcRenderer.send('pick-close'),
+});
+
+// API селектора поверх игры (selector.html, 21.12.2026): что в круге — от main.js, выбор — обратно
+contextBridge.exposeInMainWorld('selectorAPI', {
+  onOpen: (cb) => ipcRenderer.on('selector-open', (e, d) => cb(d || {})),
+  // все клавиши окна селектора — через главный процесс (Alt+цифра иначе открыла бы системное меню окна)
+  onKey: (cb) => ipcRenderer.on('selector-key', (e, d) => cb(d || {})),
+  painted: () => ipcRenderer.send('selector-painted'),
+  aim: () => ipcRenderer.send('selector-aim'),   // мышь пошла к действию — сейчас щёлкнут
+  onPress: (cb) => ipcRenderer.on('selector-press', (e, d) => cb(d || {})),
+  run: (id) => ipcRenderer.send('selector-run', String(id || '')),
+  // колёсико мыши: отпустили и где курсор, пока зажато (system/mouse_hold.js)
+  onRelease: (cb) => ipcRenderer.on('selector-release', () => cb()),
+  onScene: (cb) => ipcRenderer.on('selector-scene', (e, d) => cb(d || null)),   // Bodycam в середине круга
+  onClick: (cb) => ipcRenderer.on('selector-click', (e, d) => cb(d || {})),
+  onMove: (cb) => ipcRenderer.on('selector-move', (e, d) => cb(d || {})),
+  close: () => ipcRenderer.send('selector-close'),
 });
 
 // API окна «Субтитры игры» (subs.html)
@@ -205,6 +262,9 @@ contextBridge.exposeInMainWorld('sceneAPI', {
   onItems: (cb) => ipcRenderer.on('scene-items', (e, items) => cb(Array.isArray(items) ? items : [])),
   live: (on) => ipcRenderer.send('scene-live', !!on),
   ready: () => ipcRenderer.send('scene-ready'),
+  // подсказка Bodycam (scene-cue.html): есть ли что показать и какой она высоты; размер текста — от main.js
+  cue: (p) => ipcRenderer.send('scene-cue', p),
+  onCueLook: (cb) => ipcRenderer.on('scene-cue-look', (e, p) => cb(p || {})),
   act: (a) => ipcRenderer.send('scene-action', a),
   close: () => ipcRenderer.send('scene-close'),
   setOpacity: (v) => ipcRenderer.send('scene-opacity', v),
@@ -221,6 +281,8 @@ contextBridge.exposeInMainWorld('memoAPI', {
   onData: (cb) => ipcRenderer.on('memo-data', (e, d) => cb(d || null)),
   onNoFocus: (cb) => ipcRenderer.on('memo-nofocus', (e, v) => cb(!!v)),
   ready: () => ipcRenderer.send('memo-ready'),
+  onPing: (cb) => ipcRenderer.on('memo-ping', () => cb()),   // окно показали: жива ли страница и рисует ли
+  pong: () => ipcRenderer.send('memo-pong'),
   painted: () => ipcRenderer.send('memo-painted'),       // карточки на местах — окно можно показывать
   hide: () => ipcRenderer.send('memo-hide'),
   act: (a) => ipcRenderer.send('memo-act', a || {}),
@@ -234,6 +296,25 @@ contextBridge.exposeInMainWorld('memoAPI', {
   hud: (on) => ipcRenderer.send('memo-hud', !!on),
   onHud: (cb) => ipcRenderer.on('memo-hud', (e, v) => cb(!!v)),
   through: (on) => ipcRenderer.send('memo-through', !!on),
+});
+
+// API скрытого окна виртуального микрофона (mic-bridge.html, голос персонажа)
+contextBridge.exposeInMainWorld('micAPI', {
+  ready: () => ipcRenderer.send('mic-ready'),
+  state: (s) => ipcRenderer.send('mic-state', s || {}),
+  level: (v) => ipcRenderer.send('mic-level', Number(v) || 0),
+  played: (id, r) => ipcRenderer.send('mic-played', id, r || {}),
+  onConfig: (cb) => ipcRenderer.on('mic-config', (e, c) => cb(c || {})),
+  onPlay: (cb) => ipcRenderer.on('mic-play', (e, d) => cb(d || {})),
+  onStop: (cb) => ipcRenderer.on('mic-stop', () => cb()),
+  onMeter: (cb) => ipcRenderer.on('mic-meter', (e, v) => cb(!!v)),
+  onRescan: (cb) => ipcRenderer.on('mic-rescan', () => cb()),
+  onBeep: (cb) => ipcRenderer.on('mic-beep', (e, k) => cb(String(k || ''))),
+});
+
+// Окошко рации вверху экрана (windows/ptt.html, Voice — «Рация в игре», 23.12.2026)
+contextBridge.exposeInMainWorld('pttAPI', {
+  onShow: (cb) => ipcRenderer.on('ptt-show', (e, d) => cb(d || {})),
 });
 
 // API окна-стикера

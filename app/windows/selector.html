@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; form-action 'none'; base-uri 'none'; frame-src 'none'; object-src 'none'" />
+<title>Селектор</title>
+<!--
+  Селектор поверх игры (21.12.2026). Круг действий посреди экрана (или у курсора): действие — щелчком по нему, цифрой 1–8
+  или стрелками и Enter. Закрыть — отпустить клавишу («Зажать») или нажать её снова («Нажать»), Esc, щелчок в середину;
+  закрытие ничего не выполняет. Вид и поведение — настройки → «Селектор» (ui/selector_look.js).
+  Оформление — из макета автора (21.12.2026, «берём только оформление»): пунктирное кольцо, кружки действий, выбранный — крупный белый, название шрифтом Unbounded под кольцом.
+  Затемнения экрана нет (24.12.2026, просьба автора: закрывало обзор в игре) — у кольца, кружков и надписей
+  только тонкая тень, чтобы читались и на светлой картинке. Кружки стоят на месте (в макете кольцо поворачивается к текущему шагу): выбор идёт направлением мыши,
+  и вращение сбивало бы. Шрифты Manrope и Unbounded — fonts/, лицензия OFL (fonts/OFL-*.txt).
+  Видов шесть (24.12.2026): круг, сектора, дуга, полоса, список, «У края» — расстановка в ui/selector_look.js, рисунок — стили body.v-* и selector_views.js.
+  Логика окна — system/selector.js, действия — selectorItems / selectorRun в main.js.
+-->
+<style>
+  @font-face{font-family:Manrope;src:url(fonts/manrope-cyr.woff2) format('woff2');font-weight:200 800;unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
+  @font-face{font-family:Manrope;src:url(fonts/manrope-lat.woff2) format('woff2');font-weight:200 800}
+  @font-face{font-family:Unbounded;src:url(fonts/unbounded-cyr.woff2) format('woff2');font-weight:200 900;unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
+  @font-face{font-family:Unbounded;src:url(fonts/unbounded-lat.woff2) format('woff2');font-weight:200 900}
+  *{margin:0;padding:0;box-sizing:border-box}
+  :root{--ease:cubic-bezier(.3,.9,.3,1);--ink:#17121f;--idle:#17121f;--fg:#fff;--sel:#fff;--selink:#17121f;--off:#17121f;--offink:#8b898f;--mint:#74edae;--amber:#ffc264;--red:#ff8a82}
+  /* не «transparent»: сквозь совсем прозрачное место Windows отдаёт мышь окну под Селектором, и действие выбиралось, только пока
+     курсор стоял на самом значке (24.12.2026, проверка автора в игре). 1 % глазу не виден */
+  body{background:rgba(0,0,0,.012)}
+  html,body{width:100%;height:100%;overflow:hidden;font-family:Manrope,'Segoe UI',system-ui,sans-serif;
+    color:#fff;-webkit-user-select:none;user-select:none;cursor:default}
+  /* сцена: середина кольца — в (420, 260), на середине экрана; масштаб — fit() */
+  #wrap{position:fixed;left:50%;top:50%;width:720px;height:656px;margin:-270px 0 0 -360px;transform-origin:360px 270px}
+  #ring{position:absolute;left:0;top:0;width:720px;height:656px;opacity:0;transform:scale(.9);transform-origin:360px 270px}
+  body.open #ring{opacity:1;transform:none;transition:opacity .16s ease-out,transform .22s var(--ease)}
+  #svg{position:absolute;left:150px;top:60px;width:420px;height:420px;overflow:visible;filter:drop-shadow(0 0 1.5px rgba(11,9,22,.9))}
+  #arc{transition:stroke .15s,opacity .15s}
+  .seg{position:absolute;width:96px;height:96px;margin:-48px 0 0 -48px;border-radius:48px;pointer-events:none}
+  .seg span{position:absolute;left:0;top:0;width:96px;height:96px;border-radius:48px;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    background:var(--idle);box-shadow:0 1px 4px rgba(11,9,22,.55);transform:scale(var(--rest,.62));transition:transform .22s var(--ease),background .15s,color .15s}
+  .seg.sel span{transform:scale(var(--big,1));background:var(--sel);color:var(--selink)!important}
+  .seg.off span{background:var(--off);color:var(--offink)!important}
+  .seg.off.sel span{transform:scale(max(var(--rest,.62),.74));background:#8d89a8;color:var(--ink)!important}
+  .seg i{position:absolute;right:11px;top:11px;width:18px;height:18px;border-radius:9px;border:2px solid var(--fg);background:var(--mint);display:none}
+  .seg.on i{display:block} .seg.on.rec i{background:var(--red)} .seg.sel i{border-color:var(--selink)}
+  .seg svg{width:40px;height:40px;margin-top:6px}
+  /* цифра клавиши — в кружке под значком, мельче (просьба автора) */
+  .seg em{font:800 15px/1 Manrope,sans-serif;font-style:normal;margin-top:3px;opacity:.75;font-variant-numeric:tabular-nums}
+  .seg.sel em{opacity:.6}
+  #text{position:absolute;left:10px;top:530px;width:700px;display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center;
+    text-shadow:0 1px 3px rgba(11,9,22,.7);pointer-events:none}
+  #mt{font-family:Unbounded,Manrope,sans-serif;font-size:26px;line-height:34px;font-weight:500;white-space:nowrap;max-width:700px;overflow:hidden;text-overflow:ellipsis}
+  #ms{max-width:600px;min-height:22px;font-size:16px;line-height:22px;font-weight:600;color:rgba(255,255,255,.86);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #ms.warn{color:var(--amber)}
+  #mk{min-height:26px;margin-top:2px}
+  kbd{display:inline-block;height:26px;padding:0 12px;border-radius:13px;background:rgba(255,255,255,.16);font:800 13px/26px Manrope,sans-serif;color:#fff;text-shadow:none}
+  #hint{position:absolute;left:0;top:634px;width:720px;text-align:center;white-space:nowrap;font-size:14px;line-height:20px;font-weight:700;
+    color:rgba(255,255,255,.7);text-shadow:0 1px 3px rgba(11,9,22,.8);opacity:0;pointer-events:none}
+  body.open #hint{opacity:1;transition:opacity .2s .1s}
+  #hint b{color:#fff;font-weight:800}
+  /* Bodycam в середине круга, пока идёт запись (24.12.2026): этап и сроки — их видно, что бы ни было под мышью; под кругом — что не прозвучало. Ничего не нажимается:
+     в круге — только действия человека (решение автора) */
+  #cam{position:absolute;left:215px;top:125px;width:290px;height:290px;display:none;flex-direction:column;align-items:center;justify-content:center;gap:8px;text-align:center;
+    pointer-events:none;border-radius:145px;background:rgba(11,9,22,.5);text-shadow:0 1px 3px rgba(11,9,22,.85)}
+  body.cam #cam{display:flex}
+  #cs{font-size:14px;line-height:18px;font-weight:800;color:rgba(255,255,255,.78)}
+  #cs i{display:inline-block;width:9px;height:9px;border-radius:5px;background:#ff5a5a;margin-right:7px}
+  #ct{max-width:226px;font-family:Unbounded,Manrope,sans-serif;font-size:19px;line-height:25px;font-weight:500;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+  #cr{font-size:14px;line-height:18px;font-weight:700;color:rgba(255,255,255,.72)}
+  #cd{display:flex;flex-wrap:wrap;justify-content:center;gap:4px;max-width:190px}
+  #cd u{width:13px;height:5px;border-radius:3px;background:rgba(255,255,255,.28)} #cd u.on{background:var(--mint)} #cd u.miss{background:var(--red)} #cd u.cur{background:#fff}
+  #cm{display:grid;grid-template-columns:auto auto;column-gap:9px;row-gap:1px;align-items:baseline;font-size:15px;line-height:23px;font-weight:650}
+  #cm b{text-align:right;font-size:20px;font-weight:800;font-variant-numeric:tabular-nums} #cm span{text-align:left;color:rgba(255,255,255,.82)}
+  #cm .warn{color:var(--amber)} #cm .over{color:var(--red)} #cm.no{display:block;font-size:14px;line-height:18px;color:rgba(255,255,255,.62)}
+  #cam.t1 #ct{-webkit-line-clamp:3} #cam.t2 #ct{-webkit-line-clamp:2}
+  #ms.miss{color:var(--red);white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;padding:1px 14px;border-radius:12px;background:rgba(11,9,22,.5)}
+  /* XS и S (24.12.2026): круг меньше, а читается так же — кружки занимают на нём больше места, надписи под ним не мельчают (--t), и
+     этап со сроками Bodycam — карточкой над кругом: в середину они уже не помещаются */
+  body.xs{--rest:.92;--big:1.2} body.s{--rest:.78;--big:1.06}
+  body.xs .seg em{font-size:25px;margin-top:0} body.xs .seg svg{width:42px;height:42px;margin-top:0} body.s .seg em{font-size:19px;margin-top:1px}
+  body.small #text{transform:scale(var(--t));transform-origin:50% 0} body.small #hint{top:calc(530px + 104px*var(--t));transform:scale(var(--t));transform-origin:50% 0}
+  body.small #cam{left:210px;top:auto;bottom:654px;width:300px;height:auto;padding:12px 14px;gap:5px;border-radius:18px;background:rgba(11,9,22,.6);transform:scale(var(--tc,1));transform-origin:50% 100%}
+  body.small #ct{max-width:270px;font-size:18px;line-height:23px;-webkit-line-clamp:2}
+  body.small.tight #cr{display:none!important} body.small.tight #ct{-webkit-line-clamp:1!important}   /* совсем низкий экран: без ссылки, этап — строкой */
+  /* ── виды (24.12.2026): разметка одна, расстановка — LOOK.place, здесь — рисунок. Точка опоры вида — (360, 270) ── */
+  .nm{display:none}
+  #deco{position:absolute;left:360px;top:270px;width:1px;height:1px;overflow:visible}
+  #deco path{transition:fill .15s,transform .2s var(--ease)}
+  body:not(.v-ring) #svg{display:none}
+  /* сектора: доли колеса; середина — Bodycam, как у круга */
+  .v-sectors .seg span{background:none!important;box-shadow:none;transform:scale(.88)} .v-sectors .seg.sel span{transform:scale(1.06)}
+  .v-sectors .seg i{right:20px;top:14px}
+  body.v-sectors.xs .seg svg{width:48px;height:48px} body.v-sectors.xs .seg em{font-size:26px}
+  /* дуга: название — внутри неё, Bodycam — строкой под ней */
+  .v-arc .seg.sel span{transform:scale(.86)}
+  .v-arc #text{top:312px;gap:2px} .v-arc #mt{font-size:21px;line-height:28px;max-width:310px} .v-arc #ms{max-width:264px;font-size:14px;line-height:19px;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+  .v-arc #hint{top:560px}
+  /* строка Bodycam (дуга, полоса): этап, под ним сроки в ряд и ход этапов */
+  .v-arc #cam,.v-bar #cam{left:50%;top:auto;width:max-content;max-width:760px;height:auto;flex-flow:row wrap;gap:4px 12px;padding:9px 20px 10px;border-radius:18px;background:rgba(11,9,22,.62);transform:translateX(-50%) scale(var(--tc,1))}
+  .v-arc #cam{top:588px;transform-origin:50% 0} .v-bar #cam{bottom:510px;transform-origin:50% 100%}
+  .v-arc #ct,.v-bar #ct{max-width:400px;font-size:16px;line-height:22px;-webkit-line-clamp:1!important} .v-arc #cr,.v-bar #cr{display:none!important}
+  .v-arc #cm,.v-bar #cm{flex:1 0 100%;display:flex;justify-content:center;column-gap:6px;font-size:14px;white-space:nowrap} .v-arc #cm span,.v-bar #cm span{margin-right:10px} .v-arc #cm b,.v-bar #cm b{font-size:17px}
+  .v-arc #cd,.v-bar #cd{flex:1 0 100%;max-width:none}
+  /* полоса: плитки с названием */
+  .v-bar .seg{width:104px;height:92px;margin:-46px 0 0 -52px} .v-bar .seg span{width:104px;height:92px;border-radius:16px;transform:none;padding-top:4px;justify-content:flex-start}
+  .v-bar .seg.sel span{transform:translateY(-8px)} .v-bar .seg svg{width:32px;height:32px;margin-top:8px}
+  .v-bar .seg em{position:absolute;left:10px;top:9px;margin:0;font-size:13px} .v-bar .seg i{right:9px;top:9px;width:14px;height:14px}
+  .v-bar .nm{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;width:94px;margin-top:4px;font:700 12px/14px Manrope,sans-serif;text-align:center;color:var(--fg)} body.v-bar.noname .nm{display:none} body.v-bar.noname .seg span{justify-content:center;padding:0} body.v-bar.noname .seg svg{margin:0} .v-bar .nm.long{width:102px;font-size:10.5px}
+  .v-bar .seg.sel .nm,.v-list .seg.sel .nm{color:var(--selink)} .v-bar .seg.off .nm,.v-list .seg.off .nm{color:var(--offink)} .v-bar .seg.off.sel .nm,.v-list .seg.off.sel .nm{color:var(--ink)}
+  .v-bar #mt,.v-list #mt{display:none} .v-bar #text{top:auto;bottom:520px;flex-direction:row;justify-content:center;gap:10px} .v-bar #mk{min-height:0;margin:0} .v-bar #hint{top:247px}
+  .v-bar.cam #ms.miss{-webkit-line-clamp:1} .v-bar.cam #cam{bottom:552px}
+  /* список: строки, Bodycam — карточкой над ними */
+  .v-list .seg{width:300px;height:44px;margin:-22px 0 0 -150px} .v-list .seg span{width:300px;height:44px;border-radius:12px;flex-direction:row;justify-content:flex-start;gap:12px;padding:0 14px;transform:none}
+  .v-list .seg.sel span{transform:translateX(6px)} .v-list .seg svg{width:24px;height:24px;margin:0;flex:none;order:1} .v-list .seg em{order:0;width:14px;margin:0;font-size:15px;text-align:center;flex:none}
+  .v-list .nm{display:block;order:2;flex:1;min-width:0;font:700 16px/22px Manrope,sans-serif;color:var(--fg);text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .v-list .nm.long{font-size:14px} .v-list .seg i{position:static;order:3;flex:none;width:12px;height:12px;border-width:0}
+  .v-list #text{left:404px;width:300px;top:calc(270px + var(--half) + 6px)} .v-list #ms{max-width:300px;font-size:14px;line-height:19px;white-space:normal;min-height:0} .v-list #mk{display:none}
+  .v-list #hint{left:394px;width:320px;top:calc(270px + var(--half) + 50px);white-space:normal;font-size:13px;line-height:18px}
+  .v-list #cam{left:404px;top:auto;bottom:calc(386px + var(--half) + 8px);width:300px;height:auto;padding:12px 14px;gap:4px;border-radius:16px;background:rgba(11,9,22,.62);transform:scale(var(--tc,1));transform-origin:50% 100%}
+  .v-list #ct{max-width:270px;font-size:17px;line-height:22px;-webkit-line-clamp:2!important}
+  /* у края (по картинке автора): кольцо за правым краем, выбранное — кружок и карточка слева; внутри — ход этапов и сроки */
+  .v-edge{--light:#f5f3ee}
+  .v-edge .seg span{background:none;box-shadow:none;transform:scale(.72)} .v-edge .seg.off span{background:none;color:var(--offon)!important}
+  .v-edge .seg.sel span,.v-edge .seg.off.sel span{background:var(--sel);color:var(--selink)!important;transform:scale(.94);box-shadow:0 0 0 7px var(--idle)} .v-edge .seg.off.sel span{background:#8d89a8}
+  .v-edge .seg i{right:16px;top:12px} .v-edge .seg svg{width:44px;height:44px}
+  .v-edge .nm{display:block;position:absolute;left:48px;top:48px;font:800 15px/20px Manrope,sans-serif;color:#fff;white-space:nowrap;transform:translate(var(--nx),var(--ny)) translate(-100%,-50%);text-shadow:0 0 3px #0b0916,0 0 3px #0b0916,0 1px 4px #0b0916}
+  .v-edge .seg.sel .nm{opacity:0} body.v-edge.noname .nm,body.v-edge.noname #text:not(.note):not(:has(#ms.warn)){display:none}
+  .v-edge #text{left:var(--tx);top:var(--ty);width:max-content;max-width:360px;transform:translate(-100%,-50%);display:grid;grid-template-columns:1fr auto;align-items:center;gap:1px 18px;padding:11px 18px 12px;border-radius:14px;background:var(--light);color:#17121f;text-align:left;text-shadow:none;box-shadow:0 1px 5px rgba(11,9,22,.5)}
+  .v-edge #mt{font-size:18px;line-height:25px;max-width:260px} .v-edge #mk{min-height:0;margin:0;grid-column:2;grid-row:1} .v-edge kbd{background:none;padding:0;height:auto;line-height:20px;color:#5b3fd6;font-size:13px}
+  .v-edge #ms{grid-column:1/3;min-height:0;max-width:324px;font-size:14px;line-height:19px;font-weight:700;color:#3d384c;white-space:normal} .v-edge #ms:empty{display:none} .v-edge #ms.warn{color:#8a5200} .v-edge #ms.miss{background:none;padding:0;color:#b3261e}
+  .v-edge #text.none{display:none} .v-edge #text.note{left:348px;top:-24px;transform:translate(-100%,-100%)} .v-edge #text.note #mt,.v-edge #text.note #mk{display:none}
+  .v-edge #hint{left:-52px;width:400px;top:562px;text-align:right;white-space:normal}
+  .v-edge #cam{left:188px;top:270px;width:162px;height:auto;transform:translateY(-50%);background:none;gap:6px;align-items:flex-end;text-align:right;text-shadow:0 1px 4px #0b0916,0 0 2px #0b0916}
+  .v-edge #cd,.v-edge #cr,.v-edge #ct{display:none!important} .v-edge #cm{display:flex;flex-direction:column;align-items:flex-end;gap:0} .v-edge #cm b{line-height:23px} .v-edge #cm span{font-size:12px;line-height:13px;margin-bottom:3px} .v-edge #cm.no{max-width:120px}
+  /* настройки вида */
+  .seg span{opacity:var(--alpha,1)} .seg.sel span{opacity:1}
+  body.nonums .seg em,body.nohint #hint,body.noname #mt,body.noname #mk,body.noname #ms:not(.warn):not(.miss){display:none}
+  body.nonums .seg svg{margin-top:0}
+  body.noanim *{transition:none!important} body.noanim #ring{transform:none}
+  @media (prefers-reduced-motion: reduce){ *{transition:none!important} #ring{transform:none} }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="ring">
+    <svg id="deco" aria-hidden="true"></svg>
+    <svg id="svg" viewBox="0 0 420 420" fill="none" aria-hidden="true">
+      <circle cx="210" cy="210" r="200" stroke="#fff" stroke-opacity=".55" stroke-width="2" stroke-dasharray="2 9" stroke-linecap="round"></circle>
+      <path id="arc" stroke-width="4" stroke-linecap="round" opacity="0"></path>
+    </svg>
+    <div id="cam"><div id="cs"></div><div id="ct"></div><div id="cr"></div><div id="cm"></div><div id="cd"></div></div>
+    <div id="items"></div>
+    <div id="text"><div id="mt">Селектор</div><div id="ms"></div><div id="mk"></div></div>
+    <div id="hint"></div>
+  </div>
+</div>
+<script src="../ui/selector_look.js"></script>
+<script src="../ui/scene_cue.js"></script>
+<script src="selector_views.js"></script>
+<script>
+(function () {
+  'use strict';
+  var api = window.selectorAPI || {};
+  var CX = 360, CY = 270, R = 200, DEAD = 30;   // середина сцены, радиус кольца; ближе DEAD — ничего
+  var LOOK = window.SelectorLook, ICONS = LOOK.ICONS, cfg = LOOK.clean(null);   // вид и поведение — ui/selector_look.js
+  var E = function (id) { return document.getElementById(id); };
+  var items = [], sel = null, keyName = '';
+  var held = false, isOpen = false, lastPress = 0, start = null, moved = false, aimed = false, segs = [];
+
+  function icon(name) {
+    var p = ICONS[name] || [];
+    return '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
+      + p.map(function (d) { return '<path d="' + d + '"/>'; }).join('') + '</svg>';
+  }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  // действие i из n: сверху, по часовой
+  function ang(i, n) { return -Math.PI / 2 + i * 2 * Math.PI / n; }
+  function hue(i, n) { return LOOK.ink(i, n, cfg, items[i] && items[i].color); }
+  function build() {
+    var box = E('items'), n = items.length, pts = LOOK.place(cfg.view, n);
+    box.innerHTML = ''; segs = [];
+    items.forEach(function (it, i) {
+      var q = pts[i], x = CX + q.x, y = CY + q.y;
+      var o = document.createElement('div');
+      o.style.left = x.toFixed(1) + 'px'; o.style.top = y.toFixed(1) + 'px';
+      var name = '<b class="nm' + (/\S{13}/.test(it.label) ? ' long' : '') + '">' + esc(it.label) + '</b>', inside = cfg.view === 'bar' || cfg.view === 'list';
+      // у круга, секторов и дуги название — одно, у выбранного; в кружке — значок и цифра клавиши (1–9)
+      o.innerHTML = '<span style="color:' + hue(i, n) + '">' + icon(it.icon) + (i < 9 ? '<em>' + (i + 1) + '</em>' : '') + '<i></i>' + (inside ? name : '') + '</span>' + (cfg.view === 'edge' ? name : '');
+      if (cfg.view === 'edge') { o.style.setProperty('--nx', (-58 * Math.cos(q.a)).toFixed(1) + 'px'); o.style.setProperty('--ny', (58 * Math.sin(q.a)).toFixed(1) + 'px'); }
+      o.title = it.label;
+      box.appendChild(o); segs.push(o);
+    });
+    paint();
+  }
+
+  // дуга под выбранным: его доля кольца его цветом
+  function arcPath(i, n) {
+    var w = Math.PI / n, P = function (q) { return (210 + R * Math.cos(q)).toFixed(1) + ' ' + (210 + R * Math.sin(q)).toFixed(1); };
+    return 'M' + P(ang(i, n) - w) + ' A' + R + ' ' + R + ' 0 0 1 ' + P(ang(i, n) + w);
+  }
+  function paint() {
+    var n = items.length;
+    items.forEach(function (it, i) {
+      var cls = (i === sel ? ' sel' : '') + (it.off ? ' off' : '');
+      segs[i].className = 'seg' + cls + (it.on ? ' on' : '') + (it.id === 'cam' && it.on ? ' rec' : '');
+    });
+    var it = sel != null ? items[sel] : null, arc = E('arc');
+    if (it && !it.off) { arc.setAttribute('d', arcPath(sel, n)); var hc = hue(sel, n), sk = LOOK.skin(cfg); arc.setAttribute('stroke', hc === sk.ink ? sk.bg : hc); arc.setAttribute('opacity', '1'); }
+    else arc.setAttribute('opacity', '0');
+    var ms = E('ms'), own = it ? it.off || it.sub || '' : '', miss = cam && !cam.boot && !own ? cam.missed || [] : [];
+    E('mt').textContent = it ? it.label : byRelease() && moved ? 'Отмена' : 'Селектор';
+    if (cam && !own && cam.bad) { ms.textContent = cam.bad; ms.className = 'warn'; }
+    else if (miss.length) { ms.textContent = 'Не прозвучало: ' + miss.join(' · '); ms.className = 'miss'; }
+    else { ms.textContent = it ? own : byRelease() ? moved ? 'Отпустите — ничего не выполнится' : 'Наведите мышь на действие' : 'Щёлкните по действию'; ms.className = it && (it.off || it.warn) ? 'warn' : ''; }
+    E('mk').innerHTML = it && it.key && !it.off ? '<kbd>' + esc(it.key) + '</kbd>' : '';
+    VIEW.paint({ sel: sel, cam: cam, own: own, item: it, hue: hue });
+    var kn = /^Колёсико/.test(keyName) ? 'колёсико' : keyName, top = Math.min(9, items.length);
+    if (byRelease() && kn) E('hint').innerHTML = 'Наведите и отпустите <b>' + esc(kn) + '</b> или нажмите <b>' + (top > 1 ? '1–' + top : '1') + '</b> <span style="white-space:nowrap">· <b>ПКМ</b> — отмена</span>';
+    else E('hint').innerHTML = '<b>Щёлкните</b> или нажмите <b>' + (top > 1 ? '1–' + top : '1') + '</b> · '
+      + (!kn ? '' : cfg.mode === 'hold' ? 'отпустите <b>' + esc(kn) + '</b> или ' : '<b>' + esc(kn) + '</b> ещё раз или ') + '<b>ПКМ</b> — закрыть';
+  }
+
+  // ── Bodycam в середине круга ── (cam — сводка от main.js, ui/scene_cue.js; null — запись не идёт или выбрано окно)
+  var cam = null;
+  function setCam(d) {
+    cam = d || null;
+    document.body.classList.toggle('cam', !!cam);
+    if (!cam) return;
+    E('cs').innerHTML = cam.boot ? '' : '<i></i>' + (cam.done || !cam.stages ? 'Запись идёт' : 'Этап ' + cam.stage + ' из ' + cam.stages);
+    E('ct').textContent = cam.boot || cam.title || 'Запись идёт';
+    E('cr').textContent = cam.ref || '';
+    E('cr').style.display = cam.ref ? '' : 'none';
+    E('cd').innerHTML = (cam.dots || []).map(function (c) { return '<u class="' + c + '"></u>'; }).join('');
+    paintTimers();
+    VIEW.dots(cam);
+  }
+  // сроки — в середине, а не под кругом: там их закрывало название действия, стоило сдвинуть мышь (жалоба автора 24.12.2026)
+  function paintTimers() {
+    var t = cam.boot ? [] : window.SceneCue.timers(cam, Date.now()).sort(function (a, b) { return a.paused - b.paused || a.left - b.left; }).slice(0, 4), m = E('cm');
+    m.className = t.length ? '' : 'no';
+    m.style.display = t.length || (!cam.boot && !cam.done && cam.stages) ? '' : 'none';
+    m.innerHTML = t.map(function (x) { return '<b class="' + x.cls + '">' + (x.paused ? '❚❚ ' : '') + esc(x.text) + '</b><span>' + esc(x.name) + '</span>'; }).join('') || 'сроков пока нет';
+    E('cam').className = t.length > 1 ? 't2' : t.length ? 't1' : '';
+    if (small || /arc|bar|list/.test(cfg.view)) camRoom();
+  }
+  setInterval(function () { if (isOpen && cam) paintTimers(); }, 500);
+  if (api.onScene) api.onScene(function (d) { if (isOpen) { setCam(d); paint(); } });
+
+  function choose(i) {
+    if (i === sel) return;
+    sel = i; paint();
+  }
+  function run(i) {
+    var it = items[i];
+    if (!it || it.off) return false;
+    close(true, it.id);
+    return true;
+  }
+  // Закрыть один раз: второй щелчок или клавиша, пришедшие в ту же долю секунды, ничего не шлют
+  function close(go, id) {
+    if (!isOpen) return;
+    isOpen = false; held = false;
+    document.body.classList.remove('open');
+    if (go && api.run) api.run(id); else if (api.close) api.close();
+  }
+
+  // Отпустили клавишу селектора (или её Alt/Ctrl/Shift) или колёсико: «Зажать» — закрыть, «Нажать» — остаётся.
+  // Выбранное не выполняется: действие — щелчок или цифра (24.12.2026, решение автора). Кроме «Выбор: отпусканием» (настройка, тот же
+  // день): отпустили на действии — выполнить, в середине — закрыть. Передумали — правая кнопка мыши, у всех видов (решение автора). Щелчка нет, фокус у игры не берётся — персонаж бежит дальше
+  function byRelease() { return cfg.mode === 'hold' && cfg.pick === 'release'; }
+  function release(mouse) {
+    if (!held && !mouse) return;
+    held = false;
+    if (byRelease() && sel != null && run(sel)) return;
+    if (cfg.mode === 'hold') close(false);
+  }
+
+  // Сцена — как в макете: на большом экране крупнее (до 1,5), на маленьком (900×480, 1366×768 при 150 %) — меньше
+  // целиком. Середина кольца — на середине экрана или у курсора (настройка), но круг целиком на экране
+  var scale = 1, mx = 0, my = 0, cur = null, small = false, READ = 0.75;   // READ — надписи у XS и S не мельче, чем при круге 0,75
+  var VIEW = window.SelectorViews({ cfg: function () { return cfg; }, items: function () { return items; }, el: E, esc: esc });   // дуга, полоса, список, край, сектора
+  // карточка Bodycam над маленьким кругом: крупно, но не выше места над ним
+  function camRoom() {
+    document.body.classList.remove('tight');
+    var h = E('cam').offsetHeight;
+    if (cfg.view === 'arc' || cfg.view === 'bar') {   // строка под дугой и над полосой: у маленьких размеров не мельчает
+      var w = E('cam').offsetWidth, room = cfg.view === 'arc' ? innerHeight - my - 318 * scale - 8 : my - 250 * scale;
+      document.body.style.setProperty('--tc', Math.max(1, Math.min(0.85 / scale, (innerWidth - 16) / Math.max(1, w * scale), room / Math.max(1, h * scale)))); return;
+    }
+    if (cfg.view === 'list') { document.body.style.setProperty('--tc', Math.max(0.5, Math.min(1, (my / scale - items.length * 25 - 12) / Math.max(1, h)))); return; }
+    var up = my - 266 * scale - 6;
+    document.body.classList.toggle('tight', up < h * 0.6);
+    if (up < h * 0.6) h = E('cam').offsetHeight;
+    document.body.style.setProperty('--tc', Math.max(0.5, Math.min(0.85, up / Math.max(1, h))) / scale);
+  }
+  // Остальные виды: крупнее — пока помещаются целиком (LOOK.extent); полоса — у нижнего края, «У края» — у правого
+  function fitView(w, h) {
+    var x = LOOK.extent(cfg.view, items.length, cam ? E('cam').offsetHeight : 0), top = cfg.size === 'xl' ? LOOK.VSCALE.xl : 1.5, v = cfg.view;
+    mx = v === 'edge' ? w : w / 2; my = v === 'bar' ? h - Math.round(h * 0.02) : h / 2;
+    var half = v === 'bar' ? (my - 10) / x.up : v === 'list' ? (h - 16) / (x.up + x.dn) : (h / 2 - 8) / Math.max(x.up, x.dn);
+    scale = Math.max(0.35, Math.min(top, half, v === 'edge' ? (w - 10) / 700 : (w / 2 - 8) / x.side));
+    if (cfg.size !== 'auto') scale = Math.min(scale, LOOK.VSCALE[cfg.size]);
+    if (v === 'list') my = Math.max(8 + x.up * scale, Math.min(h - 8 - x.dn * scale, my));   // с карточкой Bodycam над строками столбик съезжает ниже
+    if (cfg.at === 'cursor' && cur && !LOOK.fixed(v)) {
+      mx = Math.max(v === 'list' ? 10 : x.side * scale, Math.min(w - x.side * scale, cur.x));
+      my = Math.max(x.up * scale, Math.min(h - x.dn * scale, cur.y));
+    }
+    document.body.style.setProperty('--half', items.length * 25 + 'px');
+  }
+  function fit() {
+    var w = window.innerWidth || 720, h = window.innerHeight || 656, vw = cfg.view, ringish = LOOK.round(vw);
+    LOOK.VIEWS.forEach(function (x) { document.body.classList.toggle('v-' + x[0], x[0] === vw); });
+    scale = Math.max(0.4, Math.min(cfg.size === 'xl' ? LOOK.SCALE.xl : 1.5, (w / 2 - 10) / 360, (h / 2 - 10) / 386, (h / 2 - 10) / 270));
+    if (cfg.size !== 'auto') scale = Math.min(scale, LOOK.SCALE[cfg.size]);
+    small = ringish && (cfg.size === 'xs' || cfg.size === 's');
+    var t = small ? Math.max(1, READ / scale) : 1;
+    document.body.style.setProperty('--t', t);
+    ['xs', 's'].forEach(function (k) { document.body.classList.toggle(k, ringish && cfg.size === k); });
+    document.body.classList.toggle('small', small);
+    mx = w / 2; my = h / 2;
+    if (!ringish) fitView(w, h);
+    else if (cfg.at === 'cursor' && cur) {
+      var up = 262 * scale + (small && cam ? E('cam').offsetHeight * 0.85 + 12 : 0), dn = (260 + 126 * t) * scale, sd = 362 * t * scale;   // сколько занято над серединой, под ней и по бокам
+      mx = Math.max(Math.min(sd, w / 2), Math.min(Math.max(w - sd, w / 2), cur.x));
+      my = Math.max(Math.min(up, h / 2), Math.min(Math.max(h - dn, h / 2), cur.y));
+    }
+    E('wrap').style.left = mx + 'px'; E('wrap').style.top = my + 'px';
+    E('wrap').style.transform = 'scale(' + scale.toFixed(3) + ')';
+    if (cam && (small || /arc|bar|list/.test(vw))) camRoom();
+  }
+  window.addEventListener('resize', fit);
+  window.__selectorScale = function () { return scale; };   // для test/selector_test.js
+  window.__selectorState = function () { return { held: held, open: isOpen, sel: sel, key: keyName }; };
+
+  if (api.onOpen) api.onOpen(function (p) {
+    cfg = LOOK.clean(p && p.cfg); cur = p && p.cur; IDLE = cfg.idle * 1000;
+    ['nums', 'name', 'hint', 'anim'].forEach(function (k) { document.body.classList.toggle('no' + k, !cfg[k]); });
+    document.body.style.setProperty('--alpha', cfg.alpha / 100);
+    var sk = LOOK.skin(cfg), css = { idle: sk.bg, fg: sk.ink, sel: sk.sel, selink: sk.selInk, off: sk.off, offink: sk.offInk, offon: sk.offOn };   // цвета — от фона позади значков
+    Object.keys(css).forEach(function (k) { document.body.style.setProperty('--' + k, css[k]); });
+    items = (p && p.items) || []; keyName = (p && p.key) || '';
+    sel = null; held = true; start = null; moved = false; aimed = false; isOpen = true; lastTouch = lastPress = Date.now();
+    document.body.classList.remove('open');
+    setCam(p && p.scene);
+    fit();
+    VIEW.build(hue); VIEW.dots(cam);
+    build();
+    void document.body.offsetWidth;   // анимация появления — заново на каждое открытие
+    document.body.classList.add('open');
+    // круг нарисован — окно можно делать видимым (system/selector.js держит его прозрачным до этого сигнала)
+    var told = false;
+    var tell = function () { if (told) return; told = true; if (api.painted) api.painted(); };
+    requestAnimationFrame(function () { requestAnimationFrame(tell); });
+    setTimeout(tell, 150);
+  });
+
+  function keyHit(k) {
+    var parts = keyName.split('+').map(function (s) { return s.trim().toLowerCase(); });
+    var key = String(k.key || '').toLowerCase(), code = String(k.code || '').toLowerCase();
+    return parts.some(function (p) {
+      if (p === 'alt') return key === 'alt';
+      if (p === 'ctrl' || p === 'commandorcontrol' || p === 'control') return key === 'control';
+      if (p === 'shift') return key === 'shift';
+      if (/^[a-z]$/.test(p)) return code === 'key' + p;
+      if (/^[0-9]$/.test(p)) return code === 'digit' + p;
+      return key === p || code === p;
+    });
+  }
+  // Клавиши приходят от главного процесса (system/selector.js гасит их в окне: Alt+цифра открыла бы системное меню)
+  function keyDown(k) {
+    var n = items.length, key = k.key || '', code = k.code || '';
+    if (key === 'Escape') { close(false); return; }
+    if (k.repeat || (keyName && keyHit(k))) return;   // сама клавиша селектора и автоповтор — не выбор
+    var num = /^Digit([1-9])$/.exec(code) || /^Numpad([1-9])$/.exec(code);
+    if (num) { var i = +num[1] - 1; if (i < n) { if (!run(i)) choose(i); } return; }
+    if (key === 'Enter' || key === ' ') { if (sel != null) run(sel); return; }
+    if (key === 'ArrowRight' || key === 'ArrowDown') { choose(sel == null ? 0 : (sel + 1) % n); return; }
+    if (key === 'ArrowLeft' || key === 'ArrowUp') { choose(sel == null ? n - 1 : (sel + n - 1) % n); return; }
+  }
+  if (api.onKey) api.onKey(function (k) {
+    if (!isOpen) return;
+    lastTouch = Date.now();
+    if (k.type === 'up') { if (held && keyName && keyHit(k)) release(); return; }
+    keyDown(k);
+  });
+  // Клавишу нажали ещё раз (селектор уже открыт) — закрыть, ничего не выполняя.
+  // Пока отпускания не было, нажатие — автоповтор зажатой клавиши, не жест. По Alt в событиях мыши «отпустили»
+  // не узнать: окну, только что взявшему фокус, Windows может показать Alt отпущенным, хотя его держат. Если же
+  // клавишу правда отпустили раньше, чем окно взяло фокус, выручает пауза: первый автоповтор Windows приходит не позже
+  // чем через секунду, следующие — чаще; тишина дольше — значит, нажали заново.
+  // force — точно не автоповтор: колёсико или окно без фокуса (отпускания оно не услышит).
+  if (api.onPress) api.onPress(function (p) {
+    if (!isOpen) return;
+    var gap = Date.now() - lastPress; lastPress = Date.now();
+    if (held && gap < 1300 && !(p && p.force)) return;
+    close(false);
+  });
+
+  // смещение от середины круга в его собственных пикселях (круг может быть уменьшен под экран)
+  function where(e) {
+    return { x: (e.clientX - mx) / scale, y: (e.clientY - my) / scale };
+  }
+  // Курсор стоит, где его оставила игра: пока мышь не сдвинули, ничего не выбрано
+  function moveTo(cx, cy) {
+    if (!isOpen) return;
+    if (!start) { start = { x: cx, y: cy }; return; }
+    if (!moved && Math.abs(cx - start.x) + Math.abs(cy - start.y) < 6) return;
+    var first = !moved; moved = true;
+    var i = at(cx, cy);
+    if (first && i == null) paint();
+    choose(i);
+    if (i != null && !aimed && !byRelease()) { aimed = true; if (api.aim) api.aim(); }   // сейчас щёлкнут — окну пора вперёд игры
+  }
+  // действие под точкой: вся доля экрана в его сторону — попадать в сам кружок не нужно (24.12.2026, просьба автора); середина — ничего
+  function at(cx, cy) {
+    // «ничего» — у точки, откуда начинает мышь: середина круга; у полосы, списка и края — середина экрана (или курсор)
+    var far = LOOK.fixed(cfg.view) || cfg.view === 'list', c = cfg.at === 'cursor' && cfg.view === 'list' && cur, zx = c ? c.x : far ? window.innerWidth / 2 : mx, zy = c ? c.y : far ? window.innerHeight / 2 : my;
+    if (Math.hypot(cx - zx, cy - zy) < DEAD * (byRelease() ? 1.5 : 1) * scale) return null;   // «Отпусканием» — чуть дальше: мышь на бегу дрожит
+    return LOOK.hit(cfg.view, items.length, where({ clientX: cx, clientY: cy }));
+  }
+  // Щелчок — единственное, чем мышь выполняет действие; считается по месту самого щелчка, а не по прошлому движению.
+  // Недоступное действие — селектор остаётся (причина видна), мимо — закрыть
+  function click(x, y) {
+    if (!isOpen) return;
+    lastTouch = Date.now();
+    var i = at(x, y);
+    if (i == null) { close(false); return; }
+    choose(i); run(i);
+  }
+  window.addEventListener('mousemove', function (e) { moveTo(e.clientX, e.clientY); });
+  // колёсико мыши (system/mouse_hold.js): отпустили — как отпущенная клавиша; пока держат — где курсор и щелчки
+  if (api.onRelease) api.onRelease(function () { if (isOpen) { lastTouch = Date.now(); release(true); } });
+  if (api.onMove) api.onMove(function (p) { if (isOpen) { lastTouch = Date.now(); moveTo(p.x, p.y); } });
+  if (api.onClick) api.onClick(function (p) { click(p.x, p.y); });
+  // Средняя кнопка — колёсико Селектора: её нажатия и отпускания приходят от помощника, здесь — не закрывать
+  window.addEventListener('mousedown', function (e) { e.preventDefault(); if (e.button === 2) close(false); });
+  window.addEventListener('mouseup', function (e) {
+    if (e.button === 0) click(e.clientX, e.clientY);
+  });
+  // Селектор, к которому не прикасались (15 с, настройка), закрывается сам: оставленный на экране, он закрывает игру
+  var lastTouch = 0, IDLE = 15000;
+  window.__selectorIdle = function (ms) { IDLE = ms; };   // для test/selector_test.js
+  function touched() { lastTouch = Date.now(); }
+  ['mousemove', 'mousedown', 'wheel'].forEach(function (n) { window.addEventListener(n, touched, true); });
+  setInterval(function () { if (isOpen && Date.now() - lastTouch > IDLE) close(false); }, 250);
+  window.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  window.addEventListener('dragover', function (e) { e.preventDefault(); });
+  window.addEventListener('drop', function (e) { e.preventDefault(); });
+  window.onerror = function () { close(false); };   // сломалось посреди — убрать селектор, а не оставить висеть
+})();
+</script>
+</body>
+</html>

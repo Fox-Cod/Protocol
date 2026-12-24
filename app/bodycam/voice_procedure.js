@@ -80,7 +80,7 @@
 						}).join(' '));
 						out.push({
 							short: law.short || 'ПК', num: String(a.num),
-							title: squash(a.title), text: text, chapter: ch.title || '',
+							title: squash(a.title), text: text, chapter: ch.title || '', parts: a.parts || [],
 							ref: refOf(law, a.num, ch.title, dup, a)
 						});
 					});
@@ -171,6 +171,9 @@
 
 	function isOptional(text) {
 		var first = low(text).split(/\.\s|;\s/)[0].trim();
+		// «Осуществить транспортировку в участок, при необходимости поместив в специализированное
+		// средство» — по желанию только хвост после запятой, сам шаг обязателен (Финикс, ПК ст.3.6)
+		first = first.replace(/^([а-я]+(?:ть|ться|ти) [^,]{3,}),\s+при необходимости\s.*$/, '$1');
 		return OPTIONAL.test(first) || CONDITIONAL.test(first);
 	}
 
@@ -457,19 +460,72 @@
 	 * названия стадий за шаги, и вместо «наденьте наручники» окно говорило «Начало».
 	 */
 	var ROMAN = { i: 1, ii: 2, iii: 3, iv: 4, v: 5, vi: 6 };
+	// «Стадия первая — начало задержания» (Финикс, ПК ст. 3.5–3.8, форум 21.12.2026)
+	var ORDINAL = { 'первая': 1, 'вторая': 2, 'третья': 3, 'четвертая': 4, 'пятая': 5, 'шестая': 6 };
+	var STAGE_TITLE = /^стадия\s+([ivx]+|\d|первая|вторая|третья|четв[её]ртая|пятая|шестая)(?![а-яёa-z0-9])[.:)\s—–-]*(.*)$/i;
+
+	/**
+	 * Части статьи с подпунктами. База хранит «1.» и вложенные «1)» одинаково — «ч. 1», «ч. 1»,
+	 * «ч. 2»… Подпункты начинаются с «1» после двоеточия и идут подряд, пока пункт кончается «;».
+	 * → [{ n, t, subs: [{ n, t }] }]
+	 */
+	function nestParts(parts) {
+		var out = [], sub = false;
+		(parts || []).forEach(function (x) {
+			var m = /^ч\.\s?(\d{1,2})$/.exec(x.n || ''), t = squash(x.t), top = out[out.length - 1];
+			if (!m) { sub = false; return; }
+			var n = +m[1], last = top && top.subs[top.subs.length - 1];
+			if (top && n === 1 && !last && /:$/.test(top.t)) sub = true;
+			else if (sub && last && (n !== last.n + 1 || (!/;$/.test(last.t) && n === top.n + 1))) sub = false;
+			if (sub) top.subs.push({ n: n, t: t });
+			else out.push({ n: n, t: t, subs: [] });
+		});
+		return out;
+	}
+
+	/**
+	 * Шаги стадии, когда у её частей есть подпункты: «На стадии первой выполняются следующие
+	 * действия: 1) надеть наручники; …». Стадия без такого списка (третья у Финикса — 15 частей
+	 * правил) — только части, которые велят что-то сделать; «вправе не…», «не применяются…» — не шаги.
+	 */
+	var STAGE_DO = /(?<![а-я])(?:предлагается|проводится|производится|осуществляется|выполняется|вызывается|вызываются|необходимо)(?![а-я])/;
+	function nestedSteps(art) {
+		var parts = nestParts(art.parts), items = [];
+		var cap = function (t) {
+			t = squash(t).replace(/[;,.:\s]+$/, '');
+			if (t.length > 260) t = t.slice(0, 257).replace(/\s+\S*$/, '') + '…';
+			return t.charAt(0).toUpperCase() + t.slice(1);
+		};
+		var list = parts.filter(function (p) { return p.subs.length > 1 && /следующие действия:$/.test(low(p.t)); })[0];
+		if (list) return list.subs.map(function (x) { return { key: String(x.n), text: cap(x.t), at: 'ч.' + list.n + ' п.' + x.n }; });
+		if (!parts.some(function (p) { return p.subs.length; })) return [];
+		parts.forEach(function (p) {
+			var first = low(p.t).split(/\.\s/)[0];
+			var cond = p.subs.length && /^если /.test(first);
+			if (!cond && (!STAGE_DO.test(first) || /вправе не|не применя|не учитыва/.test(first))) return;
+			// «предлагается реализация права на адвоката, после чего по запросу … вызывается» — два
+			// шага: первый обязателен, второй — только по запросу
+			(cond ? [p.t + ' ' + p.subs[0].t] : p.t.split(/,\s+после чего\s+/)).forEach(function (t) {
+				items.push({ key: String(items.length + 1), text: cap(t.replace(/^на стадии [а-яё]+ /i, '')), at: 'ч.' + p.n });
+			});
+		});
+		return items;
+	}
 	function stageArticles(arts) {
 		var run = [], i, m, n;
 		for (i = 0; i < arts.length; i++) {
-			m = /^стадия\s+([ivx]+|\d)(?![а-яa-z0-9])[.:)\s—–-]*(.*)$/i.exec(arts[i].title);
-			n = m ? ROMAN[m[1].toLowerCase()] || +m[1] : 0;
+			m = STAGE_TITLE.exec(arts[i].title);
+			n = m ? ROMAN[m[1].toLowerCase()] || ORDINAL[low(m[1])] || +m[1] : 0;
 			if (n && n === run.length + 1) run.push({ a: arts[i], at: i, name: m[2] });
 			else if (run.length) break;
 		}
 		if (run.length < 2) return null;
 		var items = [], stages = {};
 		run.forEach(function (r, k) {
-			stages[k + 1] = squash(r.name).replace(/[.\s]+$/, '');
-			partsList(r.a.text).forEach(function (it) {
+			stages[k + 1] = squash(r.name).replace(/[.\s]+$/, '').replace(/^./, function (c) { return c.toUpperCase(); });
+			var nested = nestedSteps(r.a);
+			if (nested.length) nested.forEach(function (it) { items.push({ key: (k + 1) + '.' + it.key, text: it.text, ref: r.a.ref + ' ' + it.at }); });
+			else partsList(r.a.text).forEach(function (it) {
 				items.push({ key: (k + 1) + '.' + it.key, text: it.text.split(/\sч\.\s?\d/)[0].replace(/[;,.\s]+$/, ''), ref: r.a.ref + ' ч.' + it.key });
 			});
 		});
@@ -482,6 +538,23 @@
 		if (free) run.forEach(function (r, k) {
 			if (k < (HOW[free[1]] || run.length)) swaps.push(items.filter(function (it) { return it.key.split('.')[0] === String(k + 1); }).map(function (it) { return it.key; }));
 		});
+		// «изменение в последовательность действий, относящихся к стадиям первой и второй, а также
+		// к пунктам 1–3 стадии четвёртой» (Финикс) — как в swapGroups, но слова в другом порядке
+		var ORD = { 'перв': 1, 'втор': 2, 'трет': 3, 'четв': 4, 'пят': 5 };
+		var mv = /изменени[а-я]* в последовательност[а-я]* действий,? относящ[а-я]* к (стадиям [^.]{3,160})/.exec(low(head.text));
+		if (mv && !swaps.length) {
+			var all = [], rest = mv[1].replace(/пункт[а-я]* (\d{1,2}) ?[-–—] ?(\d{1,2}) стади[а-я]* (перв|втор|трет|четв|пят)[а-я]*/g, function (x, a, b, o) {
+				var g = [];
+				for (var q = +a; q <= +b; q++) g.push(ORD[o] + '.' + q);
+				if (g.length >= 2) swaps.push(g);
+				return '';
+			});
+			rest.split(/,? в зависимости/)[0].replace(/(перв|втор|трет|четв|пят)[а-я]*/g, function (x, o) {
+				items.forEach(function (it) { if (it.key.split('.')[0] === String(ORD[o])) all.push(it.key); });
+				return '';
+			});
+			if (all.length >= 2) swaps.push(all);
+		}
 		return { score: known * 10 + items.length, ref: head.ref, title: head.title, items: items, swaps: swaps, text: head.text, stages: stages };
 	}
 
@@ -495,9 +568,11 @@
 			// Список должен быть о задержании, а не о чём-то рядом: в нём обязаны
 			// встретиться хотя бы два узнаваемых шага задержания.
 			function knownOf(list) {
-				var n = 0;
-				list.forEach(function (it) { if (topicsOf(it.text).length) n++; });
-				return n;
+				var n = 0, kinds = {};
+				list.forEach(function (it) { var tp = topicsOf(it.text); if (tp.length) { n++; kinds[tp[0]] = 1; } });
+				// все узнанные — об одном («Правило Миранды» Финикса: шесть частей о Миранде) —
+				// это не порядок задержания; честнее сказать, что он не прочитан
+				return Object.keys(kinds).length < 2 ? 0 : n;
 			}
 			// Способы прочесть список — по очереди, берётся первый, прошедший
 			// проверку. Первым идёт прежний: где порядок уже читался, всё как было.
@@ -617,6 +692,9 @@
 				// «Максимальное суммарное время проведения процессов, предусмотренных 1-й, 2-й и 3й
 				// стадиями не может превышать 60 минут» — Лас-Вегас, Финикс, ПК ст.2.6 (17.12.2026)
 				new RegExp('максимальное суммарное время проведения процессов[^.]{0,60}?1-[а-я]{1,3}[^.]{0,20}? стади[^.]{0,30}?не может превышать\\s+' + NUM + UNIT),
+				// «…процессов, предусмотренных стадиями первой, второй не может превышать 60 минут» —
+				// Финикс, новая редакция ПК ст.3.4 (форум 21.12.2026)
+				new RegExp('максимальное суммарное время проведения процессов[^.]{0,40}? стади[а-я]* первой[^.]{0,40}?не может превышать\\s+' + NUM + UNIT),
 				// «Длительность задержания не должна превышать 60 минут (от момента прибытия в КПЗ)» — Детройт, ПК ст.2.1 «Терминология» (19.12.2026)
 				new RegExp('длительность задержани[а-я]* не (?:должна|может) превышать\\s+' + NUM + UNIT)
 			],
@@ -791,9 +869,14 @@
 			if (!who.length && /^(?:ч\. \d+ )?на ответ /.test(sn)) who = lastWho;
 			if (!who.length) return;
 			lastWho = who;
-			var m;
+			var m, all = who, prevEnd = 0;
 			GOV_NUM.lastIndex = 0;
 			while ((m = GOV_NUM.exec(sn))) {
+				// «На принятие вызова прокурором … 3 минуты, на ответ начальства выделяется 10 минут»
+				// (Финикс, ПК ст.3.7) — у каждого числа свой хозяин, назван перед ним
+				var seg = sn.slice(prevEnd, m.index), sp = WHO_PROS.test(seg), sb = WHO_BOSS.test(seg);
+				prevEnd = m.index + m[0].length;
+				who = pros && boss && !both && sp !== sb && /(?:ответ|принятие вызова) (?:[а-я]+ )?(?:прокур|начальств|руководств)/.test(seg) ? [sp ? 'pros' : 'boss'] : all;
 				var n = /^\d/.test(m[1]) ? parseInt(m[1], 10) : WORD_NUM[m[1].replace('ё', 'е')];
 				var min = /^час/.test(m[2]) ? n * 60 : n;
 				// «в течение 24 часов направить обращение» — не срок ожидания
@@ -926,6 +1009,14 @@
 			var t = low(a.text);
 			var m = /(?:течение срока|срок[а-я]* задержания|время задержания)[^;]{0,120}(?:приостанавлива|заморажива)[а-я]* в случаях:?/.exec(t);
 			var ny = /на время ожидания (?:ответа )?(?:от )?адвоката срок задержания (?:замораживается|приостанавливается)(?: на ([0-9]{1,2}) минут)?/.exec(t);
+			// «На время проведения стадии третьей время процессуальных действий не учитывается» — Финикс,
+			// ПК ст.3.7: вся стадия, на которой вызывают адвоката и прокурора
+			var st = /на время проведения стадии третьей время процессуальных действий не учитывается/.exec(t);
+			if (!m && !ny && st) {
+				var sq = sentenceAround(a.text, st.index, st[0].length);
+				out = { ref: a.ref, lawyer: sq, pros: sq, lawyerCap: null, cap: null, capQuote: '', head: sq };
+				return;
+			}
 			if (!m && !ny) return;
 			out = { ref: a.ref, lawyer: '', pros: '', lawyerCap: null, cap: null, capQuote: '', head: '' };
 			if (ny) {

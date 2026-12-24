@@ -14,6 +14,7 @@
 Звук нигде не сохраняется, кроме временной папки на время проверки.
 """
 import os
+import re
 import sys
 import types
 import wave
@@ -711,6 +712,216 @@ _s.ensure_model('gigaam-v3')
 ok(len(_n) == 1 and _s.model is pv.DICT.get(), 'GigaAM одна на Alt+V, запись и субтитры: загрузок %d' % len(_n))
 pv.load_gigaam, pv.model_cached = _load, _ready
 pv.drop_gigaam()
+
+print('голос персонажа (22.12.2026, без модели):')
+_o = subprocess.run([sys.executable, '-c', 'import sys; sys.path.insert(0, %r); import protocol_voice; print("torch" in sys.modules)'
+                     % os.path.dirname(os.path.abspath(pv.__file__))], capture_output=True, text=True).stdout.strip()
+ok(_o == 'False', 'torch не грузится, пока не попросили голос: %s' % _o)
+for src, want in [('Штраф $20 000', 'Штраф двадцать тысяч долларов'), ('УК ст. 12.8 ч. 3', 'у ка статья двенадцать точка восемь часть три'),
+                  ('LSPD, жетон 42', 'эл эс пи ди, жетон сорок два'), ('<b>Стоять</b>', 'Стоять'),
+                  ('1 000 000', 'один миллион'), ('21 год', 'двадцать один год'), ('ФБР и ДТП', 'эф бэ эр и дэ тэ пэ'),
+                  ('НЕТ! ДА.', 'НЕТ! ДА.')]:
+    got = pv.tts_text(src)
+    ok(got == want, 'текст: %r → %r' % (src, got))
+_ps = pv.tts_pieces(pv.tts_text('Длинное предложение для проверки. ' * 80))
+ok(len(_ps) > 1 and max(map(len, _ps)) <= pv.TTS_PIECE, 'длинное — кусками до %d знаков: %s' % (pv.TTS_PIECE, [len(p) for p in _ps]))
+ok(pv.tts_pieces(pv.tts_text('123 !!! ...')) != [] and pv.tts_pieces('...') == [], 'без букв — нечего озвучивать')
+try:
+    import torch as _t
+
+    class _TTSFake:
+        def __init__(self):
+            self.calls = []
+
+        def apply_tts(self, text=None, ssml_text=None, speaker='', sample_rate=0):
+            self.calls.append((text, ssml_text, speaker, sample_rate))
+            return _t.full((sample_rate // 10,), 0.5)
+
+    _f = _TTSFake()
+    _v = pv.Voicer()
+    _v.model = _f
+    _pcm, _sec = _v.say('Руки на руль', 'xenia')
+    ok(len(_pcm) == 2 * 4800 and abs(_sec - 0.1) < 1e-6 and _f.calls[-1][0] == 'Руки на руль' and _f.calls[-1][3] == 48000,
+       'фраза → 48 кГц int16, обычный текст без SSML')
+    _v.say('Медленно', 'aidar', 'slow', 'low')
+    ok(_f.calls[-1][1] == '<speak><prosody rate="slow" pitch="low">Медленно</prosody></speak>', 'скорость и высота — SSML: %s' % _f.calls[-1][1])
+    _v.say('Тест', 'aidar', 'warp9', 'evil')
+    ok(_f.calls[-1][0] == 'Тест', 'неизвестные скорость и высота — обычные')
+    for _bad in [('Тест', 'random'), ('...', 'aidar')]:
+        try:
+            _v.say(*_bad)
+            ok(False, 'отказ: %r' % (_bad,))
+        except ValueError:
+            ok(True, 'отказ: %r' % (_bad,))
+    _wav = pv.wav_bytes(_pcm)
+    with wave.open(__import__('io').BytesIO(_wav)) as _w:
+        ok(_w.getframerate() == 48000 and _w.getnchannels() == 1 and _w.getnframes() == 4800, 'WAV: 48 кГц, моно')
+    _old = pv.TTS_MODEL
+    pv.TTS_MODEL = os.path.join(tempfile.gettempdir(), 'нет-такой-модели.pt')
+    try:
+        pv.Voicer().get()
+        ok(False, 'нет модели — понятная ошибка')
+    except RuntimeError as e:
+        ok('Voice' in str(e), 'нет модели — понятная ошибка (где скачать — раздел Voice)')
+    pv.TTS_MODEL = _old
+except ImportError:
+    print('  (torch не установлен — озвучка не проверена)')
+
+print('«Живой» голос (22.12.2026, подставная модель вместо Qwen3):')
+_tmp = tempfile.mkdtemp(prefix='live_')
+_old_dir = pv.LIVE_DIR
+pv.LIVE_DIR = _tmp
+ok(not pv.live_ready('base') and not pv.live_ready('design'), 'пустая папка — «Живой» не готов')
+for _f in ['config.json', 'model.safetensors', os.path.join('speech_tokenizer', 'model.safetensors'),
+           os.path.join('base', 'config.json'), os.path.join('base', 'model.safetensors')]:
+    os.makedirs(os.path.dirname(os.path.join(_tmp, _f)), exist_ok=True)
+    open(os.path.join(_tmp, _f), 'wb').close()
+ok(pv.live_ready('base') and pv.live_ready('design'), 'обе модели и общий speech_tokenizer на месте — готов')
+os.remove(os.path.join(_tmp, 'speech_tokenizer', 'model.safetensors'))
+ok(not pv.live_ready('base'), 'без speech_tokenizer у VoiceDesign не готова и Base — он у них общий')
+# 24 → 48 кГц: частота та же, зеркала выше 12 кГц подавлены
+_x = np.sin(2 * np.pi * 1000 * np.arange(24000) / 24000.0).astype(np.float32)
+_y = pv.upsample2(_x)
+_sp = np.abs(np.fft.rfft(_y * np.hanning(len(_y))))
+_fr = np.fft.rfftfreq(len(_y), 1 / 48000.0)
+ok(len(_y) == 48000 and abs(_fr[np.argmax(_sp)] - 1000) < 5 and _sp[_fr > 12500].sum() < 0.01 * _sp.sum(),
+   '24 → 48 кГц: тон на месте, зеркальных частот нет (%.4f)' % (_sp[_fr > 12500].sum() / _sp.sum()))
+
+
+def _wav_file(path, sec, sr=24000):
+    a = (np.sin(2 * np.pi * 180 * np.arange(int(sr * sec)) / sr) * 9000).astype('<i2')
+    with wave.open(path, 'wb') as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(sr); w.writeframes(a.tobytes())
+
+
+_ref = os.path.join(_tmp, 'ref.wav')
+_wav_file(_ref, 20)
+_a, _sr = pv.read_ref(_ref)
+ok(_sr == 24000 and len(_a) == int(24000 * pv.LIVE_REF_MAX), 'образец длиннее %d с — обрезан' % pv.LIVE_REF_MAX)
+_wav_file(os.path.join(_tmp, 'short.wav'), 0.5)
+try:
+    pv.read_ref(os.path.join(_tmp, 'short.wav'))
+    ok(False, 'образец короче секунды — отказ')
+except ValueError:
+    ok(True, 'образец короче секунды — отказ')
+try:
+    import torch as _t
+
+    class _LiveFake:
+        def __init__(self):
+            self.prompts = 0
+            self.calls = []
+            self.seeds = []
+
+        def create_voice_clone_prompt(self, ref_audio=None, x_vector_only_mode=False, **k):
+            self.prompts += 1
+            self.xvec = x_vector_only_mode
+            return ['P']
+
+        def generate_voice_clone(self, text=None, language=None, voice_clone_prompt=None, **k):
+            self.calls.append((list(text), list(language), list(voice_clone_prompt)))
+            self.seeds.append(_t.randint(0, 1 << 30, (1,)).item())
+            return [np.full(2400 * len(t) // 10, 0.3, dtype=np.float32) for t in text], 24000
+
+        def generate_voice_design(self, text=None, language=None, instruct=None):
+            self.design = (text, language, instruct)
+            return [np.full(24000, 1.6, dtype=np.float32)], 24000
+
+    _lf = _LiveFake()
+    _lv = pv.LiveVoicer()
+
+    def _fake_load(kind):
+        _lv.model, _lv.kind, _lv.device = _lf, kind, 'cpu'
+        return _lf
+    _lv._load = _fake_load
+    _pcm, _sec = _lv.say('Документы в бардачке.', _ref)
+    ok(_lf.xvec and _lf.calls[-1][0] == ['Документы в бардачке.'] and _lf.calls[-1][1] == ['Russian'],
+       'фраза — клон по отпечатку образца (без текста образца), по-русски')
+    ok(abs(_sec - len(_pcm) / 2 / 48000.0) < 1e-6 and len(_pcm) == 2 * 2 * (2400 * 21 // 10), 'на выходе 48 кГц int16, как у «Быстрого»')
+    _long = ' '.join('Предложение номер %d для проверки нарезки фразы.' % i for i in range(30))
+    _lf.calls = []
+    _lv.say(_long, _ref)
+    _pieces = [p for c in _lf.calls for p in c[0]]
+    ok(len(_pieces) > 4 and max(map(len, _pieces)) <= pv.LIVE_PIECE and all(len(c[0]) <= pv.LIVE_BATCH for c in _lf.calls) and len(_lf.calls) == -(-len(_pieces) // pv.LIVE_BATCH),
+       'длинная фраза — куски до %d знаков, по %d за проход: %d кусков, %d проходов' % (pv.LIVE_PIECE, pv.LIVE_BATCH, len(_pieces), len(_lf.calls)))
+    ok(_lf.prompts == 1, 'отпечаток образца считается один раз: %d' % _lf.prompts)
+    os.utime(_ref, (1000000000, 1000000000))
+    _lv.say('Ещё раз.', _ref)
+    ok(_lf.prompts == 2, 'образец изменился — отпечаток заново')
+    _lf.seeds = []
+    _lv.say('Одна и та же фраза.', _ref); _lv.say('Другая фраза.', _ref); _lv.say('Одна и та же фраза.', _ref)
+    ok(_lf.seeds[0] == _lf.seeds[2] != _lf.seeds[1], 'одна фраза — одна озвучка, другая — другая')
+    for _bad in [('...', _ref), ('Текст', os.path.join(_tmp, 'нет.wav')), ('Текст', '')]:
+        try:
+            _lv.say(*_bad)
+            ok(False, 'отказ: %r' % (_bad[0],))
+        except ValueError as e:
+            ok(True, 'отказ: %r → %s' % (_bad[0], e))
+    _r, _p, _s = _lv.design('  низкий   хриплый голос  ', 'Добрый день, офицер.', 7)
+    _ra = np.frombuffer(_r, dtype='<i2')
+    ok(_lf.design[2] == 'низкий хриплый голос' and _lf.design[1] == 'Russian' and len(_ra) == 24000 and abs(_s - 1.0) < 0.01,
+       'новый голос: описание без лишних пробелов, образец 24 кГц, звук 48 кГц')
+    ok(np.abs(_ra).max() <= int(0.95 * 32767) + 1, 'громкий образец приглушён, без перегруза')
+    for _bad in [('a', 'Текст'), ('низкий голос', '...')]:
+        try:
+            _lv.design(*_bad)
+            ok(False, 'отказ создания: %r' % (_bad,))
+        except ValueError as e:
+            ok(True, 'отказ создания: %r → %s' % (_bad[0], e))
+    class OutOfMemoryError(RuntimeError):
+        pass
+    _was = _lv._load
+
+    def _boom(kind):
+        raise OutOfMemoryError('CUDA out of memory. Tried to allocate 20.00 MiB')
+    _lv._load = _boom
+    try:
+        _lv.say('Стоять.', _ref)
+        ok(False, 'видеопамяти не хватило — отказ')
+    except RuntimeError as e:
+        ok('видеокарте не хватило памяти' in str(e) and _lv.model is None and _lv.prompts == {},
+           'видеопамяти не хватило — сказано словами, модель выгружена')
+    _lv._load = _was
+    ok(len(_lv.say('Стоять.', _ref)[0]) > 0, 'и следующая фраза снова озвучивается')
+    _lv.drop()
+    ok(_lv.model is None and _lv.prompts == {}, 'выгрузка — модель и отпечатки забыты (видеопамять — игре)')
+except ImportError:
+    print('  (torch не установлен — «Живой» не проверен)')
+pv.LIVE_DIR = _old_dir
+shutil.rmtree(_tmp, ignore_errors=True)
+
+print('Protocol закрылся не сам (диспетчер задач, сбой):')
+import json  # noqa: E402
+import time  # noqa: E402
+import urllib.request  # noqa: E402
+_main = re.search(r'VOICE_API = (\d+)', open(os.path.join(HERE, '..', 'main.js'), encoding='utf-8').read())
+ok(_main and int(_main.group(1)) == pv.API, 'номер договора в main.js и в службе один (%s)' % pv.API)
+_port = 8700 + os.getpid() % 60
+_par = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'])
+_srv = subprocess.Popen([sys.executable, os.path.join(HERE, '..', 'voice', 'protocol_voice.py'), '--port', str(_port),
+                         '--parent', str(_par.pid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+try:
+    _h = None
+    for _ in range(150):
+        try:
+            _h = json.loads(urllib.request.urlopen('http://127.0.0.1:%d/health' % _port, timeout=1).read())
+            break
+        except OSError:
+            time.sleep(0.2)
+    ok(_h and _h.get('api') == pv.API, 'служба отвечает и называет номер договора')
+    _par.kill(); _par.wait()
+    try:
+        _srv.wait(5)
+    except subprocess.TimeoutExpired:
+        pass
+    ok(_srv.poll() == 0, 'хозяина нет — служба вышла сама, микрофон и видеопамять свободны')
+    _late = subprocess.run([sys.executable, os.path.join(HERE, '..', 'voice', 'protocol_voice.py'), '--port', str(_port),
+                            '--parent', str(_par.pid)], timeout=30, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    ok(_late.returncode == 0, 'хозяина не стало ещё до запуска — служба не остаётся')
+finally:
+    for _p in (_par, _srv):
+        if _p.poll() is None:
+            _p.kill()
 
 print('\n' + ('ПРОВАЛОВ: %d' % fails if fails else 'служба: всё в порядке'))
 sys.exit(1 if fails else 0)

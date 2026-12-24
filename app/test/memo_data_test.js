@@ -17,9 +17,10 @@ const zlib = require('zlib');
 
 global.window = {};
 const APP = path.join(__dirname, '..');
-['ai_engine.js', 'bodycam/voice_procedure.js', 'bodycam/voice_brain.js', 'laws/memo_data.js'].forEach((f) => {
+['ai_engine.js', 'bodycam/voice_procedure.js', 'bodycam/voice_brain.js', 'laws/memo_data.js', 'laws/report_calc.js', 'laws/server_diff.js', 'laws/common_arts.js'].forEach((f) => {
 	require(path.join(APP, f));
 });
+window.ReportCalc = require('../laws/report_calc.js');   // в окне он сам ложится в window
 const MD = require('../laws/memo_data.js');
 const VP = window.VoiceProcedure, VB = window.VoiceBrain, EN = window.ProtocolAI;
 const DATA = process.env.MEMO_DATA || path.join(APP, 'data');
@@ -61,6 +62,29 @@ SERVERS.forEach((s) => {
 	ok(m.sections.every((x) => refOk(x.ref)), s + ': ссылки разделов — на документы сервера');
 	ok(!sec(m, 'pins'), s + ': без своих статей раздела «Мои статьи» нет');
 });
+
+// ── частые статьи: у каждого сервера свои номера, всё из его базы ──
+{ const total = {};
+  SERVERS.forEach((s) => {
+	const laws = load(s), m = build(s, laws, []), ix = MD.artIndex(laws);
+	const min = { 'top-uk': 11, 'top-ak': 2, 'top-dk': 5 };
+	Object.keys(min).forEach((id) => {
+		const x = sec(m, id);
+		ok(x && x.items.length >= min[id], s + ': «Частые статьи» ' + id + ' — ' + (x ? x.items.length : 0) + ' (не меньше ' + min[id] + ')');
+		if (!x) return;
+		total[id] = (total[id] || 0) + x.items.length;
+		const refs = x.items.map((it) => it.ref);
+		ok(new Set(refs).size === refs.length, s + ': ' + id + ' — без повторов');
+		ok(refs.every((r) => { const q = /^(\S+) ст\.([\d.]+)/.exec(r); return q && (ix[q[1].toUpperCase()] || []).includes(q[2]); }), s + ': ' + id + ' — все номера есть в базе сервера');
+		ok(x.items.every((it) => it.quote && !/^[«"]|^[^.,:]{2,45} — это/.test(it.quote)), s + ': ' + id + ' — нарушения, а не определения');
+		ok(x.items.every((it) => !/\d{3,} (лет|год|мес)|undefined|NaN/.test(it.text)), s + ': ' + id + ' — сроки правдоподобны');
+	});
+	const uk = sec(m, 'top-uk').items;
+	ok(uk.filter((it) => / — /.test(it.text)).length >= uk.length - 2, s + ': у статей УК есть наказание (' + uk.filter((it) => / — /.test(it.text)).length + ' из ' + uk.length + ')');
+	const ids = m.sections.map((q) => q.id);
+	ok(ids.indexOf('top-uk') > ids.indexOf('timers'), s + ': частые статьи — после карточек задержания');
+  });
+  ok(total['top-uk'] >= 250 && total['top-ak'] >= 135 && total['top-dk'] >= 185, 'частых статей на всех серверах не убыло: ' + JSON.stringify(total)); }
 
 // ── стадии Финикса ──
 (function () {

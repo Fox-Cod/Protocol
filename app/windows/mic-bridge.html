@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'" />
+<title>Protocol — виртуальный микрофон</title>
+</head>
+<body>
+<script>
+// Виртуальный микрофон «Голоса персонажа» (22.12.2026). Окно без интерфейса, живёт, только пока
+// переключатель включён. Свой микрофон → «CABLE Input» (VB-Audio Virtual Cable), туда же — голос
+// персонажа; в игре микрофоном выбирают «CABLE Output». Звук нигде не сохраняется и не уходит
+// с машины: всё — граф WebAudio между двумя устройствами этого ПК.
+//
+// Два контекста: у AudioContext одно устройство вывода, а голос персонажа нужен и в кабель, и
+// (по желанию) в свои колонки — услышать, что сказал персонаж. Свой микрофон в колонки не идёт
+// никогда (было бы эхо).
+'use strict';
+var api = window.micAPI;
+var cfg = null;            // { on, input, micVol, ttsVol, monitor, monVol, duck, sink }
+var cab = null;            // { ctx, micSrc, micGain, ttsGain, an, stream }
+var mon = null;            // { ctx, gain }
+var playing = [];          // источники текущей фразы
+var meterT = null, meter = false;
+var st = { ready: false, error: '', cable: false, cableLabel: '', inputs: [], input: '', playing: false, warn: '' };
+
+var CABLE_OUT = /cable\s*input|vb-audio\s*virtual\s*cable/i;      // куда пишем: «CABLE Input (VB-Audio Virtual Cable)»
+var CABLE_IN = /cable\s*output/i;                                  // этот микрофон — сам кабель: петля
+
+function send() { api.state(JSON.parse(JSON.stringify(st))); }
+function setSt(o) { for (var k in o) st[k] = o[k]; send(); }
+
+function close() {
+  stopPlay();
+  if (cab) {
+    try { if (cab.stream) cab.stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+    try { cab.ctx.close(); } catch (e) {}
+  }
+  if (mon) { try { mon.ctx.close(); } catch (e) {} }
+  cab = null; mon = null;
+}
+
+function devices() {
+  return navigator.mediaDevices.enumerateDevices().then(function (list) {
+    var outs = list.filter(function (d) { return d.kind === 'audiooutput'; });
+    var ins = list.filter(function (d) { return d.kind === 'audioinput'; });
+    return { outs: outs, ins: ins };
+  });
+}
+
+// Микрофон человека: выбранный, иначе системный — но не сам кабель (иначе петля: кабель слушает сам себя)
+function pickInput(ins) {
+  var real = ins.filter(function (d) { return !CABLE_IN.test(d.label) && d.deviceId !== 'communications'; });
+  var want = cfg.input && real.filter(function (d) { return d.deviceId === cfg.input; })[0];
+  if (want) return { dev: want, warn: '' };
+  var def = ins.filter(function (d) { return d.deviceId === 'default'; })[0];
+  if (def && !CABLE_IN.test(def.label)) return { dev: def, warn: cfg.input ? 'выбранного микрофона нет — взят системный' : '' };
+  var first = real.filter(function (d) { return d.deviceId !== 'default'; })[0];
+  return { dev: first || null, warn: def && CABLE_IN.test(def.label) ? 'в Windows микрофоном по умолчанию стоит сам кабель — взят ' + (first ? first.label : 'другой') : '' };
+}
+
+function sinkOf(outs) {
+  if (cfg.sink === 'none') return Promise.resolve({ sink: { type: 'none' }, label: 'без вывода (проверка)' });
+  var c = outs.filter(function (d) { return CABLE_OUT.test(d.label) && d.deviceId !== 'default' && d.deviceId !== 'communications'; })[0];
+  return Promise.resolve(c ? { sink: c.deviceId, label: c.label } : null);
+}
+
+// Куда играть «себе»: вывод Windows по умолчанию — но не сам кабель. VB-CABLE при установке часто становится выводом
+// по умолчанию: тогда фраза ушла бы в игру дважды, а человек не слышал бы ни её, ни игры.
+function pickMon(outs) {
+  var def = outs.filter(function (d) { return d.deviceId === 'default'; })[0];
+  if (!def || !CABLE_OUT.test(def.label)) return { id: '', warn: '' };
+  var real = outs.filter(function (d) { return d.deviceId !== 'default' && d.deviceId !== 'communications' && !CABLE_OUT.test(d.label); })[0];
+  return { id: real ? real.deviceId : 'none', warn: 'звук Windows по умолчанию идёт в кабель: вы ничего не слышите, а весь звук ПК уходит в игру. Верните свои наушники: Параметры Windows → Система → Звук → Вывод' };
+}
+
+var runN = 0;               // номер сборки: выдернули гарнитуру и тут же сменили микрофон — две сборки разом
+function start() {
+  var me = ++runN;
+  close();
+  setSt({ ready: false, error: '', warn: '' });
+  // сначала разрешение на микрофон — без него названия устройств пустые
+  var first = null;
+  return navigator.mediaDevices.getUserMedia({ audio: true }).then(function (s) {
+    first = s;
+    return devices();
+  }).then(function (d) {
+    try { first.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+    if (me !== runN) return;
+    var inputs = d.ins.filter(function (x) { return !CABLE_IN.test(x.label) && x.deviceId !== 'default' && x.deviceId !== 'communications'; })
+      .map(function (x) { return { id: x.deviceId, label: x.label || 'микрофон' }; });
+    return sinkOf(d.outs).then(function (sk) {
+      if (!sk) { setSt({ cable: false, cableLabel: '', inputs: inputs, error: 'нет виртуального кабеля' }); return; }
+      var pick = pickInput(d.ins);
+      if (!pick.dev) { setSt({ cable: true, cableLabel: sk.label, inputs: inputs, error: 'не найден микрофон' }); return; }
+      // без обработки браузера: шумодав и эхо — дело игры и самого микрофона, иначе голос «плывёт»
+      return navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: pick.dev.deviceId },
+        echoCancellation: false, noiseSuppression: false, autoGainControl: false } }).then(function (stream) {
+        // пока открывался микрофон, началась новая сборка: этот поток остался бы вторым, и голос в игре двоился бы
+        if (me !== runN) { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
+        var ctx = new AudioContext({ latencyHint: 'interactive', sampleRate: 48000 });
+        var c = { ctx: ctx, stream: stream };
+        c.micSrc = ctx.createMediaStreamSource(stream);
+        c.micGain = ctx.createGain();
+        c.ttsGain = ctx.createGain();
+        c.an = ctx.createAnalyser();
+        c.an.fftSize = 4096;     // 85 мс: полоска уровня спрашивает раз в 100 мс и не должна пропускать короткий звук
+        c.micSrc.connect(c.micGain);
+        c.micSrc.connect(c.an);
+        c.micGain.connect(ctx.destination);
+        c.ttsGain.connect(ctx.destination);
+        cab = c;
+        var m = new AudioContext({ latencyHint: 'interactive' });
+        mon = { ctx: m, gain: m.createGain() };
+        mon.gain.connect(m.destination);
+        var pm = pickMon(d.outs);
+        if (m.setSinkId && (cfg.sink === 'none' || pm.id)) m.setSinkId(cfg.sink === 'none' || pm.id === 'none' ? { type: 'none' } : pm.id).catch(function () {});
+        vols();
+        return ctx.setSinkId(sk.sink).then(function () { return ctx.resume(); }).then(function () {
+          if (me !== runN) return;
+          setSt({ ready: true, cable: true, cableLabel: sk.label, inputs: inputs, input: pick.dev.label || 'микрофон', warn: [pm.warn, pick.warn].filter(Boolean).join('. '), error: '' });
+        });
+      });
+    });
+  }).catch(function (e) {
+    if (me !== runN) return;
+    close();
+    var n = e && e.name;
+    setSt({ ready: false, error: n === 'NotAllowedError' ? 'Windows не дала доступ к микрофону' : n === 'NotFoundError' ? 'не найден микрофон' :
+      n === 'NotReadableError' ? 'микрофон занят другой программой' : String((e && e.message) || e).slice(0, 200) });
+  });
+}
+
+function clamp(v, a, b, d) { v = Number(v); return isFinite(v) ? Math.min(b, Math.max(a, v)) : d; }
+function vols() {
+  if (!cab) return;
+  var t = cab.ctx.currentTime;
+  cab.micGain.gain.setTargetAtTime(cfg.only || (playing.length && cfg.duck) ? 0 : clamp(cfg.micVol, 0, 2, 1), t, 0.03);
+  cab.ttsGain.gain.setTargetAtTime(clamp(cfg.ttsVol, 0, 2, 1), t, 0.01);
+  if (mon) mon.gain.gain.setTargetAtTime(cfg.monitor ? clamp(cfg.monVol, 0, 2, 0.6) : 0, mon.ctx.currentTime, 0.01);
+}
+
+function stopPlay() {
+  var p = playing;
+  playing = [];
+  p.forEach(function (s) { try { s.onended = null; s.stop(); } catch (e) {} });
+  if (st.playing) setSt({ playing: false });
+  vols();
+}
+
+function b64(s) {
+  var bin = atob(s), buf = new Uint8Array(bin.length);
+  for (var i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+  return buf.buffer;
+}
+
+// Фраза персонажа: в кабель и (если включено) себе в колонки, одновременно
+function play(wav) {
+  if (!cab) return Promise.resolve({ ok: false, error: 'виртуальный микрофон не готов' });
+  stopPlay();
+  var raw;
+  try { raw = b64(wav); } catch (e) { return Promise.resolve({ ok: false, error: 'звук испорчен' }); }
+  var jobs = [cab.ctx.decodeAudioData(raw.slice(0))];
+  if (mon && cfg.monitor) jobs.push(mon.ctx.decodeAudioData(raw.slice(0)));
+  return Promise.all(jobs).then(function (bufs) {
+    var my = [];
+    var mk = function (ctx, buf, to) { var s = ctx.createBufferSource(); s.buffer = buf; s.connect(to); my.push(s); return s; };
+    var main = mk(cab.ctx, bufs[0], cab.ttsGain);
+    if (bufs[1]) mk(mon.ctx, bufs[1], mon.gain);
+    main.onended = function () { if (playing === my) { playing = []; setSt({ playing: false }); vols(); } };
+    playing = my;
+    vols();                                   // свой микрофон — тише на время фразы
+    var at = cab.ctx.currentTime + 0.04;
+    my.forEach(function (s) { s.start(s.context === cab.ctx ? at : s.context.currentTime + 0.04); });
+    setSt({ playing: true });
+    return { ok: true, sec: bufs[0].duration };
+  }).catch(function (e) { return { ok: false, error: String((e && e.message) || e).slice(0, 200) }; });
+}
+
+function level() {
+  if (!cab) return 0;
+  var a = new Float32Array(cab.an.fftSize);
+  cab.an.getFloatTimeDomainData(a);
+  var s = 0;
+  for (var i = 0; i < a.length; i++) s += a[i] * a[i];
+  return Math.sqrt(s / a.length);
+}
+
+api.onConfig(function (c) {
+  var prev = cfg;
+  cfg = c || {};
+  // заново открываем устройства, только если сменился микрофон или вывод; громкость — на ходу
+  if (!prev || prev.input !== cfg.input || prev.sink !== cfg.sink || !cab) start();
+  else vols();
+});
+api.onPlay(function (d) { play(d && d.wav).then(function (r) { api.played(d && d.id, r); }); });
+api.onStop(function () { stopPlay(); });
+// Щелчок для рации (23.12.2026): короткий тон только в наушники — в кабель не идёт никогда.
+// «start» — выше, «end» — два ниже: на слух понятно, держать или отпускать.
+api.onBeep(function (kind) {
+  if (!mon) return;
+  try {
+    var c = mon.ctx, t = c.currentTime + 0.01;
+    var tone = function (f, at, len) {
+      var o = c.createOscillator(), g = c.createGain();
+      o.type = 'sine'; o.frequency.value = f;
+      g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(0.18, at + 0.01); g.gain.exponentialRampToValueAtTime(0.0008, at + len);
+      o.connect(g); g.connect(c.destination); o.start(at); o.stop(at + len + 0.02);
+    };
+    if (c.state === 'suspended') c.resume();
+    if (kind === 'end') { tone(660, t, 0.09); tone(520, t + 0.11, 0.12); } else tone(880, t, 0.1);
+  } catch (e) {}
+});
+api.onMeter(function (on) {
+  meter = !!on;
+  clearInterval(meterT);
+  if (meter) meterT = setInterval(function () { api.level(Math.round(level() * 1000) / 1000); }, 100);
+});
+api.onRescan(function () { if (cfg) start(); });
+navigator.mediaDevices.addEventListener('devicechange', function () {
+  // подключили или выдернули гарнитуру, поставили кабель — пересобрать
+  clearTimeout(window.__dc);
+  window.__dc = setTimeout(function () { if (cfg) start(); }, 600);
+});
+api.ready();
+</script>
+</body>
+</html>

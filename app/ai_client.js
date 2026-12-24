@@ -143,9 +143,10 @@
     }
   }
 
-  // Остаток предела аудита на воркере — без запроса к ИИ, ничего не тратит.
-  // null — воркер не ответил или предела на нём нет; тогда решает сам воркер.
-  async function auditQuota() {
+  // Остаток предела на воркере — без запроса к ИИ, ничего не тратит: kind — "audit" (аудит законов)
+  // или "persona" (реплики персонажа). null — воркер не ответил или предела на нём нет; решает воркер.
+  async function auditQuota() { return quota("audit"); }
+  async function quota(kind) {
     var cfg = window.AI_CONFIG || {};
     if (!cfg.PROXY_URL) return null;
     var headers = { "Content-Type": "application/json" };
@@ -153,7 +154,7 @@
     var ac = typeof AbortController === "function" ? new AbortController() : null;
     var timer = ac ? setTimeout(function () { ac.abort(); }, 8000) : null;
     try {
-      var r = await fetch(cfg.PROXY_URL, { method: "POST", headers: headers, signal: ac ? ac.signal : undefined, body: JSON.stringify({ quota: "audit" }) });
+      var r = await fetch(cfg.PROXY_URL, { method: "POST", headers: headers, signal: ac ? ac.signal : undefined, body: JSON.stringify({ quota: kind }) });
       if (!r.ok) return null;
       var d = await r.json();
       return d && d.quota ? d.quota : null;
@@ -188,5 +189,6 @@
 
   window.makeProxyLLM = makeProxyLLM;
   window.proxyAuditQuota = auditQuota;
+  window.proxyQuota = quota;
   window.proxyFeedback = feedback;
 })();

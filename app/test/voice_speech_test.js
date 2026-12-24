@@ -319,6 +319,23 @@ console.log('\n── целые сцены: что окно отвечает н
 	ok(!play('orlando', ARR2.concat([['S1', 'За витрину? Да я заплачу за неё!']])).b.state().questions.some((q) => q.topic === 'bribe'), '«заплачу за витрину» — не взятка');
 }
 
+console.log('\n── Финикс: ПК переписан целиком (форум 21.12.2026) ──');
+{
+	// «Стадия первая — …» отдельными статьями, шаги — подпункты «1)» со строчной буквы
+	const pk = require('./fixtures/pk_stages_words.json'), p = VP.read([pk]);
+	const by = (k) => p.steps.find((s) => s.key === k) || { need: [] };
+	ok(p.steps.length === 19 && by('1.1').need[0] === 'cuffs' && by('2.1').need[0] === 'miranda' && by('4.4').key, 'четыре стадии, шагов ' + p.steps.length);
+	ok(p.stages && p.stages[1] === 'Начало задержания' && p.stages[4] === 'Арест' && by('1.2').ref === 'ПК ст.3.5 ч.1 п.2', 'названия стадий и ссылка на пункт: ' + by('1.2').ref);
+	ok(by('2.6').optional === false && by('3.1').optional === false && by('3.2').optional === true, 'доставка и предложение адвоката обязательны, вызов адвоката — по запросу');
+	ok(p.swaps.length === 2 && p.swaps.some((g) => g.join() === '4.1,4.2,4.3'), 'перестановка: стадии 1–2 и пункты 1–3 четвёртой');
+	const t = {}; p.timers.concat(p.gov.timers).forEach((x) => { t[x.id] = x.minutes; });
+	ok(t.detention === 60 && t.call === 3 && t.lawyerAnswer === 3 && t.lawyerWait === 7, 'сроки: ' + JSON.stringify(t));
+	ok(t.prosAnswer === 3 && t.prosWait === 10 && t.bossWait === 20, 'прокурору 3 + 10, начальству 10 + 10 — числа не перепутаны');
+	ok(p.freeze && /не учитывается/.test(p.freeze.pros), 'на третьей стадии срок стоит');
+	const m = VB.create({ server: 'phoenix', laws: [pk] }).state().miranda.points.map((x) => x.text).join(' ');
+	ok(/вы скажете/.test(m) && !/имеет право/.test(m), 'Миранда — обращением к задержанному: ' + m);
+}
+
 console.log('\n── как это пишет распознавание ──');
 // 672 озвученные фразы через настоящую GigaAM (17.12.2026): так она записала сказанное
 [['Вечер добрый, вас беспокоит сержант Хофман Эль Эспиди.', 'badge'], ['Вас приветствует офицер Нельсон.', 'badge'], ['Капитан Росс, Ширифский департамент.', 'badge'], ['Задержан под 12:8.', 'qualify'],

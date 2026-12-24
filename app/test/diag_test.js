@@ -42,5 +42,33 @@ ok(!/пусто:/.test(t2), 'пустые настройки не печатаю
 ok(/\(×3\)/.test(t2), 'число повторов');
 ok(D.winName('10.0.19045') === 'Windows 10 (сборка 19045)', 'Windows 10');
 
-console.log(fails ? 'ОШИБОК: ' + fails : 'все проверки пройдены');
-process.exit(fails ? 1 : 0);
+// ── прошлые запуски (21.12.2026) ──
+(async () => {
+  let disk = null, writes = 0, clock = 1000;
+  const mk = () => D.makeRuns({ read: () => disk, write: (t) => { disk = t; writes++; }, keep: 3, delay: 20, now: () => clock });
+  const r1 = mk(); r1.begin('5.5.1');
+  ok(r1.previous().length === 0 && JSON.parse(disk).length === 1, 'первый запуск: прошлых нет, файл с одним запуском');
+  const lg = D.makeLog(5, () => r1.touch(lg.list()));
+  lg.add('memo-open', 'окно памятки не показалось ' + home + '\\x');
+  lg.add('memo-open', 'окно памятки не показалось ' + home + '\\x');
+  const w0 = writes;
+  await new Promise((res) => setTimeout(res, 60));
+  ok(writes === w0 + 1, 'две записи подряд — одна запись на диск');
+  // запуск оборвался: end() не звали
+  clock = 2000; const r2 = mk(); r2.begin('5.5.1');
+  const p2 = r2.previous();
+  ok(p2.length === 1 && !p2[0].end && p2[0].items.length === 1 && p2[0].items[0].n === 2, 'прошлый запуск виден: без штатного выхода, ошибка с повтором');
+  ok(disk.indexOf(home) < 0, 'в файле нет пути профиля');
+  r2.end();
+  clock = 3000; const r3 = mk(); r3.begin('5.6.0');
+  ok(r3.previous()[0].end === 2000 && r3.previous()[0].items.length === 0, 'штатный выход отмечен, свежий запуск первым');
+  clock = 4000; const r4 = mk(); r4.begin('5.6.0');
+  ok(JSON.parse(disk).length === 3 && r4.previous().length === 2, 'хранится не больше keep запусков');
+  disk = '{битый'; const r5 = mk(); r5.begin('5.6.0');
+  ok(r5.previous().length === 0, 'испорченный файл — начать заново, не падать');
+  const t3 = D.format({ previous: p2.concat([{ start: 500, ver: '5.5.0', end: 900, items: [] }]) });
+  ok(/Прошлые запуски/.test(t3) && /не закрылся штатно/.test(t3) && /закрыт штатно · ошибок нет/.test(t3) && /окно памятки не показалось/.test(t3) && /\(×2\)/.test(t3), 'прошлые запуски в отчёте');
+  ok(!/Прошлые запуски/.test(D.format({})), 'прошлых нет — раздела нет');
+  console.log(fails ? 'ОШИБОК: ' + fails : 'все проверки пройдены');
+  process.exit(fails ? 1 : 0);
+})();
