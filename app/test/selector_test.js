@@ -279,7 +279,7 @@ app.whenReady().then(async () => {
     await key('keyDown', 'Escape'); await wait(150);
 
     // цифры без фокуса (в игре, 24.12.2026): заняты глобально, только пока Селектор на экране
-    { const dig = () => [...GK.keys()].filter((a) => /(^|\+)(num)?[1-9]$/i.test(a));
+    { const dig = () => [...GK.keys()].filter((a) => /(^|\+)(num)?[0-9]$/i.test(a));
       ok(!dig().length && !GK.has('Escape'), 'Селектор закрыт — цифры и Esc у игры');
       let hit = 0; GK.set('Alt+3', () => { hit++; });   // чужое сочетание с цифрой остаётся чужим
       await open();
@@ -566,7 +566,11 @@ app.whenReady().then(async () => {
     EV.onUp(); await wait(300);
     // остальные действия — по желанию: каждое из списка есть в main.js и что-то делает
     const ACT = require('../ui/selector_look.js').ACTIONS.map((a) => a[0]);
-    for (let i = 0; i < ACT.length; i += 8) { ipcMain.emit('set-selector-items', {}, ACT.slice(i, i + 8)); ok(M._selector.items().map((x) => x.id).join() === ACT.slice(i, i + 8).join() && M._selector.items().every((x) => x.label && x.icon), 'по желанию: ' + M._selector.items().map((x) => x.label).join(', ')); }
+    for (let i = 0; i < ACT.length; i += 10) { ipcMain.emit('set-selector-items', {}, ACT.slice(i, i + 10)); ok(M._selector.items().map((x) => x.id).join() === ACT.slice(i, i + 10).join() && M._selector.items().every((x) => x.label && x.icon), 'по желанию: ' + M._selector.items().map((x) => x.label).join(', ')); }
+    // десятое действие — клавиша 0, и мимо окна тоже
+    { ipcMain.emit('set-selector-items', {}, ACT.slice(3, 12).concat('memo', 'main')); await open(700); const m = memoOn();
+      ok(M._selector.items().length === 10 && GK.has('0') && GK.has('num0') && /1–9, 0/.test(await hint()), 'действий не больше десяти, у десятого — 0');
+      GK.get('0')(); await wait(500); ok(!shown() && memoOn() !== m && !GK.has('0'), '0 выполняет десятое и освобождается'); if (memoOn()) { ipcMain.emit('memo-open', {}, false); await wait(150); } }
     const doIt = async (id) => { ipcMain.emit('set-selector-items', {}, [id]); await open(700); await key('keyDown', '1'); await wait(700); };
     const spec = () => ui("(document.querySelector('.crumbs .cur') || {}).textContent || ''");
     await doIt('note'); ok(!shown() && byUrl(/sticker\.html/).length === 1, 'новая заметка'); byUrl(/sticker\.html/).forEach((w) => w.close());

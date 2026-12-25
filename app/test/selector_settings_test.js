@@ -57,8 +57,8 @@ app.whenReady().then(async () => {
     // виды (24.12.2026): выбор сохраняется, образец — такой же и целиком в рамке; у полосы и края место своё
     { const V = require('../ui/selector_look.js').VIEWS.map((v) => v[0]);
       ok(await ui("document.querySelectorAll('.slvw').length") === 6 && await ui("document.querySelector('.slvw.on').dataset.sl") === 'view:ring', 'видов шесть, по умолчанию — «Круг»');
-      for (const n of [3, 8]) {
-        await ui(`localStorage.setItem('lumenSelector', ${JSON.stringify(JSON.stringify(['main', 'memo', 'cam', 'ai', 'pick', 'note', 'focus', 'p:pk'].slice(0, n)))}); 1`); await main.webContents.reload(); await wait(1800); await goSec();
+      for (const n of [3, 8, 10]) {
+        await ui(`localStorage.setItem('lumenSelector', ${JSON.stringify(JSON.stringify(['main', 'memo', 'cam', 'ai', 'pick', 'note', 'focus', 'p:pk', 'notes', 'p:uk'].slice(0, n)))}); 1`); await main.webContents.reload(); await wait(1800); await goSec();
         for (const v of V) {
           await click(`[data-sl="view:${v}"]`); await click('[data-sl="size:auto"]'); await wait(260);
           const r = await ui("(function(){var q=function(e){return !e.closest('[data-appear-ghost]')},b=document.querySelector('.slview').getBoundingClientRect(),s=Array.from(document.querySelectorAll('.slview .slseg')).filter(q);return {n:s.length,out:s.filter(function(e){var r=e.getBoundingClientRect();return r.left<b.left-1||r.right>b.right+1||r.top<b.top-1||r.bottom>b.bottom+1}).length,on:document.querySelectorAll('.slvw.on').length,at:Array.from(document.querySelectorAll('[data-sl=\"at:cursor\"]')).filter(q).length}})()");
@@ -88,7 +88,7 @@ app.whenReady().then(async () => {
     // группы с заголовками: у каждого есть под собой настройки, два заголовка подряд не стоят
     for (const n of ['Вид и режимы', 'Горячие клавиши', 'Приватность', 'Данные', 'О программе', 'Селектор']) {
       await byText('.nav .navitem', n);
-      const h = await ui("(function(){var q=function(e){return !e.closest('[data-appear-ghost]')},a=Array.from(document.querySelectorAll('.setpage .sechd')).filter(q);return [a.length, a.filter(function(e){var x=e.nextElementSibling;return !x||x.classList.contains('sechd')}).length]})()");
+      const h = await ui("(function(){var q=function(e){return !e.closest('[data-appear-ghost]')},a=Array.from(document.querySelectorAll('.setpage .sechd')).filter(q);return [a.length, a.filter(function(e){var x=e.nextElementSibling;return !x||!x.classList.contains('foldb')||!x.firstChild.children.length}).length]})()");
       ok(h[0] >= (n === 'Горячие клавиши' ? 1 : 2) && !h[1], n + ': групп ' + h[0] + ', пустых нет');
     }
     // прозрачность фона окна — «Вид и режимы»: фон, а не текст
@@ -138,16 +138,16 @@ app.whenReady().then(async () => {
     ok(!(await ui("localStorage.getItem('lumenPersona')") || '').includes('"pttVk":89'), 'рация Voice не тронута');
 
     // предел круга
-    for (let i = 0; i < 5; i++) await click('.mcadd');
-    ok(M._selector.items().length === 8 && M._macro.list().length === 6, 'макросов 6, в круге — 8, лишний ждёт');
+    for (let i = 0; i < 7; i++) await click('.mcadd');
+    ok(M._selector.items().length === 10 && M._macro.list().length === 8, 'макросов 8, в круге — 10, лишний ждёт');
     // перезапуск окна
     await main.webContents.reload(); await wait(2200);
-    ok(M._selector.items().length === 8 && M._macro.list()[0].name === 'Показать жетон' && M._macro.cfg().chat.vk === 89, 'после перезапуска всё на месте');
+    ok(M._selector.items().length === 10 && M._macro.list()[0].name === 'Показать жетон' && M._macro.cfg().chat.vk === 89, 'после перезапуска всё на месте');
     await goSec();
     ok(await ui("Array.from(document.querySelectorAll('.selrow')).filter(function(r){return /Показать жетон/.test(r.textContent)}).length") === 1, 'макрос — в списке действий круга');
     // удаление — вторым нажатием
-    await goSec(); await ui("document.querySelector('.mcbd') || document.querySelector('.mchd').click(); 1"); await wait(150); await click('.mcdel'); ok(M._macro.list().length === 6, 'первое нажатие «Удалить» — только спросить'); await click('.mcdel');
-    ok(M._macro.list().length === 5 && M._selector.items().every((x) => x.label !== 'Показать жетон'), 'второе — удалён и из круга');
+    await goSec(); await ui("document.querySelector('.mcbd') || document.querySelector('.mchd').click(); 1"); await wait(150); await click('.mcdel'); ok(M._macro.list().length === 8, 'первое нажатие «Удалить» — только спросить'); await click('.mcdel');
+    ok(M._macro.list().length === 7 && M._selector.items().every((x) => x.label !== 'Показать жетон'), 'второе — удалён и из круга');
     // испорченное хранилище
     await ui("localStorage.setItem('lumenMacros','{\"list\":[null,{\"id\":5},{\"id\":\"q\",\"lines\":[null,{\"t\":7}]}],\"chat\":3}');localStorage.setItem('lumenSelectorCfg','[1]');localStorage.setItem('lumenSelector','[\"m:нет\",4]'); 1");
     await main.webContents.reload(); await wait(2200); await goSec();

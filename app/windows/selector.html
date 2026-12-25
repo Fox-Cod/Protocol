@@ -5,7 +5,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; form-action 'none'; base-uri 'none'; frame-src 'none'; object-src 'none'" />
 <title>Селектор</title>
 <!--
-  Селектор поверх игры (21.12.2026). Круг действий посреди экрана (или у курсора): действие — щелчком по нему, цифрой 1–8
+  Селектор поверх игры (21.12.2026). Круг действий посреди экрана (или у курсора): действие — щелчком по нему, цифрой 1–9 и 0
   или стрелками и Enter. Закрыть — отпустить клавишу («Зажать») или нажать её снова («Нажать»), Esc, щелчок в середину;
   закрытие ничего не выполняет. Вид и поведение — настройки → «Селектор» (ui/selector_look.js).
   Оформление — из макета автора (21.12.2026, «берём только оформление»): пунктирное кольцо, кружки действий, выбранный — крупный белый, название шрифтом Unbounded под кольцом.
@@ -119,6 +119,7 @@
   .v-edge{--light:#f5f3ee}
   .v-edge .seg span{background:none;box-shadow:none;transform:scale(.72)} .v-edge .seg.off span{background:none;color:var(--offon)!important}
   .v-edge .seg.sel span,.v-edge .seg.off.sel span{background:var(--sel);color:var(--selink)!important;transform:scale(.94);box-shadow:0 0 0 7px var(--idle)} .v-edge .seg.off.sel span{background:#8d89a8}
+  body.many.v-edge .seg.sel span,body.many.v-edge .seg.off.sel span{transform:scale(.78);box-shadow:0 0 0 4px var(--idle)}   /* 9–10 действий: соседи ближе */
   .v-edge .seg i{right:16px;top:12px} .v-edge .seg svg{width:44px;height:44px}
   .v-edge .nm{display:block;position:absolute;left:48px;top:48px;font:800 15px/20px Manrope,sans-serif;color:#fff;white-space:nowrap;transform:translate(var(--nx),var(--ny)) translate(-100%,-50%);text-shadow:0 0 3px #0b0916,0 0 3px #0b0916,0 1px 4px #0b0916}
   .v-edge .seg.sel .nm{opacity:0} body.v-edge.noname .nm,body.v-edge.noname #text:not(.note):not(:has(#ms.warn)){display:none}
@@ -126,13 +127,48 @@
   .v-edge #mt{font-size:18px;line-height:25px;max-width:260px} .v-edge #mk{min-height:0;margin:0;grid-column:2;grid-row:1} .v-edge kbd{background:none;padding:0;height:auto;line-height:20px;color:#5b3fd6;font-size:13px}
   .v-edge #ms{grid-column:1/3;min-height:0;max-width:324px;font-size:14px;line-height:19px;font-weight:700;color:#3d384c;white-space:normal} .v-edge #ms:empty{display:none} .v-edge #ms.warn{color:#8a5200} .v-edge #ms.miss{background:none;padding:0;color:#b3261e}
   .v-edge #text.none{display:none} .v-edge #text.note{left:348px;top:-24px;transform:translate(-100%,-100%)} .v-edge #text.note #mt,.v-edge #text.note #mk{display:none}
-  .v-edge #hint{left:-52px;width:400px;top:562px;text-align:right;white-space:normal}
+  .v-edge #hint{left:-52px;width:400px;top:604px;text-align:right;white-space:normal}
   .v-edge #cam{left:188px;top:270px;width:162px;height:auto;transform:translateY(-50%);background:none;gap:6px;align-items:flex-end;text-align:right;text-shadow:0 1px 4px #0b0916,0 0 2px #0b0916}
   .v-edge #cd,.v-edge #cr,.v-edge #ct{display:none!important} .v-edge #cm{display:flex;flex-direction:column;align-items:flex-end;gap:0} .v-edge #cm b{line-height:23px} .v-edge #cm span{font-size:12px;line-height:13px;margin-bottom:3px} .v-edge #cm.no{max-width:120px}
   /* настройки вида */
   .seg span{opacity:var(--alpha,1)} .seg.sel span{opacity:1}
   body.nonums .seg em,body.nohint #hint,body.noname #mt,body.noname #mk,body.noname #ms:not(.warn):not(.miss){display:none}
   body.nonums .seg svg{margin-top:0}
+  /* «Мои заметки» (selector_notes.js): точка и название на дуге вокруг кольца, без подложек; светлая — только выбранная */
+  #notes{display:none;position:fixed;inset:0;pointer-events:none;z-index:2} body.menu #notes{display:block}
+  #notes svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;z-index:-1;filter:drop-shadow(0 0 1.5px rgba(11,9,22,.9))} #notes path{fill:none;stroke:#fff;stroke-opacity:.75;stroke-width:calc(2.4px*var(--z,1));stroke-dasharray:3 9;stroke-linecap:round}
+  .nr{position:absolute;display:flex;align-items:center;height:38px;transform-origin:0 0;pointer-events:auto;color:#fff}
+  .nr u{flex:none;width:10px;height:10px;margin:0 3px;border-radius:5px;background:#fff;box-shadow:0 0 0 2.5px rgba(11,9,22,.75);transition:transform .14s var(--ease)} .nr.on u{background:var(--mint)}
+  .nr em{display:none;flex:none;width:18px;margin-left:-1px;font:800 14px/18px Manrope,sans-serif;text-align:center;border-radius:9px;background:var(--idle);color:var(--fg)} body.stick:not(.nonums) .nr em{display:block} body.stick:not(.nonums) .nr u{display:none}
+  .nr p{min-width:0;margin-left:2px;padding:4px 13px;border-radius:15px;transition:transform .14s var(--ease),background .1s} .nr b,.nr i{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-style:normal}
+  .nr b{font:800 15.5px/21px Manrope,sans-serif;text-shadow:0 0 3px #0b0916,0 0 3px #0b0916,0 1px 4px #0b0916} .nr i{display:none;font:650 12.5px/16px Manrope,sans-serif;opacity:.75}
+  .nr.sel{z-index:1} .nr.sel u{transform:scale(1.35)} .nr.sel p{background:var(--sel);color:var(--selink);transform:translateX(4px);box-shadow:0 1px 5px rgba(11,9,22,.55)} .nr.sel b{text-shadow:none} .nr.sel i{display:block}
+  #notes.left .nr{flex-direction:row-reverse;text-align:right} #notes.left .nr p{margin:0 2px 0 0} #notes.left .nr em{margin:0 -1px 0 0} #notes.left .nr.sel p{transform:translateX(-4px)}
+  #notes.mid .nr{justify-content:center;text-align:center} #notes.mid u{display:none} #notes.mid .nr.on b:before{content:'';display:inline-block;width:9px;height:9px;margin-right:7px;border-radius:5px;background:var(--mint)} #notes.mid .nr.sel p{transform:none}
+  body.menu:not(.noanim) .nr{animation:nin .16s ease-out backwards;animation-delay:calc(var(--i)*14ms)} body.menu:not(.noanim) #notes svg{animation:nin .2s ease-out} @keyframes nin{from{opacity:0}}
+  body.menu.v-edge #text,body.menu.v-edge .nm,body.menu.v-bar #text{visibility:hidden}
+  /* ввод текста (selector_pad.js): вверху экрана — документ, с которого пишут, обычно посередине. Круг на это время уходит */
+  #pad{display:none;position:fixed;left:50%;top:3vh;width:260px;padding:5px;border-radius:12px;background:var(--idle);color:var(--fg);transform:translateX(-50%);transform-origin:50% 0;box-shadow:0 0 0 1.5px rgba(11,9,22,.5)}
+  body.writing #pad{display:block} body.writing #wrap{visibility:hidden}
+  /* и полоска с записанным, пока Селектор открыт */
+  #ps{display:none;position:fixed;left:0;top:0;transform-origin:0 0;align-items:center;gap:6px 7px;height:28px;padding:0 8px 0 4px;border-radius:14px;background:var(--idle);color:var(--fg);box-shadow:0 0 0 1.5px rgba(11,9,22,.5);white-space:nowrap;opacity:0}
+  body.strip #ps{display:flex} body.strip.open #ps{opacity:1;transition:opacity .16s ease-out}
+  #ps span{display:flex;gap:3px} #ps b,#ps u{height:21px;padding:0 7px;border-radius:10.5px;font:700 13px/21px Manrope,sans-serif;text-decoration:none} #ps b{max-width:140px;overflow:hidden;text-overflow:ellipsis} #ps u{font-weight:800;font-variant-numeric:tabular-nums;box-shadow:inset 0 0 0 1.5px var(--offink)}
+  #ps .hot{background:var(--sel);color:var(--selink)} #ps i{margin-left:3px;font:700 12px/1 Manrope,sans-serif;font-style:normal;opacity:.85} #ps kbd{height:17px;padding:0 6px;margin-left:2px;border-radius:5px;background:none;box-shadow:inset 0 0 0 1.5px var(--offink);font:700 11.5px/17px Manrope,sans-serif;color:inherit}
+  #pf{display:flex;align-items:center;gap:7px;height:29px;padding:0 4px 0 8px;border-radius:8px;background:var(--sel);color:var(--selink)} #pf svg{width:15px;height:15px;flex:none}
+  #pq{flex:1;min-width:0;height:100%;border:0;outline:0;background:none;color:inherit;font:700 14px/1.2 Manrope,sans-serif;-webkit-user-select:text;user-select:text} #pq::placeholder{color:inherit;opacity:.55;font-weight:600}
+  #pl{list-style:none;margin:3px 0 0;padding:0;max-height:72px;overflow:hidden auto} #pl:empty{display:none} #pl::-webkit-scrollbar{width:6px} #pl::-webkit-scrollbar-thumb{background:var(--offink);border-radius:3px}
+  #pl li{display:flex;align-items:center;gap:3px;height:24px}
+  #pl b,#pl u{height:21px;padding:0 7px;border-radius:6px;font:700 13px/21px Manrope,sans-serif;text-decoration:none;white-space:nowrap;cursor:pointer} #pl b{min-width:0;overflow:hidden;text-overflow:ellipsis} #pl u{flex:none;font-weight:800;font-variant-numeric:tabular-nums;box-shadow:inset 0 0 0 1.5px var(--offink)}
+  #pl b:hover,#pl u:hover{background:var(--sel);color:var(--selink)}
+  #pl i{margin-left:auto;flex:none;font:700 11.5px/1 Manrope,sans-serif;opacity:.7;font-variant-numeric:tabular-nums} #pl s{flex:none;width:20px;height:20px;border-radius:5px;font:700 11px/20px Manrope,sans-serif;text-align:center;text-decoration:none;opacity:.65;cursor:pointer} #pl s{transition:background .14s,opacity .14s} #pl s:hover{background:#c23b34;color:#fff;opacity:1}
+  /* крутится только сам крестик, и строка обрезает всё, что из неё выходит: иначе у списка на миг появлялась полоса прокрутки */
+  #pl s q{display:block;quotes:none;transition:transform .18s ease-out} #pl s:hover q{transform:rotate(90deg) scale(1.2)}
+  /* ✕: видно, какую запись уберут, и что она убрана */
+  #pl li{overflow:hidden;border-radius:6px;transition:height .2s ease-in,opacity .2s ease-in,transform .2s ease-in,background .14s} #pl li:has(s:hover){background:rgba(194,59,52,.35)} #pl li:has(s:hover) b,#pl li:has(s:hover) u{text-decoration:line-through}
+  #pl li.bye{height:0;opacity:0;background:#c23b34;pointer-events:none} #pl li.bye>*{transform:translateX(28px);transition:transform .2s ease-in}
+  #ph{margin:3px 5px 0;font:700 11px/14px Manrope,sans-serif;opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} #ph:empty{display:none}
+  #pc{display:flex;align-items:center;justify-content:center;flex:none;min-width:21px;height:21px;border-radius:6px;font:700 11.5px/1 Manrope,sans-serif;opacity:.6;cursor:pointer} #pc:hover{opacity:1} #pc{transition:transform .14s ease-out} #pc:hover{transform:scale(1.15)} #pc.arm{padding:0 8px;background:#c23b34;color:#fff;opacity:1;transform:none;animation:arm .22s ease-out} @keyframes arm{from{transform:scale(.8)} 60%{transform:scale(1.08)}} body.noanim #pc{animation:none}
   body.noanim *{transition:none!important} body.noanim #ring{transform:none}
   @media (prefers-reduced-motion: reduce){ *{transition:none!important} #ring{transform:none} }
 </style>
@@ -151,9 +187,14 @@
     <div id="hint"></div>
   </div>
 </div>
+<div id="notes"></div>
+<div id="ps"></div>
+<div id="pad"><div id="pf"><input id="pq" type="text" maxlength="200" autocomplete="off" spellcheck="false" placeholder="Имя, #статик…"><span id="pc" title="Стереть все записи"></span></div><ul id="pl"></ul><div id="ph"></div></div>
 <script src="../ui/selector_look.js"></script>
 <script src="../ui/scene_cue.js"></script>
 <script src="selector_views.js"></script>
+<script src="selector_pad.js"></script>
+<script src="selector_notes.js"></script>
 <script>
 (function () {
   'use strict';
@@ -162,7 +203,7 @@
   var LOOK = window.SelectorLook, ICONS = LOOK.ICONS, cfg = LOOK.clean(null);   // вид и поведение — ui/selector_look.js
   var E = function (id) { return document.getElementById(id); };
   var items = [], sel = null, keyName = '';
-  var held = false, isOpen = false, lastPress = 0, start = null, moved = false, aimed = false, segs = [];
+  var lastAt = null, held = false, isOpen = false, lastPress = 0, start = null, moved = false, aimed = false, segs = [];
 
   function icon(name) {
     var p = ICONS[name] || [];
@@ -181,8 +222,8 @@
       var o = document.createElement('div');
       o.style.left = x.toFixed(1) + 'px'; o.style.top = y.toFixed(1) + 'px';
       var name = '<b class="nm' + (/\S{13}/.test(it.label) ? ' long' : '') + '">' + esc(it.label) + '</b>', inside = cfg.view === 'bar' || cfg.view === 'list';
-      // у круга, секторов и дуги название — одно, у выбранного; в кружке — значок и цифра клавиши (1–9)
-      o.innerHTML = '<span style="color:' + hue(i, n) + '">' + icon(it.icon) + (i < 9 ? '<em>' + (i + 1) + '</em>' : '') + '<i></i>' + (inside ? name : '') + '</span>' + (cfg.view === 'edge' ? name : '');
+      // у круга, секторов и дуги название — одно, у выбранного; в кружке — значок и цифра клавиши (1–9 и 0)
+      o.innerHTML = '<span style="color:' + hue(i, n) + '">' + icon(it.icon) + (LOOK.digit(i) ? '<em>' + LOOK.digit(i) + '</em>' : '') + '<i></i>' + (inside ? name : '') + '</span>' + (cfg.view === 'edge' ? name : '');
       if (cfg.view === 'edge') { o.style.setProperty('--nx', (-58 * Math.cos(q.a)).toFixed(1) + 'px'); o.style.setProperty('--ny', (58 * Math.sin(q.a)).toFixed(1) + 'px'); }
       o.title = it.label;
       box.appendChild(o); segs.push(o);
@@ -211,9 +252,9 @@
     else { ms.textContent = it ? own : byRelease() ? moved ? 'Отпустите — ничего не выполнится' : 'Наведите мышь на действие' : 'Щёлкните по действию'; ms.className = it && (it.off || it.warn) ? 'warn' : ''; }
     E('mk').innerHTML = it && it.key && !it.off ? '<kbd>' + esc(it.key) + '</kbd>' : '';
     VIEW.paint({ sel: sel, cam: cam, own: own, item: it, hue: hue });
-    var kn = /^Колёсико/.test(keyName) ? 'колёсико' : keyName, top = Math.min(9, items.length);
-    if (byRelease() && kn) E('hint').innerHTML = 'Наведите и отпустите <b>' + esc(kn) + '</b> или нажмите <b>' + (top > 1 ? '1–' + top : '1') + '</b> <span style="white-space:nowrap">· <b>ПКМ</b> — отмена</span>';
-    else E('hint').innerHTML = '<b>Щёлкните</b> или нажмите <b>' + (top > 1 ? '1–' + top : '1') + '</b> · '
+    var kn = /^Колёсико/.test(keyName) ? 'колёсико' : keyName, top = items.length;
+    if (byRelease() && kn) E('hint').innerHTML = 'Наведите и отпустите <b>' + esc(kn) + '</b> или нажмите <b>' + LOOK.keys(top) + '</b> <span style="white-space:nowrap">· <b>ПКМ</b> — отмена</span>';
+    else E('hint').innerHTML = '<b>Щёлкните</b> или нажмите <b>' + LOOK.keys(top) + '</b> · '
       + (!kn ? '' : cfg.mode === 'hold' ? 'отпустите <b>' + esc(kn) + '</b> или ' : '<b>' + esc(kn) + '</b> ещё раз или ') + '<b>ПКМ</b> — закрыть';
   }
 
@@ -241,22 +282,24 @@
     if (small || /arc|bar|list/.test(cfg.view)) camRoom();
   }
   setInterval(function () { if (isOpen && cam) paintTimers(); }, 500);
-  if (api.onScene) api.onScene(function (d) { if (isOpen) { setCam(d); paint(); } });
+  if (api.onScene) api.onScene(function (d) { if (isOpen) { var was = !!cam; setCam(d); paint(); if (was !== !!cam && !PAD.on() && !PAD.busy()) PAD.strip(); } });
 
   function choose(i) {
     if (i === sel) return;
     sel = i; paint();
+    NOTES.sel(i != null && items[i].id === 'notes');
   }
   function run(i) {
     var it = items[i];
     if (!it || it.off) return false;
+    if (it.id === 'notes' && NOTES.count()) { choose(i); held = false; NOTES.stay(); if (api.aim) api.aim(); return true; }   // заметки: выбирают уже их
     close(true, it.id);
     return true;
   }
   // Закрыть один раз: второй щелчок или клавиша, пришедшие в ту же долю секунды, ничего не шлют
   function close(go, id) {
     if (!isOpen) return;
-    isOpen = false; held = false;
+    isOpen = false; held = false; PAD.hide(); NOTES.hide();
     document.body.classList.remove('open');
     if (go && api.run) api.run(id); else if (api.close) api.close();
   }
@@ -266,8 +309,9 @@
   // день): отпустили на действии — выполнить, в середине — закрыть. Передумали — правая кнопка мыши, у всех видов (решение автора). Щелчка нет, фокус у игры не берётся — персонаж бежит дальше
   function byRelease() { return cfg.mode === 'hold' && cfg.pick === 'release'; }
   function release(mouse) {
-    if (!held && !mouse) return;
+    if (PAD.on() || document.body.classList.contains('stick') || (!held && !mouse)) return;   // вводят текст — клавишу или колёсико можно отпустить
     held = false;
+    if (byRelease() && (NOTES.release() || (lastAt && PAD.hit(lastAt.x, lastAt.y)))) return;
     if (byRelease() && sel != null && run(sel)) return;
     if (cfg.mode === 'hold') close(false);
   }
@@ -275,6 +319,15 @@
   // Сцена — как в макете: на большом экране крупнее (до 1,5), на маленьком (900×480, 1366×768 при 150 %) — меньше
   // целиком. Середина кольца — на середине экрана или у курсора (настройка), но круг целиком на экране
   var scale = 1, mx = 0, my = 0, cur = null, small = false, READ = 0.75;   // READ — надписи у XS и S не мельче, чем при круге 0,75
+  var NOTES = window.SelectorNotes({ el: E, esc: esc, again: function (x, y) { moveTo(x, y); }, at: at, blind: byRelease,
+    geo: function () { return { view: cfg.view, size: cfg.size, n: items.length, i: sel, x: mx, y: my, scale: scale }; },
+    pick: function (n) { if (!isOpen) return; isOpen = false; held = false; NOTES.hide(); document.body.classList.remove('open'); if (api.note) api.note(n); } });
+  var PAD = window.SelectorPad({ api: api, el: E, esc: esc, cfg: function () { return cfg; }, close: function () { close(false); }, write: write, key: function () { return LOOK.writeKey(cfg, keyName).label; },
+    busy: function () {   // что занято Селектором: кружки, Bodycam, надписи
+      return [].slice.call(document.querySelectorAll('.seg span,.v-edge .nm,#cam,#text,#hint')).filter(function (e) { return e.offsetParent !== null; }).map(function (e) { return e.getBoundingClientRect(); });
+    } });
+  function write() { held = false; lastTouch = Date.now(); PAD.open(); }
+  E('pf').insertAdjacentHTML('afterbegin', icon('pad'));
   var VIEW = window.SelectorViews({ cfg: function () { return cfg; }, items: function () { return items; }, el: E, esc: esc });   // дуга, полоса, список, край, сектора
   // карточка Bodycam над маленьким кругом: крупно, но не выше места над ним
   function camRoom() {
@@ -313,7 +366,7 @@
     var t = small ? Math.max(1, READ / scale) : 1;
     document.body.style.setProperty('--t', t);
     ['xs', 's'].forEach(function (k) { document.body.classList.toggle(k, ringish && cfg.size === k); });
-    document.body.classList.toggle('small', small);
+    document.body.classList.toggle('small', small); document.body.classList.toggle('many', items.length > 8);
     mx = w / 2; my = h / 2;
     if (!ringish) fitView(w, h);
     else if (cfg.at === 'cursor' && cur) {
@@ -325,7 +378,7 @@
     E('wrap').style.transform = 'scale(' + scale.toFixed(3) + ')';
     if (cam && (small || /arc|bar|list/.test(vw))) camRoom();
   }
-  window.addEventListener('resize', fit);
+  window.addEventListener('resize', function () { fit(); if (isOpen && !PAD.on()) PAD.strip(); });
   window.__selectorScale = function () { return scale; };   // для test/selector_test.js
   window.__selectorState = function () { return { held: held, open: isOpen, sel: sel, key: keyName }; };
 
@@ -335,13 +388,18 @@
     document.body.style.setProperty('--alpha', cfg.alpha / 100);
     var sk = LOOK.skin(cfg), css = { idle: sk.bg, fg: sk.ink, sel: sk.sel, selink: sk.selInk, off: sk.off, offink: sk.offInk, offon: sk.offOn };   // цвета — от фона позади значков
     Object.keys(css).forEach(function (k) { document.body.style.setProperty('--' + k, css[k]); });
-    items = (p && p.items) || []; keyName = (p && p.key) || '';
-    sel = null; held = true; start = null; moved = false; aimed = false; isOpen = true; lastTouch = lastPress = Date.now();
+    PAD.hide(); NOTES.reset();
+    items = (p && p.items) || []; items.forEach(function (it) {
+      if (it.id === 'notes') { NOTES.load(it.open); if (NOTES.count()) it.sub = byRelease() ? 'мышь вверх или вниз — выбрать' : 'выберите заметку'; }
+    }); keyName = (p && p.key) || '';
+    sel = null; held = true; start = null; lastAt = null; moved = false; aimed = false; isOpen = true; lastTouch = lastPress = Date.now();
     document.body.classList.remove('open');
     setCam(p && p.scene);
     fit();
     VIEW.build(hue); VIEW.dots(cam);
     build();
+    var still = document.body.classList.contains('noanim');   // места — без анимации появления
+    document.body.classList.add('noanim'); PAD.strip(); document.body.classList.toggle('noanim', still);
     void document.body.offsetWidth;   // анимация появления — заново на каждое открытие
     document.body.classList.add('open');
     // круг нарисован — окно можно делать видимым (system/selector.js держит его прозрачным до этого сигнала)
@@ -367,9 +425,13 @@
   function keyDown(k) {
     var n = items.length, key = k.key || '', code = k.code || '';
     if (key === 'Escape') { close(false); return; }
+    if (PAD.on()) return;   // печатают
+    var wk = LOOK.writeKey(cfg, keyName).id;   // write — пришла мимо окна (main.js)
+    if (key === 'write' || (cfg.pad && (wk === 'tab' ? key === 'Tab' : wk === 'space' ? key === ' ' : key === 'Enter' && k.ctrl))) { if (cfg.pad && !k.repeat) write(); return; }
+    if (!k.repeat) { var nd = /^(?:Digit|Numpad)([1-9])$/.exec(code); if (NOTES.key(key, nd ? +nd[1] - 1 : null)) return; }
     if (k.repeat || (keyName && keyHit(k))) return;   // сама клавиша селектора и автоповтор — не выбор
-    var num = /^Digit([1-9])$/.exec(code) || /^Numpad([1-9])$/.exec(code);
-    if (num) { var i = +num[1] - 1; if (i < n) { if (!run(i)) choose(i); } return; }
+    var num = /^(?:Digit|Numpad)([0-9])$/.exec(code);
+    if (num) { var i = (+num[1] || 10) - 1; if (i < n) { if (!run(i)) choose(i); } return; }
     if (key === 'Enter' || key === ' ') { if (sel != null) run(sel); return; }
     if (key === 'ArrowRight' || key === 'ArrowDown') { choose(sel == null ? 0 : (sel + 1) % n); return; }
     if (key === 'ArrowLeft' || key === 'ArrowUp') { choose(sel == null ? n - 1 : (sel + n - 1) % n); return; }
@@ -399,14 +461,15 @@
   }
   // Курсор стоит, где его оставила игра: пока мышь не сдвинули, ничего не выбрано
   function moveTo(cx, cy) {
-    if (!isOpen) return;
+    if (!isOpen || PAD.on() || PAD.busy()) return;
     if (!start) { start = { x: cx, y: cy }; return; }
     if (!moved && Math.abs(cx - start.x) + Math.abs(cy - start.y) < 6) return;
-    var first = !moved; moved = true;
-    var i = at(cx, cy);
+    if (NOTES.move(cx, cy)) return;
+    var first = !moved; moved = true; lastAt = { x: cx, y: cy };
+    var strip = PAD.over(cx, cy), i = strip ? null : at(cx, cy);
     if (first && i == null) paint();
     choose(i);
-    if (i != null && !aimed && !byRelease()) { aimed = true; if (api.aim) api.aim(); }   // сейчас щёлкнут — окну пора вперёд игры
+    if ((i != null || strip) && !aimed && !byRelease()) { aimed = true; if (api.aim) api.aim(); }   // сейчас щёлкнут — окну пора вперёд игры
   }
   // действие под точкой: вся доля экрана в его сторону — попадать в сам кружок не нужно (24.12.2026, просьба автора); середина — ничего
   function at(cx, cy) {
@@ -420,6 +483,8 @@
   function click(x, y) {
     if (!isOpen) return;
     lastTouch = Date.now();
+    if (PAD.on()) { PAD.click(x, y); return; }
+    if (NOTES.click(x, y) || PAD.hit(x, y)) return;
     var i = at(x, y);
     if (i == null) { close(false); return; }
     choose(i); run(i);
@@ -438,8 +503,8 @@
   var lastTouch = 0, IDLE = 15000;
   window.__selectorIdle = function (ms) { IDLE = ms; };   // для test/selector_test.js
   function touched() { lastTouch = Date.now(); }
-  ['mousemove', 'mousedown', 'wheel'].forEach(function (n) { window.addEventListener(n, touched, true); });
-  setInterval(function () { if (isOpen && Date.now() - lastTouch > IDLE) close(false); }, 250);
+  ['mousemove', 'mousedown', 'wheel', 'keydown'].forEach(function (n) { window.addEventListener(n, touched, true); });
+  setInterval(function () { if (isOpen && Date.now() - lastTouch > (PAD.on() ? Math.max(IDLE, 60000) : IDLE)) close(false); }, 250);
   window.addEventListener('contextmenu', function (e) { e.preventDefault(); });
   window.addEventListener('dragover', function (e) { e.preventDefault(); });
   window.addEventListener('drop', function (e) { e.preventDefault(); });

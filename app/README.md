@@ -61,6 +61,9 @@ npm run dist       # собрать dist/Protocol.exe (portable, один фай
 | `windows/ai-overlay.html` | быстрый ИИ поверх игры (Alt+Q) |
 | `windows/selector.html`, `windows/selector_views.js`, `ui/selector_look.js`, `system/selector.js` | Селектор поверх игры: окно, шесть видов, действия и оформление, поведение |
 | `mouse/`, `system/mouse_hold.js`, `system/ptt.js` | помощники на C#: колёсико мыши для Селектора (`protocol_mouse.cs`) и рация, макросы, отпускание клавиши (`protocol_ptt.cs`). `.exe` собираются сами компилятором .NET Framework, который есть в Windows (`tools/build-mouse.js`) |
+| `windows/selector_pad.js`, `windows/selector_notes.js` | ввод имени и статика прямо в Селекторе (Tab) и «Мои заметки» |
+| `system/net_gate.js` | «Полная приватность»: ни одного соединения наружу |
+| `system/soft_show.js` | окна поверх игры появляются без мигания |
 | `system/macro.js`, `system/clip_keep.js` | макросы: строки в чат игры; буфер обмена возвращается как был |
 | `windows/scene-overlay.html`, `windows/scene-cue.html`, `ui/scene_cue.js` | Bodycam поверх игры: окно (по настройке) и строка-подсказка |
 | `bodycam/voice_brain.js`, `bodycam/voice_procedure.js` | разбор сцены задержания: этапы, права, сроки, вопросы адвоката — по процессуальному кодексу сервера |
@@ -140,6 +143,8 @@ npm run test:mouse       # помощник колёсика мыши
 npm run test:macro       # макросы в чат
 npm run test:lawtext     # закон ↔ текст; test:lawedits — раздел «Мои правки» (Electron)
 npm run test:wipe        # копия данных и оба сброса (Electron)
+npm run test:privacy     # «Полная приватность» и выключатели сети (Electron)
+npm run test:pad         # ввод текста в Селекторе; test:selnotes — «Мои заметки» (Electron)
 npm run test:persona     # Voice (Electron); test:persona-mic, test:persona-lines, test:ptt — микрофон, разговор, рация
 npm run test:voicesetup  # папка моделей, скачивание, перенос (Electron)
 npm test                 # качество поиска статей: эталонные наборы и все 19 серверов
@@ -168,6 +173,7 @@ GPL это разрешает. Чтобы ваша сборка не путал�
 | Шрифты Manrope и Unbounded (`windows/fonts/`) | SIL OFL 1.1, тексты рядом |
 | Silero TTS — «Быстрый» голос Voice (скачивается по кнопке; образцы `ui/voices/fast_*.ogg`) | CC BY-NC-SA 4.0: **только некоммерческое использование** |
 | Qwen3-TTS — «Живой» голос Voice (скачивается по кнопке; образцы `ui/voices/live_*.ogg`) | Apache-2.0 |
+| qwentts.cpp — программа, на которой работает «Живой» (скачивается вместе с ним) | MIT |
 
 Модели в репозитории не лежат. Если ваша сборка коммерческая, уберите «Быстрый» голос.
 

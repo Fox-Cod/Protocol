@@ -9,7 +9,7 @@
  * сценария он не принимает. Инструменты — те же, что у electron-builder (7za, makensis,
  * плагин Nsis7z), берутся его же функциями (при нужде докачиваются в его кэш).
  *
- * Ключ папки кэша — версия + отпечаток app.asar и Protocol.exe: новая сборка — новая
+ * Ключ папки кэша — версия + отпечаток app.asar, Protocol.exe, службы и помощников: новая сборка — новая
  * папка, даже с той же версией. В архив кладётся список файлов (.files) — по нему
  * обёртка проверяет, что Windows не стёрла часть распаковки.
  */
@@ -34,6 +34,12 @@ function cacheKey(app, version) {
 	const h = crypto.createHash('sha256');
 	h.update(fs.readFileSync(path.join(app, 'resources', 'app.asar')));
 	h.update(fs.readFileSync(path.join(app, 'Protocol.exe')));
+	// служба распознавания и помощники лежат рядом с app.asar: без них сборка той же версии, где менялись только они,
+	// запускалась бы из прежней распаковки — со старым кодом (25.12.2026)
+	for (const dir of ['voice', 'mouse']) {
+		const d = path.join(app, 'resources', dir);
+		if (fs.existsSync(d)) for (const f of listFiles(d).sort()) h.update(f).update(fs.readFileSync(path.join(d, f)));
+	}
 	return version + '-' + h.digest('hex').slice(0, 10);
 }
 

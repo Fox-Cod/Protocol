@@ -50,6 +50,26 @@ if hasattr(sys.stdout, 'reconfigure'):
 # на каждый поток процессора — почти 500 МБ впустую: тяжёлую математику считает
 # onnxruntime, а здесь — пара умножений. Ставить до первого import numpy.
 os.environ.setdefault('OPENBLAS_NUM_THREADS', '1')
+# «Полная приватность» Protocol: службе в сеть нельзя (скачать недостающую модель). Меняется и на ходу — POST /net
+NET_OFF = [os.environ.get('PROTOCOL_NET_OFF') == '1']
+
+
+def net_off(on):
+    NET_OFF[0] = bool(on)
+    os.environ['HF_HUB_OFFLINE'] = '1' if on else '0'
+    hc = sys.modules.get('huggingface_hub.constants')   # читает окружение один раз, при загрузке
+    if hc is not None:
+        hc.HF_HUB_OFFLINE = bool(on)
+
+
+def ort_quiet(rt):
+    """Сборка onnxruntime от Microsoft для Windows пишет телеметрию в журнал Windows — выключить."""
+    try:
+        rt.disable_telemetry_events()
+    except Exception:
+        pass
+
+
 
 SR = 16000
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -1050,6 +1070,7 @@ def load_gigaam(path):
     (запуск из исходников) onnx_asr скачает модель в кэш huggingface сам."""
     import onnx_asr
     import onnxruntime as rt
+    ort_quiet(rt)
     so = rt.SessionOptions()
     so.intra_op_num_threads = GIGAAM_THREADS
     so.inter_op_num_threads = 1
@@ -1158,6 +1179,7 @@ class Turns:
         self.net = None
         try:
             import onnxruntime as ort
+            ort_quiet(ort)
             o = ort.SessionOptions()
             o.intra_op_num_threads = 1
             self.net = ort.InferenceSession(self.FILE, o, providers=['CPUExecutionProvider'])
@@ -1355,6 +1377,9 @@ SPK_URL = ('https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-reco
 def ensure_spk_model(log):
     if os.path.exists(SPK_MODEL):
         return True
+    if NET_OFF[0]:
+        log('модели голосов нет, а скачать её не даёт «Приватность и сеть» — голоса различаться не будут')
+        return False
     try:
         import urllib.request
         os.makedirs(os.path.dirname(SPK_MODEL), exist_ok=True)
@@ -2185,9 +2210,10 @@ class Voicer:
             import torch
             torch.set_num_threads(2)   # игре — остальное
             import warnings
-            with warnings.catch_warnings():   # код модели пишет предупреждения о своих же регулярках
+            # файл открывает Python, а не torch: русские буквы в пути (C:\Users\Иван) torch не читает — «No such file» (25.12.2026)
+            with warnings.catch_warnings(), open(TTS_MODEL, 'rb') as f:   # код модели пишет предупреждения о своих же регулярках
                 warnings.simplefilter('ignore')
-                m = torch.package.PackageImporter(TTS_MODEL).load_pickle('tts_models', 'model')
+                m = torch.package.PackageImporter(f).load_pickle('tts_models', 'model')
             m.to(torch.device('cpu'))
             self.model = m
         return self.model
@@ -2224,53 +2250,59 @@ class Voicer:
         return pcm, len(pcm) / 2 / TTS_SR
 
 
-# «Живой» голос (22.12.2026): Qwen3-TTS на видеокарте, Apache-2.0. Две модели одной папки:
-#   VoiceDesign (models/live) — создаёт голос по описанию словами; от фразы к фразе звучит разными
-#     людьми (сходство отпечатков 0,39–0,62), поэтому им делается только образец — один раз;
-#   Base (models/live/base) — говорит каждую фразу голосом образца, по его отпечатку (x-vector):
-#     сходство 0,80–0,86, разборчивость GigaAM 1,00 (замер 22.12.2026, scratchpad сессии).
-# Описание эмоции Base не даётся — голос уплывает (0,83 → 0,32–0,47); подачу задаёт сам текст.
-# В памяти — одна модель за раз (по ~4 ГБ видеопамяти). torchaudio и sox заменены заглушками:
-# их ждёт только 25-герцовый токенизатор, а torchaudio под torch 2.16 не выпущен.
+# «Живой» голос: Qwen3-TTS (Apache-2.0). До 24.12.2026 его запускал PyTorch (torch с CUDA, ~10 ГБ скачать, ~4,5 ГБ
+# видеопамяти, 5 с на фразу, только NVIDIA). Теперь — готовая программа qwentts.cpp (C++/GGML, MIT) рядом с моделями:
+# Vulkan на любой видеокарте, без неё — процессор; 2,7 ГБ скачать, ~2,9 ГБ видеопамяти, фраза ~0,5 с. Модели те же, сжатые
+# до 4 бит; автор разницы на слух не нашёл. Две модели:
+#   design-q4 (VoiceDesign) — создаёт голос по описанию словами; от фразы к фразе звучит разными людьми,
+#     поэтому им делается только образец — один раз;
+#   base-q4 (Base) — говорит каждую фразу голосом образца, по его отпечатку (x-vector: ref_text не давать,
+#     с ним модель копирует интонацию образца).
+# Описание эмоции Base не даётся — голос уплывает; подачу задаёт сам текст. В памяти — одна модель за раз.
 LIVE_DIR = os.environ.get('PROTOCOL_LIVE_MODEL') or os.path.join(HERE, 'models', 'live')
 LIVE_SR = 24000
 LIVE_PIECE = 220        # знаков на кусок: длинный кусок модель читает хуже
-LIVE_BATCH = 4          # кусков за один проход видеокарты
 LIVE_REF_MAX = 15.0     # секунд образца — больше отпечатку не нужно
 LIVE_DESIGN_MAX = 400   # знаков в описании голоса
-
-
-def _live_stubs():
-    import types
-    import importlib.machinery
-
-    def stub(n):
-        if n in sys.modules:
-            return
-        m = types.ModuleType(n)
-        m.__spec__ = importlib.machinery.ModuleSpec(n, None)
-
-        def ga(a):
-            if a.startswith('__'):
-                raise AttributeError(a)
-            return lambda *x, **k: None
-        m.__getattr__ = ga
-        sys.modules[n] = m
-    for n in ('torchaudio', 'torchaudio.compliance', 'torchaudio.compliance.kaldi', 'sox'):
-        stub(n)
-    sys.modules['torchaudio'].compliance = sys.modules['torchaudio.compliance']
-    sys.modules['torchaudio.compliance'].kaldi = sys.modules['torchaudio.compliance.kaldi']
+LIVE_GPU_MB = 2500      # меньше свободно на видеокарте — фраза готовится на процессоре
+LIVE_CODEC = 'codec-q8.gguf'
+LIVE_TALKER = {'base': 'base-q4.gguf', 'design': 'design-q4.gguf'}
+LIVE_ZIP = 'engine.zip'
+LIVE_EXE = 'tts-server.exe'
 
 
 def live_files(kind):
-    """Папка модели и её главные файлы: 'design' — VoiceDesign, 'base' — Base."""
-    d = LIVE_DIR if kind == 'design' else os.path.join(LIVE_DIR, 'base')
-    return d, [os.path.join(d, 'config.json'), os.path.join(d, 'model.safetensors'),
-               os.path.join(LIVE_DIR, 'speech_tokenizer', 'model.safetensors')]
+    return [os.path.join(LIVE_DIR, f) for f in (LIVE_ZIP, LIVE_CODEC, LIVE_TALKER['design' if kind == 'design' else 'base'])]
 
 
 def live_ready(kind='base'):
-    return all(os.path.exists(f) for f in live_files(kind)[1])
+    return all(os.path.exists(f) for f in live_files(kind))
+
+
+def live_engine():
+    """Программа из engine.zip → путь к .exe. Распаковывается один раз; пропал или обрезан файл (антивирус) — заново."""
+    import zipfile
+    d = os.path.join(LIVE_DIR, 'engine')
+    try:
+        with zipfile.ZipFile(os.path.join(LIVE_DIR, LIVE_ZIP)) as z:
+            for i in z.infolist():
+                p = os.path.join(d, i.filename)
+                if i.is_dir() or (os.path.isfile(p) and os.path.getsize(p) == i.file_size):
+                    continue
+                z.extract(i, d)
+    except (OSError, zipfile.BadZipFile) as e:
+        raise RuntimeError('программа «Живого» голоса не распаковалась: ' + str(e)[:120])
+    return os.path.join(d, LIVE_EXE)
+
+
+def live_device(text):
+    """Ответ «--list-devices» → на чём говорить: отдельная видеокарта с местом под модель, иначе процессор.
+    Встроенная графика не берётся: на ней фраза готовится дольше, чем на процессоре (замер 24.12.2026: 10,7 с против 4,3)."""
+    best = ('CPU', 0)
+    for m in _re.finditer(r'^\s*(\S+)\s+gpu\s+(\d+)\s*/\s*\d+\s*MiB', text or '', _re.M):
+        if int(m.group(2)) >= LIVE_GPU_MB and int(m.group(2)) > best[1]:
+            best = (m.group(1), int(m.group(2)))
+    return best[0]
 
 
 def upsample2(x):
@@ -2291,139 +2323,209 @@ def read_ref(path):
     return a, sr
 
 
-def trim_ram():
-    """Отдать Windows память, которой служба сейчас не пользуется: после загрузки «Живого» в ОЗУ оставались черновики
-    весов и библиотеки (24.12.2026, просьба автора: «не у всех мощный ПК»). Понадобится — вернётся сама."""
-    import gc
-    gc.collect()
+def tie_child(proc):
+    """Программа закрывается вместе со службой, даже снятой через «Диспетчер задач»: иначе держала бы видеопамять дальше.
+    Ссылку на «задание» Windows вернуть — пока она жива, жива и программа."""
     try:
         import ctypes
-        k = ctypes.windll.kernel32
-        k.GetCurrentProcess.restype = ctypes.c_void_p
-        ctypes.windll.psapi.EmptyWorkingSet(ctypes.c_void_p(k.GetCurrentProcess()))
+        from ctypes import wintypes as w
+
+        class Basic(ctypes.Structure):
+            _fields_ = [('a', ctypes.c_int64), ('b', ctypes.c_int64), ('flags', w.DWORD), ('c', ctypes.c_size_t), ('d', ctypes.c_size_t),
+                        ('e', w.DWORD), ('f', ctypes.c_size_t), ('g', w.DWORD), ('h', w.DWORD)]
+
+        class Ext(ctypes.Structure):
+            _fields_ = [('basic', Basic), ('io', ctypes.c_uint64 * 6), ('m', ctypes.c_size_t * 4)]
+        k = ctypes.WinDLL('kernel32', use_last_error=True)
+        k.CreateJobObjectW.restype = w.HANDLE
+        k.CreateJobObjectW.argtypes = [ctypes.c_void_p, w.LPCWSTR]
+        k.SetInformationJobObject.argtypes = [w.HANDLE, ctypes.c_int, ctypes.c_void_p, w.DWORD]
+        k.AssignProcessToJobObject.argtypes = [w.HANDLE, w.HANDLE]
+        job = k.CreateJobObjectW(None, None)
+        info = Ext()
+        info.basic.flags = 0x2000                     # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        if job and k.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info)) and k.AssignProcessToJobObject(job, int(proc._handle)):
+            return job
+    except Exception:
+        pass
+    return None
+
+
+def close_job(job):
+    if job:
+        try:
+            import ctypes
+            ctypes.windll.kernel32.CloseHandle(ctypes.c_void_p(job))
+        except Exception:
+            pass
+
+
+def trim_ram(handle=None):
+    """Отдать Windows память, которая сейчас не нужна: после загрузки модели на видеокарту её файл ещё числится за
+    программой (~2,7 ГБ). Понадобится — вернётся сама."""
+    try:
+        import ctypes
+        ctypes.windll.psapi.EmptyWorkingSet(ctypes.c_void_p(int(handle)))
     except Exception:
         pass
 
 
-def _oom(e):
-    return 'OutOfMemory' in type(e).__name__ or 'out of memory' in str(e).lower()
-
-
-def gpu_words(fn):
-    """Видеопамяти не хватило (рядом игра) — модель выгрузить и сказать словами, что делать."""
-    def call(self, *a, **k):
-        try:
-            return fn(self, *a, **k)
-        except Exception as e:
-            if not _oom(e):
-                raise
-        # вне except: у исключения — ссылки на тензоры, с ними память не освободилась бы
-        self.drop(True)
-        raise RuntimeError('видеокарте не хватило памяти для «Живого» голоса — её занимает игра. Снизьте качество текстур '
-                           'в игре или говорите «Быстрым»')
-    return call
-
-
 class LiveVoicer:
+    START_SEC = 90          # первый запуск на видеокарте собирает шейдеры — до десятков секунд
+
     def __init__(self):
-        self.model = None
+        self.model = None          # запущенная программа (Popen)
         self.kind = ''
-        self.device = ''
-        self.prompts = {}          # путь образца → (время изменения, отпечаток)
+        self.device = ''           # 'gpu' | 'cpu'
+        self.dev = ''              # имя устройства у программы: Vulkan0, CPU
+        self.port = 0
+        self.voices = {}           # путь образца → (время изменения, имя голоса)
+        self.job = None
         self.lock = threading.Lock()
 
-    def _unload(self, force=False):
-        if self.model is None and not force:
-            return
-        self.model, self.kind, self.prompts = None, '', {}
-        import gc
-        gc.collect()
-        try:
-            import torch
-            if torch.cuda.is_available():
-                torch.cuda.empty_cache()
-        except Exception:
-            pass
-        trim_ram()
+    def _unload(self):
+        p, self.model, self.kind, self.voices = self.model, None, '', {}
+        if p is not None:
+            try:
+                p.kill()
+                p.wait(10)
+            except Exception:
+                pass
+        close_job(self.job)
+        self.job = None
 
-    def drop(self, force=False):
+    def drop(self):
         with self.lock:
-            self._unload(force)
+            self._unload()
 
-    def _load(self, kind):
-        if self.kind == kind and self.model is not None:
-            return self.model
+    def _alive(self):
+        return self.model is not None and self.model.poll() is None
+
+    def _env(self):
+        # Без этого Windows иногда кладёт ~1 ГБ модели в обычную память: видеокарта читает её через шину, и каждая фраза
+        # до перезапуска готовится в 5–10 раз дольше (замер 24.12.2026: 7 запусков из 7 против 0 из 6)
+        return dict(os.environ, GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM='1')
+
+    def _pick(self, exe):
+        want = os.environ.get('PROTOCOL_LIVE_DEVICE')
+        if want:
+            return want
+        import subprocess
+        try:
+            r = subprocess.run([exe, '--list-devices'], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                               timeout=30, creationflags=0x08000000, env=self._env(), cwd=os.path.dirname(exe))
+            return live_device(r.stdout.decode('utf-8', 'replace'))
+        except Exception:
+            return 'CPU'
+
+    def _spawn(self, exe, kind, dev):
+        import subprocess
+        import socket
+        import urllib.request
+        with socket.socket() as s:
+            s.bind(('127.0.0.1', 0))
+            self.port = s.getsockname()[1]
+        # пути — от папки программы, без имени пользователя: русские буквы в них (C:\Users\Иван) она не читает (25.12.2026)
+        f = [os.path.relpath(x, os.path.dirname(exe)) for x in live_files(kind)]
+        # вывод программы не читается и не хранится: в нём может оказаться текст фразы
+        p = subprocess.Popen([exe, '--model', f[2], '--codec', f[1], '--device', dev, '--host', '127.0.0.1', '--port', str(self.port),
+                              '--lang', 'Russian'], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             creationflags=0x08000000, env=self._env(), cwd=os.path.dirname(exe))
+        self.model, self.job, self.voices = p, tie_child(p), {}
+        end = time.time() + self.START_SEC
+        while p.poll() is None and time.time() < end:
+            try:
+                urllib.request.urlopen('http://127.0.0.1:%d/health' % self.port, timeout=2).read()
+                self.kind, self.dev, self.device = kind, dev, 'cpu' if dev == 'CPU' else 'gpu'
+                return True
+            except Exception:
+                time.sleep(0.05)
+        self._unload()
+        return False
+
+    def _load(self, kind, cpu=False):
+        if self.kind == kind and self._alive() and not (cpu and self.device != 'cpu'):
+            return
         if not live_ready(kind):
             raise RuntimeError('«Живой» голос не установлен целиком — раздел Voice')
         self._unload()
-        os.environ['HF_HUB_OFFLINE'] = '1'
-        os.environ['TRANSFORMERS_OFFLINE'] = '1'
-        _live_stubs()
-        import torch
-        from qwen_tts import Qwen3TTSModel
-        import qwen_tts.core.models.modeling_qwen3_tts as qm
-        # speech_tokenizer у обеих моделей один — лежит только у VoiceDesign
-        if not getattr(qm, '_protocol_st', False):
-            orig = qm.cached_file
+        exe = live_engine()
+        dev = 'CPU' if cpu else self._pick(exe)
+        if not self._spawn(exe, kind, dev) and (dev == 'CPU' or not self._spawn(exe, kind, 'CPU')):
+            raise RuntimeError('«Живой» голос не запустился — удалите его в разделе Voice и скачайте снова')
 
-            def cached(repo, name, *a, **k):
-                if str(name).startswith('speech_tokenizer/') and not os.path.exists(os.path.join(str(repo), name)):
-                    return os.path.join(LIVE_DIR, *str(name).split('/'))
-                return orig(repo, name, *a, **k)
-            qm.cached_file = cached
-            qm._protocol_st = True
-        cuda = torch.cuda.is_available()
-        if not cuda:
-            torch.set_num_threads(max(2, (os.cpu_count() or 4) // 2))
-        kw = dict(device_map='cuda:0', dtype=torch.bfloat16) if cuda else dict(device_map='cpu', dtype=torch.float32)
-        self.model = Qwen3TTSModel.from_pretrained(live_files(kind)[0], attn_implementation='sdpa', **kw)
-        self.kind, self.device = kind, 'cuda' if cuda else 'cpu'
-        if cuda:
-            trim_ram()
-        return self.model
+    def _post(self, path, body):
+        import urllib.request
+        import urllib.error
+        r = urllib.request.Request('http://127.0.0.1:%d%s' % (self.port, path), json.dumps(body).encode('utf-8'), {'Content-Type': 'application/json'})
+        try:
+            with urllib.request.urlopen(r, timeout=300) as a:
+                return a.read()
+        except urllib.error.HTTPError as e:
+            raise RuntimeError('«Живой» голос: ' + e.read().decode('utf-8', 'replace')[:160])
 
     def warm(self, kind='base'):
         with self.lock:
             self._load(kind)
 
-    def _prompt(self, ref):
+    def _voice(self, ref):
         st = os.stat(ref)
-        key = ref
-        got = self.prompts.get(key)
+        got = self.voices.get(ref)
         if got and got[0] == st.st_mtime:
             return got[1]
+        import base64
         a, sr = read_ref(ref)
-        pr = self.model.create_voice_clone_prompt(ref_audio=(a, sr), x_vector_only_mode=True)
-        if len(self.prompts) > 16:
-            self.prompts.clear()
-        self.prompts[key] = (st.st_mtime, pr)
-        return pr
+        name = 'v%d' % (len(self.voices) + 1) if not got else got[1]
+        pcm = (np.clip(a, -1, 1) * 32767).astype('<i2').tobytes()
+        self._post('/v1/audio/voices', {'name': name, 'wav_b64': base64.b64encode(wav_bytes(pcm, sr)).decode('ascii')})
+        self.voices[ref] = (st.st_mtime, name)
+        return name
 
-    @gpu_words
+    def _speak(self, text, seed, **k):
+        """Один кусок → float32 24 кГц. Предел длины — с запасом от текста: сбившись, модель тянула бы звук минутами."""
+        b = self._post('/v1/audio/speech', dict({'input': text, 'language': 'Russian', 'response_format': 'pcm', 'seed': seed,
+                                                 'max_new_tokens': min(2048, 60 + 4 * len(text))}, **k))
+        return np.frombuffer(b[:len(b) // 2 * 2], dtype='<i2').astype(np.float32) / 32767
+
+    def _run(self, kind, fn):
+        """fn на загруженной модели. Программа упала (видеопамять заняла игра, сбросился драйвер) — ещё раз на процессоре."""
+        with self.lock:
+            self._load(kind)
+            try:
+                out = fn()
+                if out and all(len(x) for x in out):
+                    return out
+            except ValueError:
+                raise
+            except Exception:
+                if self._alive() and self.device == 'cpu':
+                    raise
+            self._unload()
+            self._load(kind, cpu=True)
+            out = fn()
+            if not out or not all(len(x) for x in out):
+                raise RuntimeError('«Живой» голос не прочитал фразу — попробуйте другими словами')
+            return out
+
+    def _after(self):
+        if self.device == 'gpu' and self._alive():
+            trim_ram(self.model._handle)
+
     def say(self, text, ref):
         """Фраза голосом образца ref → int16 моно 48 кГц (bytes) и длительность, с."""
+        import zlib
         t = tts_text(str(text or '')[:TTS_MAX])
         pieces = tts_pieces(t, LIVE_PIECE)
         if not pieces:
             raise ValueError('нечего озвучивать')
         if not ref or not os.path.isfile(ref):
             raise ValueError('нет образца голоса')
-        import torch
-        import zlib
-        with self.lock:
-            m = self._load('base')
-            pr = self._prompt(ref)
-            # одна и та же фраза — одна и та же озвучка
-            torch.manual_seed(zlib.crc32(t.encode('utf-8')) & 0x7fffffff)
-            out = []
-            for i in range(0, len(pieces), LIVE_BATCH):
-                b = pieces[i:i + LIVE_BATCH]
-                with torch.inference_mode():
-                    wavs, sr = m.generate_voice_clone(text=b, language=['Russian'] * len(b), voice_clone_prompt=pr * len(b))
-                out.extend(np.asarray(w, dtype=np.float32).flatten() for w in wavs)
-        return self._pcm(out, sr)
+        # одна и та же фраза — одна и та же озвучка
+        seed = zlib.crc32(t.encode('utf-8')) & 0x7fffffff
+        out = self._run('base', lambda: [self._speak(p, seed, voice=self._voice(ref)) for p in pieces])
+        self._after()
+        return self._pcm(out, LIVE_SR)
 
-    @gpu_words
     def design(self, instruct, text, seed=0):
         """Новый голос по описанию → (образец 24 кГц int16, звук 48 кГц int16, длительность)."""
         ins = ' '.join(str(instruct or '').split())[:LIVE_DESIGN_MAX]
@@ -2432,18 +2534,10 @@ class LiveVoicer:
         t = tts_text(str(text or '')[:300])
         if not _re.search(r'[А-Яа-яЁё]', t):
             raise ValueError('нечего озвучивать')
-        import torch
-        with self.lock:
-            m = self._load('design')
-            torch.manual_seed(int(seed) & 0x7fffffff)
-            with torch.inference_mode():
-                wavs, sr = m.generate_voice_design(text=t, language='Russian', instruct=ins)
-        a = np.asarray(wavs[0], dtype=np.float32).flatten()
-        peak = float(np.max(np.abs(a))) if len(a) else 0
-        if peak > 0.98:
-            a = a * (0.95 / peak)
+        a = self._run('design', lambda: [self._speak(t, int(seed) & 0x7fffffff, voice='', instructions=ins)])[0]
+        self._after()
         ref = (np.clip(a, -1, 1) * 32767).astype('<i2').tobytes()
-        pcm, sec = self._pcm([a], sr)
+        pcm, sec = self._pcm([a], LIVE_SR)
         return ref, pcm, sec
 
     @staticmethod
@@ -2542,6 +2636,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         u = urlparse(self.path)
+        if u.path == '/net':
+            net_off(self._body().get('off'))
+            return self._send({'ok': True, 'off': NET_OFF[0]})
         if u.path == '/start':
             b = self._body()
             try:
@@ -2657,7 +2754,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 # Номер договора с приложением (VOICE_API в main.js): сменились запросы — +1 в обоих местах
-API = 6
+API = 7
 
 
 def watch_parent(pid):

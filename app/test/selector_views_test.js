@@ -1,6 +1,6 @@
 /** Виды Селектора (24.12.2026): круг, сектора, дуга, полоса, список, у края — на самой странице windows/selector.html, без main.js.
  *  npm run test:selviews   Для каждого вида: мышь на значке выбирает именно его, щелчок выполняет, начальная точка мыши — ничего,
- *  всё целиком на экране (900×480 … 3440×1440, размеры XS–XL, 1–8 действий), Bodycam ни на что не налезает и не обрезан. */
+ *  всё целиком на экране (900×480 … 3440×1440, размеры XS–XL, 1–10 действий), Bodycam ни на что не налезает и не обрезан. */
 'use strict';
 const path = require('path'), os = require('os'), fs = require('fs');
 const { app, BrowserWindow, ipcMain } = require('electron');
@@ -10,9 +10,9 @@ let fails = 0; const ok = (c, w) => { if (!c) fails++; console.log((c ? '  ок 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const end = () => { console.log(fails ? 'ПРОВАЛОВ: ' + fails : 'виды Селектора: всё в порядке'); app.exit(fails ? 1 : 0); };
 process.on('unhandledRejection', (e) => { fails++; console.log('  ОШИБКА ' + (e && e.stack || e)); end(); });
-setTimeout(() => { fails++; console.log('ПРЕРВАНО'); end(); }, 100000);
+setTimeout(() => { fails++; console.log('ПРЕРВАНО'); end(); }, 170000);
 
-const NAMES = ['Protocol', 'Памятка', 'Стоп записи', 'Быстрый ИИ', 'Статья с экрана', 'Субтитры', 'Административный кодекс', 'Процессуальный кодекс'], ICON = ['main', 'memo', 'cam', 'ai', 'pick', 'subs', 'law', 'law'];
+const NAMES = ['Protocol', 'Памятка', 'Стоп записи', 'Быстрый ИИ', 'Статья с экрана', 'Субтитры', 'Административный кодекс', 'Процессуальный кодекс', 'Показать удостоверение', 'Блокнот'], ICON = ['main', 'memo', 'cam', 'ai', 'pick', 'subs', 'law', 'law', 'badge', 'pad'];
 const items = (n) => NAMES.slice(0, n).map((l, i) => ({ id: i === 2 ? 'cam' : 'x' + i, icon: ICON[i], label: l, key: i < 6 ? 'Alt+Q' : '', sub: i === 0 ? 'окно поверх игры' : '', on: i === 2 }));
 const scene = (miss) => ({ wall: Date.now(), stage: 5, stages: 9, title: 'Предъявите обвинение и назовите статьи, по которым задержан гражданин', ref: 'ПК ст.22 ч.4', dots: ['on', 'on', 'miss', 'on', 'cur', '', '', '', ''], missed: miss ? ['Основание задержания', 'Права'] : [], bad: '',
   timers: [['detention', 1860], ['lawyerWait', 40], ['lawyerAnswer', 100], ['call', -5]].map((t) => ({ id: t[0], title: 'x', minutes: 60, left: t[1] })) });
@@ -27,6 +27,10 @@ const LOOKUP = `(function(){
   var center=/v-(ring|sectors)/.test(document.body.className)&&!document.body.classList.contains('small');
   if(camOn){var parts=edge?[].filter.call(c.querySelectorAll('#cs,#cm b,#cm span'),vis):center?[].filter.call(c.children,vis):[c];parts.forEach(function(p){S.forEach(function(s){if(edge?round(R(p),s):hit(R(p),R(s)))over.push('cam/'+s.parentNode.title)});T.forEach(function(t){if(hit(R(p),text(t)))over.push('cam/'+t.id)})})}
   if(!edge)T.forEach(function(t){S.forEach(function(s){if(hit(text(t),R(s))&&!document.body.classList.contains('v-sectors'))over.push(t.id+'/'+s.parentNode.title)})});
+  if(edge&&pickOn())over.push('карточка/подсказка');
+  function pickOn(){var t=document.getElementById('text'),h=document.getElementById('hint');return vis(t)&&vis(h)&&hit(R(t),text(h))}
+  // выбранный кружок крупнее остальных: значок и цифру соседа он закрывать не должен
+  var pick=document.querySelector('.seg.sel span');if(pick)S.forEach(function(s){if(s!==pick)[].forEach.call(s.querySelectorAll('svg,em'),function(e){if(/v-(bar|list)/.test(document.body.className)?hit(R(e),R(pick)):round(R(e),pick))over.push('выбранный/'+s.parentNode.title)})});
   [].forEach.call(document.querySelectorAll('.nm'),function(e){if(vis(e)&&(e.scrollWidth>e.clientWidth+1||e.scrollHeight>e.clientHeight+2)&&!edge)over.push('обрезано: '+e.textContent)});
   if(camOn){var q=document.getElementById('cm'),z=R(c);[].forEach.call(q.children,function(e){var r=R(e);if(r.left<z.left-1||r.right>z.right+1||r.top<z.top-1||r.bottom>z.bottom+1)over.push('срок вне карточки: '+e.textContent)})}
   return {bad:bad,over:over,n:document.querySelectorAll('.seg').length,b:camOn?Math.min.apply(null,[].map.call(document.querySelectorAll('#cm b'),function(e){return R(e).height})):0,k:document.querySelectorAll('#cm b').length}})()`;
@@ -43,7 +47,7 @@ app.whenReady().then(async () => {
   const key = (code) => send('selector-key', { type: 'down', key: code, code });
 
   console.log('мышь и щелчки:');
-  for (const v of VIEWS) for (const n of [1, 3, 8]) {
+  for (const v of VIEWS) for (const n of [1, 3, 8, 10]) {
     const wrong = [];
     await open(v, n);
     const pts = await js("[].map.call(document.querySelectorAll('.seg span'),function(e){var r=e.getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2]})");
@@ -54,7 +58,7 @@ app.whenReady().then(async () => {
     did.length = 0; send('selector-click', { x: pts[n - 1][0], y: pts[n - 1][1] }); await ran();
     if (did.join() !== items(n)[n - 1].id) wrong.push('щелчок: ' + did);
     await open(v, n); did.length = 0; send('selector-click', C); await ran(); if (did.length !== 1 || did[0] !== null) wrong.push('щелчок в начальной точке: ' + did);
-    await open(v, n); did.length = 0; key('Digit' + n); await ran(); if (did.join() !== items(n)[n - 1].id) wrong.push('цифра: ' + did);
+    await open(v, n); did.length = 0; key('Digit' + n % 10); await ran(); if (did.join() !== items(n)[n - 1].id) wrong.push('цифра: ' + did);
     ok(!wrong.length, v + ', действий ' + n + (wrong.length ? ': ' + wrong.join('; ') : ''));
   }
 
@@ -80,7 +84,7 @@ app.whenReady().then(async () => {
     const real = await js('[innerWidth,innerHeight]'); if (real[0] !== W || real[1] !== H) ok(false, 'окно не того размера: ' + real);
     for (const v of VIEWS) {
       const wrong = []; let small = 99;
-      for (const size of ['auto', 'xs', 's', 'm', 'l', 'xl']) for (const n of [3, 8]) for (const cam of [0, 1, 2]) for (const sel of [null, n - 1]) {
+      for (const size of ['auto', 'xs', 's', 'm', 'l', 'xl']) for (const n of [3, 8, 10]) for (const cam of [0, 1, 2]) for (const sel of [null, n - 1]) {
         if (size !== 'auto' && (sel == null) !== (cam === 2)) continue;   // у остальных размеров — без повторов
         await open(v, n, { cam, cfg: { size } }); if (sel != null) { key('ArrowLeft'); await wait(8); }
         const r = await js(LOOKUP), tag = [size, n, cam, sel].join('/');
@@ -94,7 +98,7 @@ app.whenReady().then(async () => {
 
   console.log('у курсора, в углах экрана:');
   w.setContentSize(1920, 1080); await wait(250);
-  for (const v of VIEWS) { const wrong = []; for (const cur of [{ x: 2, y: 2 }, { x: 1917, y: 1077 }, { x: 1917, y: 2 }]) for (const cam of [0, 1]) { await open(v, 8, { cam, cur, cfg: { at: 'cursor', size: 'm' } }); const r = await js(LOOKUP); if (r.bad.length || r.over.length) wrong.push(cur.x + ',' + cur.y + '/' + cam + ' ' + r.bad.concat(r.over).join(' ')); }
+  for (const v of VIEWS) { const wrong = []; for (const cur of [{ x: 2, y: 2 }, { x: 1917, y: 1077 }, { x: 1917, y: 2 }]) for (const cam of [0, 1]) { await open(v, 10, { cam, cur, cfg: { at: 'cursor', size: 'm' } }); const r = await js(LOOKUP); if (r.bad.length || r.over.length) wrong.push(cur.x + ',' + cur.y + '/' + cam + ' ' + r.bad.concat(r.over).join(' ')); }
     ok(!wrong.length, v + (wrong.length ? ': ' + wrong.slice(0, 3).join(' | ') : '')); }
 
   console.log('фон позади значков:');

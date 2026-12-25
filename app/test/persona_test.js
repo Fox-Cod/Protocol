@@ -43,7 +43,7 @@ app.whenReady().then(async () => {
     await main.loadFile(path.join(__dirname, '..', 'lumen.html')); await wait(2500);
     const ui = (c) => main.webContents.executeJavaScript(c);
     const gone = async (q) => { for (let i = 0; i < 30 && !(await ui(`!document.querySelector('${q}')`)); i++) await wait(100); };   // на невидимом столе рисование запаздывает
-    const shot = async (name) => { if (!SHOT) return; fs.mkdirSync(SHOT, { recursive: true }); fs.writeFileSync(path.join(SHOT, name + '.png'), (await main.webContents.capturePage()).toPNG()); };
+    const shot = async (name) => { if (!SHOT) return; fs.mkdirSync(SHOT, { recursive: true }); try { fs.writeFileSync(path.join(SHOT, name + '.png'), (await main.webContents.capturePage()).toPNG()); } catch (e) { console.log('  (снимок ' + name + ' не вышел)'); } };
     const invoke = (ch, arg) => ui('window.winAPI.' + ch + '(' + (arg ? JSON.stringify(arg) : '') + ')');
 
     console.log('главный процесс (голоса не скачаны):');
@@ -52,7 +52,7 @@ app.whenReady().then(async () => {
       'состояние: не скачано, скачать ' + (st.dl / 1048576).toFixed(0) + ' МБ, голосов в списке ' + st.speakers.length + ', на диске ~' + (st.disk / 1048576).toFixed(0) + ' МБ');
     ok(/CC BY-NC-SA/.test(st.license), 'лицензия голосов видна: ' + st.license);
     const L = st.live || {};
-    ok(L.supported && !L.ready && L.lacks === 'python' && L.dl > 5 * 1073741824 && L.disk > L.dl && /Apache-2\.0/.test(L.license),
+    ok(L.supported && !L.ready && L.lacks === 'python' && L.dl > 2 * 1073741824 && L.dl < 3.5 * 1073741824 && L.disk > L.dl && /Apache-2\.0/.test(L.license),
       '«Живой»: не стоит, скачать ' + (L.dl / 1073741824).toFixed(2) + ' ГБ, на диске ~' + (L.disk / 1073741824).toFixed(1) + ' ГБ, лицензия ' + L.license);
     const say0 = await invoke('personaSay', { text: 'Проверка', speaker: 'aidar' });
     ok(say0 && !say0.ok && say0.need, 'озвучка без голосов — понятный отказ: ' + (say0 && say0.error));
@@ -117,7 +117,7 @@ app.whenReady().then(async () => {
     ok(/Это эксперимент/.test(intro) && /измениться или исчезнуть/.test(intro) && /не главная цель Protocol/.test(intro), 'первый заход — окно знакомства: эксперимент, может исчезнуть, не главная цель');
     await shot('persona-intro');
     await ui("document.querySelector('.pvi .modalbody').scrollTop = 99999; 1"); await wait(150); await shot('persona-intro-end');
-    ok(/«Быстрый» \(Silero\)/.test(intro) && /«Живой» \(Qwen3-TTS\)/.test(intro) && /4,5 ГБ видеопамяти/.test(intro) && /CABLE Output/.test(intro) && /не хранятся/.test(intro), 'в окне — обе модели, нагрузка, как в игру, что уходит в сеть');
+    ok(/«Быстрый» \(Silero\)/.test(intro) && /«Живой» \(Qwen3-TTS\)/.test(intro) && /около 3 ГБ видеопамяти/.test(intro) && /CABLE Output/.test(intro) && /не хранятся/.test(intro), 'в окне — обе модели, нагрузка, как в игру, что уходит в сеть');
     ok(await ui("/Voice/.test(document.querySelector('.pvtopbar .crumbs').textContent) && /Эксперимент/.test(document.querySelector('.pvtopbar .exp').textContent) && !document.querySelector('.pvtopbar .beta') && !!document.querySelector('.pvhero h1')"), 'заголовок страницы — Voice, «Эксперимент»');
     await ui("document.querySelector('.pvi .modalft .mbtn').click(); 1"); await gone('.pvi');
     ok(await ui("!document.querySelector('.pvi') && localStorage.getItem('lumenVoiceIntro') !== '1'"), '«Закрыть» — окно уходит, но знакомство не засчитано');
@@ -160,8 +160,10 @@ app.whenReady().then(async () => {
     ipcMain.removeHandler('persona-status');
     ipcMain.handle('persona-status', async () => Object.assign({}, st, { gpu: { nvidia: false } }));
     await ui("Array.from(document.querySelectorAll('.navitem')).filter(function(b){return /^\\s*Voice/.test(b.textContent)})[0].click(); 1"); await wait(700);
-    const warn = await ui("(function(){var w=document.querySelector('.pvopt.live .pvwarn');return w?w.textContent:''})()");
-    ok(/NVIDIA/.test(warn) && /не проверен/.test(warn) && /ошибки/.test(warn), 'без NVIDIA — предупреждение: ' + warn.slice(0, 80));
+    const warn = await ui("(function(){var w=document.querySelector('.pvopt.live .pvcap');return w?w.textContent:''})()");
+    const capCut = () => ui("(function(){var p=document.querySelector('.pvopt.live .pvcap');return p.scrollWidth-p.clientWidth})()");
+    ok((await capCut()) <= 0, 'подпись без NVIDIA помещается целиком');
+    ok(/Без NVIDIA/.test(warn) && /проверен мало/.test(warn), 'без NVIDIA — честная подпись: ' + warn.slice(0, 80));
     ok(!(await ui("!!document.querySelector('.pvopt.fast .pvwarn')")), 'у «Быстрого» предупреждения нет');
     await shot('persona-pick-nogpu');
     if (SHOT) {
@@ -186,8 +188,27 @@ app.whenReady().then(async () => {
     await ui("Array.from(document.querySelectorAll('.navitem')).filter(function(b){return /^\\s*Voice/.test(b.textContent)})[0].click(); 1"); await wait(700);
     const shortL = await ui("(function(){var b=document.querySelector('.pvopt.live .pvobtn');return b.disabled+'|'+document.querySelector('.pvopt.live .pvof').textContent+'|'+document.querySelector('.pvopt.fast .pvobtn').disabled})()");
     ok(/^true\|.*мало места.*\|false$/.test(shortL), 'мало места для «Живого» — его кнопка погашена, «Быстрый» доступен: ' + shortL);
-    // «Живой» стоит — «Установлен» и «Убрать» вторым нажатием
+    // стоит прежний «Живой» (PyTorch) — предложить обновить, место прежнего видно, само ничего не качается
     let dropArg = 'нет';
+    const goVoice = async () => { await ui("Array.from(document.querySelectorAll('.navitem')).filter(function(b){return /^\\s*Voice/.test(b.textContent)})[0].click(); 1"); await wait(700); };
+    const oldLive = Object.assign({}, st.live, { old: true, ready: false, bytes: 10 * 1073741824 });
+    ipcMain.removeHandler('persona-status');
+    ipcMain.handle('persona-status', async () => Object.assign({}, st, { live: oldLive }));
+    instArg = 'нет';
+    await goVoice();
+    const od = await ui("(function(){var c=document.querySelector('.pvopt.live');return c.querySelector('.pvobtn').textContent+'|'+c.querySelector('.pvcap').textContent+'|'+c.querySelector('.pvof').textContent})()");
+    ok(/^Обновить «Живой»\|.*легче и быстрее.*\|.*Удалить · 10,0 ГБ/.test(od) && instArg === 'нет', 'прежний «Живой» — «Обновить» и «Удалить», само не качается: ' + od);
+    ok((await capCut()) <= 0, 'подпись об обновлении помещается целиком');
+    await wait(300); await shot('_'); await shot('persona-pick-old');
+    await ui("document.querySelector('.pvopt.live .pvobtn').click(); 1"); await wait(300);
+    ok(instArg === '{"engine":"live"}', '«Обновить «Живой»» — та же установка: ' + instArg);
+    ipcMain.removeHandler('persona-status');
+    ipcMain.handle('persona-status', async () => Object.assign({}, st, { ready: true, lacks: '', live: oldLive }));
+    await goVoice();
+    const oc = await ui("(function(){var c=Array.from(document.querySelectorAll('.pvrow')).filter(function(x){return /обновился/.test(x.textContent)})[0];return c?c.textContent:''})()");
+    ok(/«Живой» обновился/.test(oc), 'стоит «Быстрый» и прежний «Живой» — на странице карточка об обновлении: ' + oc.slice(0, 120));
+    await wait(300); await shot('_'); await shot('persona-main-old');
+    // «Живой» стоит — «Установлен» и «Убрать» вторым нажатием
     ipcMain.removeHandler('persona-status');
     ipcMain.handle('persona-status', async () => Object.assign({}, st, { live: Object.assign({}, st.live, { ready: true, lacks: '', dl: 0, bytes: 8 * 1073741824 }) }));
     ipcMain.removeHandler('persona-drop');
@@ -244,7 +265,7 @@ app.whenReady().then(async () => {
     await ui("document.querySelectorAll('.pvgrid .pvc')[5].querySelector('.pvplay').click(); 1"); await wait(500);
     ok(lsaid.length === 0 && /Стоп/.test(await ui("document.querySelectorAll('.pvgrid .pvc')[5].querySelector('.pvplay').textContent")), 'свой голос — его образец звучит сразу');
     await wait(1300);
-    await ui("document.querySelector('.pvsay .pvin').focus(); 1"); await wait(100);
+    await ui("(function(){var a=document.querySelector('.pvsay .pvin');a.focus();a.setSelectionRange(a.value.length,a.value.length);return 1})()"); await wait(100);
     main.webContents.insertText('Документы в бардачке'); await wait(150);
     await ui("document.querySelector('.pvsay .bcbtn').click(); 1"); await wait(500);
     ok(lsaid.length === 1 && lsaid[0].engine === 'live' && lsaid[0].voice === 'f25' && lsaid[0].text === 'Документы в бардачке' && !lsaid[0].speaker,
@@ -252,9 +273,9 @@ app.whenReady().then(async () => {
     await wait(800);
     const pvv = () => ui("document.querySelector('.pvsay .pvin').value");
     // ни кнопки «Крик», ни обещания крика в подсказке
-    await ui("document.querySelector('.pvsay .pvin').focus(); 1"); await wait(100);
+    await ui("(function(){var a=document.querySelector('.pvsay .pvin');a.focus();a.setSelectionRange(a.value.length,a.value.length);return 1})()"); await wait(100);
     main.webContents.insertText('!!'); for (let i = 0; i < 30 && !/!!$/.test(await pvv()); i++) await wait(100);
-    ok((await pvv()) === 'Документы в бардачке!!' && (await ui("!document.querySelector('.pvshout') && !/Крик/.test(document.querySelector('.pvsay').textContent) && /Пишите грамотно/.test(document.querySelector('.pvstage .pvhint').textContent) && !/крик/i.test(document.querySelector('.pvstage .pvhint').textContent)")), 'крика нет ни кнопкой, ни в подсказке; подсказка: писать грамотно');
+    ok((await pvv()) === 'Документы в бардачке!!' && (await ui("!document.querySelector('.pvshout') && !/Крик/.test(document.querySelector('.pvsay').textContent) && /Пишите грамотно/.test(document.querySelector('.pvstage .pvhint').textContent) && !/крик/i.test(document.querySelector('.pvstage .pvhint').textContent)")), 'крика нет ни кнопкой, ни в подсказке; подсказка: писать грамотно (' + (await pvv()) + ')');
     await shot('persona-live-shout');
     // свой голос: описание → «Создать» → «Другой вариант» → имя → «Сохранить»
     await ui("document.querySelector('.pvadd').click(); 1"); await wait(300);
@@ -297,7 +318,7 @@ app.whenReady().then(async () => {
     const aq = () => ui("(function(){var o=JSON.parse(localStorage.getItem('lumenPersona'));var a=document.querySelector('.pvaq');return o.eng+'|'+(a?a.querySelector('.pvseg button.on').textContent:'')+'|'+!!(a&&a.querySelector('.pvaqw'))})()");
     ok(await aq() === 'fast|Быстрый|false', 'страница на «Живом», а Alt+Q по умолчанию — «Быстрым», без предупреждения: ' + await aq());
     await ui("document.querySelectorAll('.pvaq .pvseg button')[1].click(); 1"); await wait(300);
-    ok(await aq() === 'live|Живой|true' && /полминуты/.test(await ui("document.querySelector('.pvaqw').textContent")), 'Alt+Q «Живым» — предупреждение о задержке: ' + await aq());
+    ok(await aq() === 'live|Живой|true' && /делит видеокарту/.test(await ui("document.querySelector('.pvaqw').textContent")), 'Alt+Q «Живым» — предупреждение о видеокарте: ' + await aq());
     await ui("document.querySelectorAll('.pvaq .pvseg button')[0].click(); 1"); await wait(300);
     await ui("localStorage.setItem('lumenPersona', JSON.stringify({ engine: 'live', lvoice: 'cgone99' })); 1");
     main.webContents.reload(); await wait(2800);

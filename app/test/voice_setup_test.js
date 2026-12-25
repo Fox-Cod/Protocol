@@ -55,7 +55,7 @@ app.whenReady().then(async () => {
       await ui("document.documentElement.setAttribute('data-theme','dark'); 1"); await wait(150);
     };
     const nav = (n) => ui(`(function(){var b=Array.from(document.querySelectorAll('.navitem')).filter(function(b){return b.textContent.trim().indexOf('${n}')===0})[0]; if(b) b.click(); return !!b})()`);
-    const txt = (q) => ui(`(function(){var e=document.querySelector(${JSON.stringify(q)}); return e ? e.textContent.replace(/\\s+/g,' ') : ''})()`);
+    const txt = (q) => ui(`(function(){var e=document.querySelector(${JSON.stringify(q)}); if(e){e=e.cloneNode(true);e.querySelectorAll('[data-appear-ghost]').forEach(function(x){x.remove()})} return e ? e.textContent.replace(/\\s+/g,' ') : ''})()`);
     const click = (q, t) => ui(`(function(){var b=Array.from(document.querySelectorAll(${JSON.stringify(q)})).filter(function(b){return b.textContent.indexOf(${JSON.stringify(t || '')})>=0})[0]; if(b) b.click(); return !!b})()`);
     const prog = (p) => main.webContents.send('bodycam-progress', p);
 
@@ -100,7 +100,7 @@ app.whenReady().then(async () => {
     ok(await ui("(function(){var d=document.querySelector('.pvdl').getBoundingClientRect(), m=document.querySelector('.main'); return m.scrollWidth<=m.clientWidth+1 && d.width>200})()"), 'маленькое окно — ничего не вылезает');
     await st({ phase: 'download', part: 'model', name: 'x', done: 7 * GB, total: 9.8 * GB, pk: 3 * GB }); await shot('7-dl-700');
     main.setSize(1040, 720); await wait(300);
-    await st({ phase: 'drop' }); ok(/Удаляю «Живой»/.test(await txt('.pvdl')) && !/Отменить/.test(await txt('.pvdl')), 'удаление — своя подпись, отменить нельзя');
+    await st({ phase: 'drop' }); await until(async () => /Удаляю/.test(await txt('.pvdl'))); ok(/Удаляю «Живой»/.test(await txt('.pvdl')) && !/Отменить/.test(await txt('.pvdl')), 'удаление — своя подпись, отменить нельзя: ' + (await txt('.pvdl')).slice(0, 160));
     await st({ engine: 'fast', phase: 'download', part: 'pk', name: 'numpy', done: 20e6, total: 270e6, pk: 130e6 }); ok(/Скачиваю «Быстрый»/.test(await txt('.pvdl')), '«Быстрый» — тот же экран'); await shot('8-dl-fast');
     prog(null); await wait(400);
     ok(await ui("!document.querySelector('.pvdl') && !!document.querySelector('.pvpick')"), 'кончилось — снова выбор');

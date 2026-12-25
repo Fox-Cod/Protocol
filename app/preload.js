@@ -30,6 +30,7 @@ contextBridge.exposeInMainWorld('winAPI', {
   openDevTools: () => ipcRenderer.send('open-devtools'),
   resetWindow: () => ipcRenderer.send('reset-app-state'),
   setPrivacy: (obj) => ipcRenderer.send('set-privacy', obj),
+  netOffNow: () => { try { return ipcRenderer.sendSync('net-off') === true; } catch (e) { return false; } },   // нужен до первого запроса окна
   statsPreview: () => ipcRenderer.invoke('stats-preview'),
   setHotkeys: (map) => ipcRenderer.send('set-hotkeys', map),
   // Обновление базы законов
@@ -220,6 +221,9 @@ contextBridge.exposeInMainWorld('selectorAPI', {
   // все клавиши окна селектора — через главный процесс (Alt+цифра иначе открыла бы системное меню окна)
   onKey: (cb) => ipcRenderer.on('selector-key', (e, d) => cb(d || {})),
   painted: () => ipcRenderer.send('selector-painted'),
+  note: (n) => ipcRenderer.send('selector-note', n || {}),   // «Мои заметки»: повесить поверх игры или убрать
+  write: () => ipcRenderer.send('selector-write'),   // ввод текста в Селекторе: дальше печатают
+  copy: (t) => ipcRenderer.send('selector-copy', String(t || '')),
   aim: () => ipcRenderer.send('selector-aim'),   // мышь пошла к действию — сейчас щёлкнут
   onPress: (cb) => ipcRenderer.on('selector-press', (e, d) => cb(d || {})),
   run: (id) => ipcRenderer.send('selector-run', String(id || '')),

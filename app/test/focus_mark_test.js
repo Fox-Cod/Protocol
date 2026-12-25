@@ -11,7 +11,7 @@ app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 let fails = 0;
 const ok = (c, msg, extra) => { console.log((c ? '  ок      ' : '  ПРОВАЛ  ') + msg + (c || extra === undefined ? '' : '\n          ' + JSON.stringify(extra))); if (!c) fails++; };
-setTimeout(() => { console.log('ПРЕРВАНО'); app.exit(1); }, 120000);
+setTimeout(() => { console.log('ПРЕРВАНО'); app.exit(1); }, 240000);   // с занятым ПК кадры идут реже
 
 const WINS = [
   { n: 'заметка', f: 'windows/sticker.html', ch: 'sticker-nofocus', w: 280, h: 200, box: '#card', line: 26 },
@@ -27,7 +27,9 @@ const STATE = `(() => { var h = document.getElementById('focusmark'), i = h && h
 app.whenReady().then(async () => {
   // страницы спрашивают главный процесс, которого здесь нет
   ['get-nofocus'].forEach((c) => ipcMain.handle(c, () => false));
-  for (const W of WINS) {
+  ipcMain.on('net-off', (e) => { e.returnValue = false; });   // синхронный вопрос окна: без ответа оно ждало бы вечно
+  const only = (process.env.WIN || '').split(',').filter(Boolean);   // WIN=Bodycam,памятка — только эти окна
+  for (const W of WINS.filter((x) => !only.length || only.includes(x.n))) {
     const w = new BrowserWindow({ x: -4000, y: 50, width: W.w, height: W.h, show: false, frame: false, transparent: true, hasShadow: false, resizable: true,
       webPreferences: { contextIsolation: true, preload: path.join(APP, 'preload.js'), backgroundThrottling: false } });
     const ev = (js) => w.webContents.executeJavaScript(js, true);

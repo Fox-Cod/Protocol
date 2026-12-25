@@ -19,25 +19,17 @@
  *   tts     — голос персонажа: модель Silero TTS (v5_6_ru.pt, CC BY-NC-SA 4.0) с models.silero.ai,
  *             копия — в bodycam-files; пакеты к ней (torch на процессоре) — wheels.tts.
  *             Ставится только по кнопке «Голос персонажа», номер среды не меняет;
- *   live    — «Живой» голос персонажа (22.12.2026): Qwen3-TTS-12Hz-1.7B-VoiceDesign (Apache-2.0)
- *             на видеокарте. Пакеты (wheels.live) — из второй среды разработчика: voice-env +
- *             qwen-tts и torch с CUDA (индекс pytorch cu132). Берётся всё, что в ней стоит, кроме
- *             base той же версии: torch, huggingface-hub и tokenizers там другие — при «Живом» они
- *             главнее версий Silero и Whisper (так проверено). Модель — снимок репозитория по
- *             коммиту, копии нет (3,8 ГБ — больше предела GitHub). Вторая среда:
- *               uv venv -p 3.14 live314
- *               uv pip install -p live314 --torch-backend=cu132 -c <voice-env freeze без tokenizers и
- *                 huggingface-hub> torch==2.16.0 transformers==4.57.3 accelerate==1.12.0 librosa einops
- *                 soundfile onnxruntime
- *               uv pip install -p live314 --no-deps qwen-tts==0.1.1
- *             torchaudio и sox не ставятся: их ждёт только 25-герцовый токенизатор, служба
- *             подставляет заглушки (torchaudio под torch 2.16 не выпущен).
- *             Голос держит Qwen3-TTS-12Hz-1.7B-Base — клон по отпечатку образца (VoiceDesign от
- *             фразы к фразе звучит разными людьми; замер 22.12.2026). Её файлы — в той же группе с
- *             путём base/…, кроме speech_tokenizer/: он у обеих моделей один (сумма та же), служба
- *             берёт его из папки VoiceDesign.
- *             Путь ко второй среде — третий аргумент или PROTOCOL_LIVE_ENV; без него пакеты берутся
- *             из прежнего списка (модели снимаются заново: адрес и суммы — по API huggingface);
+ *   live    — «Живой» голос персонажа: Qwen3-TTS-12Hz-1.7B (Apache-2.0). С 24.12.2026 её запускает
+ *             готовая программа qwentts.cpp (C++/GGML, MIT; Vulkan и процессор), а не PyTorch:
+ *             2,7 ГБ скачать вместо ~10, ~2,9 ГБ видеопамяти вместо ~4,5, фраза ~0,5 с вместо ~5.
+ *             Файлы (LIVE_FILES): engine.zip — сборка программы для Windows из репозитория
+ *             Mnemosyne-OS/qwentts-builds (сам qwentts.cpp сборок не выпускает), распаковывает её
+ *             служба; base-q4 — говорит голосом образца; design-q4 — создаёт голос по описанию;
+ *             codec-q8 — общий. Модели — Serveurperso/Qwen3-TTS-GGUF, коммит закреплён.
+ *             Сменить сборку программы: новый адрес и сумма здесь, затем живая проверка голоса —
+ *             адреса сервера и поля запроса у неё свои (LiveVoicer в protocol_voice.py);
+ *   liveOld — имена и версии пакетов прежнего «Живого» (PyTorch): по ним установщик узнаёт и
+ *             снимает его у тех, кто обновился с 6.0.0. Переносится из прежнего списка, не терять;
  *   models  — модели речи: файлы снимка из кэша huggingface разработчика,
  *             адрес привязан к коммиту — через месяц скачается то же самое.
  *             Модели, которых в кэше нет (кэш чистили), берутся из прежнего
@@ -63,18 +55,21 @@ const APP = path.join(__dirname, '..');
 const ENV = path.resolve(process.argv[2] || path.join(APP, '..', 'voice-env'));
 const OUT = path.join(APP, 'bodycam', 'bodycam-manifest.json');
 const PY = path.join(ENV, 'Scripts', 'python.exe');
-const LIVE_ENV = process.argv[3] || process.env.PROTOCOL_LIVE_ENV || '';
-const LIVE_MODEL = { repo: 'Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign', commit: '5ecdb67327fd37bb2e042aab12ff7391903235d3', license: 'Apache-2.0' };
-const LIVE_BASE = { repo: 'Qwen/Qwen3-TTS-12Hz-1.7B-Base', commit: 'fd4b254389122332181a7c3db7f27e918eec64e3', license: 'Apache-2.0' };
-// Обе модели «Живого» одной группой: VoiceDesign в корне, Base — в base/ без общего speech_tokenizer.
+const LIVE_ENGINE = { repo: 'Mnemosyne-OS/qwentts-builds', tag: 'vulkan-847d69a', license: 'MIT',
+  source: 'yaka0007/qwentts.cpp@847d69a13675ee1485b34f3be6fa092ae4cb1659',
+  url: 'https://github.com/Mnemosyne-OS/qwentts-builds/releases/download/vulkan-847d69a/tts-server-win-x64-vulkan.zip',
+  size: 17590199, sha256: 'e8c4139457f284f1a4cf5f1e738a4a626ac08cc80348bf185ca77c90a4ab2c9f' };
+const LIVE_GGUF = { repo: 'Serveurperso/Qwen3-TTS-GGUF', commit: 'b7ee2e8c7459c3bea99da23e3d178125a7d1713c', license: 'Apache-2.0',
+  files: ['qwen-tokenizer-12hz-Q8_0.gguf', 'qwen-talker-1.7b-base-Q4_K_M.gguf', 'qwen-talker-1.7b-voicedesign-Q4_K_M.gguf'] };
+const LIVE_NAMES = { 'qwen-tokenizer-12hz-Q8_0.gguf': 'codec-q8.gguf', 'qwen-talker-1.7b-base-Q4_K_M.gguf': 'base-q4.gguf',
+  'qwen-talker-1.7b-voicedesign-Q4_K_M.gguf': 'design-q4.gguf' };
+// Программа и модели «Живого» одной группой: имена — свои (их знает служба), адрес и сумма — исходных файлов.
 async function liveModels() {
-  const d = await pinned('live', LIVE_MODEL), b = await pinned('live/base', LIVE_BASE);
-  const st = new Map(d.files.filter((f) => /^speech_tokenizer\//.test(f.path)).map((f) => [f.path, f.sha256]));
-  for (const f of b.files) {
-    if (/^speech_tokenizer\//.test(f.path) && st.get(f.path) !== f.sha256) throw new Error('speech_tokenizer у Base другой: ' + f.path);
-  }
-  const files = d.files.concat(b.files.filter((f) => !/^speech_tokenizer\//.test(f.path)).map((f) => Object.assign({}, f, { path: 'base/' + f.path })));
-  return { repo: d.repo, commit: d.commit, license: d.license, base: { repo: b.repo, commit: b.commit }, files };
+  const g = await pinned('live', LIVE_GGUF);
+  const files = [{ path: 'engine.zip', url: LIVE_ENGINE.url, size: LIVE_ENGINE.size, sha256: LIVE_ENGINE.sha256 }]
+    .concat(g.files.map((f) => Object.assign({}, f, { path: LIVE_NAMES[f.path] })));
+  return { repo: g.repo, commit: g.commit, license: g.license, model: 'Qwen/Qwen3-TTS-12Hz-1.7B',
+    engine: { repo: LIVE_ENGINE.repo, tag: LIVE_ENGINE.tag, source: LIVE_ENGINE.source, license: LIVE_ENGINE.license }, files };
 }
 const TORCH_INDEX = 'https://download.pytorch.org/whl/cu132/';
 
@@ -110,7 +105,7 @@ const TTS_ONLY = new Set(['torch', 'sympy', 'mpmath', 'networkx', 'jinja2', 'mar
 const TTS_SHARED = new Set(['filelock', 'typing-extensions', 'fsspec']);
 const TTS_MODEL = { file: 'v5_6_ru.pt', url: 'https://models.silero.ai/models/tts/ru/v5_6_ru.pt', license: 'CC BY-NC-SA 4.0',
   speakers: ['aidar', 'eugene', 'baya', 'kseniya', 'xenia'] };
-// Стоят у разработчика, службе не нужны вовсе.
+// Стоит у разработчика, а едет только с «Живым» (wheels.live).
 const UNUSED = new Set(['soundfile']);
 
 const log = (m) => process.stdout.write(m + '\n');
@@ -152,7 +147,8 @@ function installed(py) {
     'for d in m.distributions():',
     '    w = d.read_text("WHEEL") or ""',
     '    tags = [l.split(":", 1)[1].strip() for l in w.splitlines() if l.startswith("Tag:")]',
-    '    out.append({"name": d.metadata["Name"], "version": d.version, "tags": tags})',
+    '    needs = [r for r in (d.requires or []) if ";" not in r]',
+    '    out.append({"name": d.metadata["Name"], "version": d.version, "tags": tags, "needs": needs})',
     'print(json.dumps(out))',
   ].join('\n');
   const ver = execFileSync(py, ['-c', 'import platform; print(platform.python_version())'], { encoding: 'utf8' }).trim();
@@ -181,6 +177,21 @@ async function torchWheel(pkg) {
     return { name: pkg.name, version: pkg.version, file, url, size, sha256: mm[2] };
   }
   throw new Error(pkg.name + ' ' + pkg.version + ': нет колеса на ' + TORCH_INDEX);
+}
+
+/** У каждой части — всё, что просят её пакеты: в ней самой или в основе. У разработчика стоит всё сразу, и пропажа видна
+ *  только на чистой установке (24.12.2026: «Живой» без typing_extensions, раньше его приносил torch). */
+function checkNeeds(wheels, list) {
+  const key = (n) => String(n).toLowerCase().replace(/[-_.]+/g, '-');
+  const bad = [];
+  for (const g of ['base', 'whisper', 'tts', 'live']) {
+    const has = new Set(wheels.base.concat(wheels[g]).map((w) => key(w.name)));
+    for (const w of wheels[g]) {
+      const d = list.find((x) => key(x.name) === key(w.name));
+      for (const r of (d && d.needs) || []) { const n = key(/^[\w.-]+/.exec(r)[0]); if (!has.has(n)) bad.push(g + ': ' + w.name + ' просит ' + n); }
+    }
+  }
+  if (bad.length) throw new Error('не хватает пакетов — ' + bad.join('; '));
 }
 
 async function wheelFor(pkg) {
@@ -224,6 +235,7 @@ function withMirrors(m) {
   m.python.mirror = MIRROR + mirrorName('file', m.python);
   m.speaker.mirror = MIRROR + mirrorName('file', m.speaker);
   if (m.tts) m.tts.mirror = MIRROR + mirrorName('file', m.tts);
+  if (m.live) for (const f of m.live.files) f.mirror = MIRROR + mirrorName('model', { model: 'live', path: f.path });
   for (const id of MIRRORED_MODELS) {
     if (!m.models[id]) continue;
     for (const f of m.models[id].files) f.mirror = MIRROR + mirrorName('model', { model: id, path: f.path });
@@ -302,23 +314,6 @@ async function pinned(id, spec) {
   return Object.assign({ repo: p.repo, commit: p.commit }, p.license ? { license: p.license } : {}, { files });
 }
 
-// Пакеты «Живого»: всё из второй среды, кроме pip и base той же версии (те и так стоят у всех).
-async function liveWheels(ver, base) {
-  const { ver: lv, list } = installed(path.join(path.resolve(LIVE_ENV), 'Scripts', 'python.exe'));
-  if (lv !== ver) throw new Error('вторая среда на Python ' + lv + ', а voice-env — ' + ver);
-  const key = (n) => n.toLowerCase().replace(/[-_.]+/g, '-');
-  const inBase = new Set(base.map((w) => key(w.name) + '==' + w.version));
-  const out = [];
-  for (const d of list.sort((a, b) => a.name.localeCompare(b.name))) {
-    if (key(d.name) === 'pip' || inBase.has(key(d.name) + '==' + d.version)) continue;
-    const w = await wheelFor(d);
-    out.push(w);
-    log('  живой: ' + w.file + '  ' + (w.size / 1048576).toFixed(1) + ' МБ');
-  }
-  if (!out.some((w) => key(w.name) === 'qwen-tts')) throw new Error('во второй среде нет qwen-tts');
-  return out;
-}
-
 (async () => {
   log('Список установки Bodycam по ' + ENV);
   let old = null;
@@ -349,14 +344,14 @@ async function liveWheels(ver, base) {
     live: null,
     models: {},
   };
-  if (LIVE_ENV) {
-    wheels.live = await liveWheels(ver, wheels.base);
-    manifest.live = await liveModels();
-  } else if (old && old.live && old.wheels && old.wheels.live) {
-    log('  «Живой» — второй среды не дали, пакеты беру из прежнего списка');
-    wheels.live = old.wheels.live;
-    manifest.live = await liveModels();
-  } else delete manifest.live;
+  // «Живому» из пакетов нужен soundfile (образцы голосов — Opus) и то, что просит он сам
+  wheels.live = [];
+  for (const n of ['soundfile', 'typing_extensions']) wheels.live.push(await wheelFor(list.find((d) => d.name.toLowerCase().replace(/[-.]+/g, '_') === n)));
+  checkNeeds(wheels, list);
+  manifest.live = await liveModels();
+  const was = old && old.wheels && (old.wheels.live || []).some((w) => w.name === 'qwen-tts') ? old.wheels.live : old && old.liveOld && old.liveOld.wheels;
+  if (!was) throw new Error('в прежнем списке нет liveOld — у обновившихся с 6.0.0 остались бы ~10 ГБ прежнего «Живого»');
+  manifest.liveOld = { wheels: was.map((w) => ({ name: w.name, version: w.version })) };
   for (const id of Object.keys(MODELS)) {
     try { manifest.models[id] = model(id, MODELS[id]); } catch (e) {
       if (!(old && old.models && old.models[id])) throw e;

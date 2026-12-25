@@ -7,7 +7,7 @@
 'use strict';
 const fs = require('fs'), path = require('path'), os = require('os'), crypto = require('crypto');
 const { spawn, execFileSync } = require('child_process');
-const { build } = require('../tools/build-portable.js');
+const { build, cacheKey } = require('../tools/build-portable.js');
 
 let fails = 0;
 const ok = (c, m) => { console.log((c ? '  ок      ' : '  ПРОВАЛ  ') + m); if (!c) fails++; };
@@ -204,6 +204,11 @@ const FAKE_NSI = [
 		p = spawn(exe, [], { env, stdio: 'ignore' });
 		title = await boxed(p);
 		ok(title === 'Protocol' && lines().length === 0, 'не запускается — сообщение, а не тихий выход (окно «' + title + '»)');
+		// сборка той же версии, где сменилась только служба или помощник, — другая папка (25.12.2026: запустилась бы со старым кодом)
+		const kd = path.join(work, 'ключ'), put = (f, t) => { fs.mkdirSync(path.dirname(path.join(kd, f)), { recursive: true }); fs.writeFileSync(path.join(kd, f), t); };
+		put('Protocol.exe', '1'); put('resources/app.asar', '1'); put('resources/voice/s.py', '1'); put('resources/mouse/m.exe', '1');
+		const k1 = cacheKey(kd, '1.0.0'), again = cacheKey(kd, '1.0.0'); put('resources/voice/s.py', '2'); const k2 = cacheKey(kd, '1.0.0'); put('resources/mouse/m.exe', '2'); const k3 = cacheKey(kd, '1.0.0');
+		ok(k1 === again && new Set([k1, k2, k3]).size === 3 && /^1\.0\.0-[0-9a-f]{10}$/.test(k3), 'ключ распаковки меняется и от службы, и от помощников');
 	} catch (e) { ok(false, 'ERR ' + (e.stack || e)); }
 	try { fs.rmSync(work, { recursive: true, force: true }); } catch (e) {}
 	console.log(fails ? 'ПРОВАЛОВ: ' + fails : 'обёртка Protocol.exe: всё в порядке');

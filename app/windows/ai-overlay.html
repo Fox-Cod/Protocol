@@ -263,7 +263,7 @@ window.addEventListener('DOMContentLoaded', function () {
   });
 
   // ИИ выключен в настройках Protocol — окно только ищет (общий localStorage с приложением)
-  function aiOn() { try { return localStorage.getItem('lumenAI') !== '0'; } catch (e) { return true; } }
+  function aiOn() { try { return localStorage.getItem('lumenAI') !== '0' && localStorage.getItem('lumenNetOff') !== '1'; } catch (e) { return true; } }
   function idle() {
     if (mode === 'persona') { personaIdle(); return; }
     fbHide();
@@ -706,7 +706,7 @@ window.addEventListener('DOMContentLoaded', function () {
     if (!talk.on && !talkWarn) {
       h += '<div class="lead">Голос ' + esc(b.name ? b.name : 'персонажа') + ': напишите, что сказать, — <kbd>Enter</kbd>скажет как написано. '
         + (micKey ? 'Или <kbd>' + esc(keyText(micKey)) + '</kbd>— скажите сами, персонаж повторит своим голосом.' : '') + '</div>'
-        + (c.eng === 'live' ? '<div class="lead">Говорит «Живой»: в игре фраза может готовиться полминуты и дольше.</div>' : '')
+        + (c.eng === 'live' ? '<div class="lead">Говорит «Живой»: он делит видеокарту с игрой, фраза может готовиться дольше.</div>' : '')
         + (p.status ? '' : '<div class="lead">Звучит в игре через «В голосовой чат игры» — ' + esc(pttLead()) + '</div>');
     }
     body.innerHTML = h + talkHtml();

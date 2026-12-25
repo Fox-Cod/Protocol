@@ -174,7 +174,7 @@ app.whenReady().then(async () => {
     const q1 = said.length;
     hear('Слышь, Вась, пойдём отсюда.', 2);
     ok(await until(async () => (await ui('window.__reqs.length')) === r0 + 2, 3000), 'новая чужая реплика — снова к ИИ');
-    await wait(800);
+    await until(async () => /слушаю/.test(await body()), 4000); await wait(400);   // на занятом ПК ответ доходит дольше
     ok(said.length === q1 && /слушаю/.test(await body()), 'ИИ ответил «—» — персонаж молчит, снова слушаем');
     ok(/Голос 2: Слышь, Вась/.test((await ui('window.__reqs'))[r0 + 1].u) && /Я: Я-то\? Джон/.test((await ui('window.__reqs'))[r0 + 1].u), 'другой голос — «Голос 2», свой ответ — «Я:»');
     // своё из Alt+Q — тоже в разговоре

@@ -767,18 +767,27 @@ try:
 except ImportError:
     print('  (torch не установлен — озвучка не проверена)')
 
-print('«Живой» голос (22.12.2026, подставная модель вместо Qwen3):')
+print('«Живой» голос (подставная программа вместо qwentts.cpp):')
 _tmp = tempfile.mkdtemp(prefix='live_')
 _old_dir = pv.LIVE_DIR
 pv.LIVE_DIR = _tmp
 ok(not pv.live_ready('base') and not pv.live_ready('design'), 'пустая папка — «Живой» не готов')
-for _f in ['config.json', 'model.safetensors', os.path.join('speech_tokenizer', 'model.safetensors'),
-           os.path.join('base', 'config.json'), os.path.join('base', 'model.safetensors')]:
-    os.makedirs(os.path.dirname(os.path.join(_tmp, _f)), exist_ok=True)
+import zipfile
+with zipfile.ZipFile(os.path.join(_tmp, 'engine.zip'), 'w') as _z:
+    _z.writestr('tts-server.exe', b'exe' * 100)
+    _z.writestr('ggml.dll', b'dll' * 50)
+for _f in ['codec-q8.gguf', 'base-q4.gguf']:
     open(os.path.join(_tmp, _f), 'wb').close()
-ok(pv.live_ready('base') and pv.live_ready('design'), 'обе модели и общий speech_tokenizer на месте — готов')
-os.remove(os.path.join(_tmp, 'speech_tokenizer', 'model.safetensors'))
-ok(not pv.live_ready('base'), 'без speech_tokenizer у VoiceDesign не готова и Base — он у них общий')
+ok(pv.live_ready('base') and not pv.live_ready('design'), 'программа, звук и модель речи на месте — готов; без второй модели свой голос не создать')
+_exe = pv.live_engine()
+_dll = os.path.join(_tmp, 'engine', 'ggml.dll')
+ok(os.path.getsize(_exe) == 300 and os.path.getsize(_dll) == 150, 'программа распакована')
+os.remove(_exe); open(_dll, 'wb').close()
+pv.live_engine()
+ok(os.path.getsize(_exe) == 300 and os.path.getsize(_dll) == 150, 'антивирус убрал или обрезал файл — распаковано заново')
+_dv = '[GGML] load_backend: loaded\n3 device(s):\n  Vulkan0    gpu    %s /  11943 MiB  NVIDIA GeForce RTX 5070\n  Vulkan1    igpu   15278 /  16082 MiB  AMD Radeon(TM) Graphics\n  CPU        cpu    16758 /  31653 MiB  AMD Ryzen 7'
+ok(pv.live_device(_dv % 11175) == 'Vulkan0' and pv.live_device(_dv % 900) == 'CPU' and pv.live_device(_dv.replace('gpu    %s', 'igpu    900')) == 'CPU' and pv.live_device('') == 'CPU',
+   'отдельная видеокарта с местом — на ней; занята или есть только встроенная — на процессоре')
 # 24 → 48 кГц: частота та же, зеркала выше 12 кГц подавлены
 _x = np.sin(2 * np.pi * 1000 * np.arange(24000) / 24000.0).astype(np.float32)
 _y = pv.upsample2(_x)
@@ -804,91 +813,190 @@ try:
     ok(False, 'образец короче секунды — отказ')
 except ValueError:
     ok(True, 'образец короче секунды — отказ')
-try:
-    import torch as _t
+open(os.path.join(_tmp, 'design-q4.gguf'), 'wb').close()
 
-    class _LiveFake:
-        def __init__(self):
-            self.prompts = 0
-            self.calls = []
-            self.seeds = []
 
-        def create_voice_clone_prompt(self, ref_audio=None, x_vector_only_mode=False, **k):
-            self.prompts += 1
-            self.xvec = x_vector_only_mode
-            return ['P']
+class _Prog:
+    """Вместо процесса программы: жива, пока не сняли."""
+    _handle = 0
 
-        def generate_voice_clone(self, text=None, language=None, voice_clone_prompt=None, **k):
-            self.calls.append((list(text), list(language), list(voice_clone_prompt)))
-            self.seeds.append(_t.randint(0, 1 << 30, (1,)).item())
-            return [np.full(2400 * len(t) // 10, 0.3, dtype=np.float32) for t in text], 24000
+    def __init__(self):
+        self.dead = False
 
-        def generate_voice_design(self, text=None, language=None, instruct=None):
-            self.design = (text, language, instruct)
-            return [np.full(24000, 1.6, dtype=np.float32)], 24000
+    def poll(self):
+        return 1 if self.dead else None
 
-    _lf = _LiveFake()
-    _lv = pv.LiveVoicer()
+    def kill(self):
+        self.dead = True
 
-    def _fake_load(kind):
-        _lv.model, _lv.kind, _lv.device = _lf, kind, 'cpu'
-        return _lf
-    _lv._load = _fake_load
-    _pcm, _sec = _lv.say('Документы в бардачке.', _ref)
-    ok(_lf.xvec and _lf.calls[-1][0] == ['Документы в бардачке.'] and _lf.calls[-1][1] == ['Russian'],
-       'фраза — клон по отпечатку образца (без текста образца), по-русски')
-    ok(abs(_sec - len(_pcm) / 2 / 48000.0) < 1e-6 and len(_pcm) == 2 * 2 * (2400 * 21 // 10), 'на выходе 48 кГц int16, как у «Быстрого»')
-    _long = ' '.join('Предложение номер %d для проверки нарезки фразы.' % i for i in range(30))
-    _lf.calls = []
-    _lv.say(_long, _ref)
-    _pieces = [p for c in _lf.calls for p in c[0]]
-    ok(len(_pieces) > 4 and max(map(len, _pieces)) <= pv.LIVE_PIECE and all(len(c[0]) <= pv.LIVE_BATCH for c in _lf.calls) and len(_lf.calls) == -(-len(_pieces) // pv.LIVE_BATCH),
-       'длинная фраза — куски до %d знаков, по %d за проход: %d кусков, %d проходов' % (pv.LIVE_PIECE, pv.LIVE_BATCH, len(_pieces), len(_lf.calls)))
-    ok(_lf.prompts == 1, 'отпечаток образца считается один раз: %d' % _lf.prompts)
-    os.utime(_ref, (1000000000, 1000000000))
-    _lv.say('Ещё раз.', _ref)
-    ok(_lf.prompts == 2, 'образец изменился — отпечаток заново')
-    _lf.seeds = []
-    _lv.say('Одна и та же фраза.', _ref); _lv.say('Другая фраза.', _ref); _lv.say('Одна и та же фраза.', _ref)
-    ok(_lf.seeds[0] == _lf.seeds[2] != _lf.seeds[1], 'одна фраза — одна озвучка, другая — другая')
-    for _bad in [('...', _ref), ('Текст', os.path.join(_tmp, 'нет.wav')), ('Текст', '')]:
-        try:
-            _lv.say(*_bad)
-            ok(False, 'отказ: %r' % (_bad[0],))
-        except ValueError as e:
-            ok(True, 'отказ: %r → %s' % (_bad[0], e))
-    _r, _p, _s = _lv.design('  низкий   хриплый голос  ', 'Добрый день, офицер.', 7)
-    _ra = np.frombuffer(_r, dtype='<i2')
-    ok(_lf.design[2] == 'низкий хриплый голос' and _lf.design[1] == 'Russian' and len(_ra) == 24000 and abs(_s - 1.0) < 0.01,
-       'новый голос: описание без лишних пробелов, образец 24 кГц, звук 48 кГц')
-    ok(np.abs(_ra).max() <= int(0.95 * 32767) + 1, 'громкий образец приглушён, без перегруза')
-    for _bad in [('a', 'Текст'), ('низкий голос', '...')]:
-        try:
-            _lv.design(*_bad)
-            ok(False, 'отказ создания: %r' % (_bad,))
-        except ValueError as e:
-            ok(True, 'отказ создания: %r → %s' % (_bad[0], e))
-    class OutOfMemoryError(RuntimeError):
-        pass
-    _was = _lv._load
+    def wait(self, t=None):
+        return 0
 
-    def _boom(kind):
-        raise OutOfMemoryError('CUDA out of memory. Tried to allocate 20.00 MiB')
-    _lv._load = _boom
+
+class _LV(pv.LiveVoicer):
+    def __init__(self):
+        super().__init__()
+        self.sent, self.starts, self.boom, self.nogpu = [], [], None, False
+
+    def _pick(self, exe):
+        return 'Vulkan0'
+
+    def _spawn(self, exe, kind, dev):
+        self.starts.append((kind, dev))
+        if self.nogpu and dev != 'CPU':
+            return False
+        self.model, self.kind, self.dev, self.device, self.voices = _Prog(), kind, dev, 'cpu' if dev == 'CPU' else 'gpu', {}
+        return True
+
+    def _post(self, path, body):
+        self.sent.append((path, body))
+        if path.endswith('/voices'):
+            return b'{}'
+        if self.boom:
+            self.boom(self)
+        n = 24000 if body.get('instructions') else 2400 * len(body['input']) // 10
+        return np.full(n, 9000, dtype='<i2').tobytes()
+
+    def said(self):
+        return [b for p, b in self.sent if p.endswith('/speech')]
+
+
+_lv = _LV()
+_pcm, _sec = _lv.say('Документы в бардачке.', _ref)
+_v, _b = _lv.sent[0][1], _lv.said()[0]
+ok(_lv.sent[0][0] == '/v1/audio/voices' and 'ref_text' not in _v and _v['wav_b64'] and _b['voice'] == _v['name'] and _b['input'] == 'Документы в бардачке.' and _b['language'] == 'Russian',
+   'фраза — клон по отпечатку образца (без текста образца), по-русски')
+ok(60 < _b['max_new_tokens'] < 200, 'длина звука ограничена по тексту — сбившись, модель не тянет его минутами: %d' % _b['max_new_tokens'])
+ok(abs(_sec - len(_pcm) / 2 / 48000.0) < 1e-6 and len(_pcm) == 2 * 2 * (2400 * 21 // 10), 'на выходе 48 кГц int16, как у «Быстрого»')
+_lv.sent = []
+_lv.say(' '.join('Предложение номер %d для проверки нарезки фразы.' % i for i in range(30)), _ref)
+_pieces = [b['input'] for b in _lv.said()]
+ok(len(_pieces) > 4 and max(map(len, _pieces)) <= pv.LIVE_PIECE, 'длинная фраза — куски до %d знаков: %d' % (pv.LIVE_PIECE, len(_pieces)))
+ok(not any(p.endswith('/voices') for p, _ in _lv.sent), 'отпечаток образца считается один раз')
+os.utime(_ref, (1000000000, 1000000000))
+_lv.say('Ещё раз.', _ref)
+ok(sum(p.endswith('/voices') for p, _ in _lv.sent) == 1, 'образец изменился — отпечаток заново')
+_lv.sent = []
+_lv.say('Одна и та же фраза.', _ref); _lv.say('Другая фраза.', _ref); _lv.say('Одна и та же фраза.', _ref)
+_sd = [b['seed'] for b in _lv.said()]
+ok(_sd[0] == _sd[2] != _sd[1], 'одна фраза — одна озвучка, другая — другая')
+for _bad in [('...', _ref), ('Текст', os.path.join(_tmp, 'нет.wav')), ('Текст', '')]:
     try:
-        _lv.say('Стоять.', _ref)
-        ok(False, 'видеопамяти не хватило — отказ')
-    except RuntimeError as e:
-        ok('видеокарте не хватило памяти' in str(e) and _lv.model is None and _lv.prompts == {},
-           'видеопамяти не хватило — сказано словами, модель выгружена')
-    _lv._load = _was
-    ok(len(_lv.say('Стоять.', _ref)[0]) > 0, 'и следующая фраза снова озвучивается')
-    _lv.drop()
-    ok(_lv.model is None and _lv.prompts == {}, 'выгрузка — модель и отпечатки забыты (видеопамять — игре)')
-except ImportError:
-    print('  (torch не установлен — «Живой» не проверен)')
+        _lv.say(*_bad)
+        ok(False, 'отказ: %r' % (_bad[0],))
+    except ValueError as e:
+        ok(True, 'отказ: %r → %s' % (_bad[0], e))
+_lv.sent = []
+_r, _p, _s = _lv.design('  низкий   хриплый голос  ', 'Добрый день, офицер.', 7)
+_ra, _d = np.frombuffer(_r, dtype='<i2'), _lv.said()[0]
+ok(_lv.kind == 'design' and _d['instructions'] == 'низкий хриплый голос' and _d['voice'] == '' and _d['seed'] == 7 and len(_ra) == 24000 and abs(_s - 1.0) < 0.01,
+   'новый голос: своя модель, описание без лишних пробелов, образец 24 кГц, звук 48 кГц')
+for _bad in [('a', 'Текст'), ('низкий голос', '...')]:
+    try:
+        _lv.design(*_bad)
+        ok(False, 'отказ создания: %r' % (_bad,))
+    except ValueError as e:
+        ok(True, 'отказ создания: %r → %s' % (_bad[0], e))
+
+
+def _crash(v):
+    if v.device == 'gpu':
+        v.model.dead = True
+        raise ConnectionResetError('программа закрылась')
+
+
+_lv.say('Стоять.', _ref)
+_lv.starts, _lv.boom = [], _crash
+ok(len(_lv.say('Стоять.', _ref)[0]) > 0 and _lv.starts == [('base', 'CPU')], 'программа упала (видеопамять заняла игра) — та же фраза на процессоре')
+_lv.drop()
+ok(_lv.model is None and _lv.voices == {}, 'выгрузка — программа закрыта, видеопамять — игре')
+_lv.boom, _lv.nogpu, _lv.starts = None, True, []
+ok(len(_lv.say('Стоять.', _ref)[0]) > 0 and _lv.starts == [('base', 'Vulkan0'), ('base', 'CPU')], 'на видеокарте не запустилась — на процессоре')
+
+
+def _dead(v):
+    raise RuntimeError('«Живой» голос: сбой')
+
+
+_lv.boom = _dead
+try:
+    _lv.say('Стоять.', _ref)
+    ok(False, 'не вышло и на процессоре — отказ словами')
+except RuntimeError as e:
+    ok('Живой' in str(e), 'не вышло и на процессоре — отказ словами, без повторов по кругу')
+_lv.drop()
+os.environ['GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM'] = '0'
+ok(pv.LiveVoicer()._env()['GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM'] == '1', 'модель — только в видеопамяти: без этой настройки фраза бывает в 5–10 раз дольше')
+del os.environ['GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM']
+# русские буквы в пути (C:\Users\Иван): программа «Живого» и torch такой путь не читают — оба голоса молчали (25.12.2026)
+import types
+_cyr, _was = os.path.join(_tmp, 'Иван', 'live'), (pv.LIVE_DIR, pv.TTS_MODEL)
+pv.LIVE_DIR, _got = _cyr, []
+_exe = os.path.join(_cyr, 'engine', pv.LIVE_EXE)
+
+
+class _Seen:
+    def __init__(self, args, **k):
+        _got.append((args, k.get('cwd')))
+
+    def poll(self):
+        return 1
+
+
+import subprocess
+_pop, subprocess.Popen = subprocess.Popen, _Seen
+try:
+    pv.LiveVoicer()._spawn(_exe, 'base', 'CPU')
+finally:
+    subprocess.Popen = _pop
+_a, _cwd = _got[0]
+ok(all(x.isascii() for x in _a[1:]) and [os.path.normpath(os.path.join(_cwd, _a[_a.index(k) + 1])) for k in ('--model', '--codec')] == [pv.live_files('base')[2], pv.live_files('base')[1]],
+   'русские буквы в пути: программе «Живого» — пути от её папки, и ведут они к тем же файлам')
+_real, _open = sys.modules.get('torch'), []
+_ft = types.ModuleType('torch')
+_ft.set_num_threads = lambda n: None
+_ft.device = lambda x: x
+_ft.package = types.SimpleNamespace(PackageImporter=lambda f: types.SimpleNamespace(load_pickle=lambda a, b: (_open.append(f if isinstance(f, str) else f.read()), types.SimpleNamespace(to=lambda d: None))[1]))
+pv.TTS_MODEL = os.path.join(_tmp, 'Иван.pt')
+with open(pv.TTS_MODEL, 'wb') as _f:
+    _f.write(b'model')
+sys.modules['torch'] = _ft
+try:
+    pv.Voicer().get()
+finally:
+    sys.modules.pop('torch')
+    if _real:
+        sys.modules['torch'] = _real
+    pv.LIVE_DIR, pv.TTS_MODEL = _was
+ok(_open == [b'model'], 'и «Быстрому»: модель открывает Python, torch получает готовый файл, а не путь')
+# настоящая программа (не модель): закрывается вместе со службой
+import subprocess
+_pp = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], stdin=subprocess.DEVNULL, creationflags=0x08000000)
+_job = pv.tie_child(_pp)
+pv.close_job(_job)
+try:
+    _pp.wait(5)
+    ok(bool(_job), 'программа привязана к службе: службу сняли — закрылась и она')
+except subprocess.TimeoutExpired:
+    _pp.kill()
+    ok(False, 'программа привязана к службе')
 pv.LIVE_DIR = _old_dir
 shutil.rmtree(_tmp, ignore_errors=True)
+
+print('«Полная приватность»: служба в сеть не ходит:')
+_sm, _said = pv.SPK_MODEL, []
+_ur = __import__('urllib.request').request
+_keep, _went = _ur.urlretrieve, []
+_ur.urlretrieve = lambda *a, **k: _went.append(a) or (_ for _ in ()).throw(OSError('проверка: сети нет'))
+pv.SPK_MODEL = os.path.join(tempfile.gettempdir(), 'protocol_no_such_dir', 'speaker.onnx')
+pv.net_off(True)
+ok(pv.ensure_spk_model(_said.append) is False and not _went and 'Приватность' in _said[-1], 'модели голосов нет — не скачивает, а говорит почему')
+ok(os.environ.get('HF_HUB_OFFLINE') == '1', 'huggingface — без сети')
+pv.net_off(False)
+pv.ensure_spk_model(_said.append)
+ok(len(_went) == 1 and os.environ.get('HF_HUB_OFFLINE') == '0', 'выключили — скачивание снова пробуется')
+_ur.urlretrieve, pv.SPK_MODEL = _keep, _sm
+shutil.rmtree(os.path.join(tempfile.gettempdir(), 'protocol_no_such_dir'), ignore_errors=True)
 
 print('Protocol закрылся не сам (диспетчер задач, сбой):')
 import json  # noqa: E402

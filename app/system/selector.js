@@ -32,6 +32,8 @@ module.exports = function makeSelector(d) {
   let ready = false;          // страница загружена — можно слать
   let pending = null;         // открыли до загрузки страницы
   let ackT = null, loadT = null, idleT = null, painted = false;
+  let openedAt = 0;
+  let writing = false, typed = false;   // вводят текст в Селекторе (windows/selector_pad.js): клавиши идут в поле
   let asked = false, isFront = false, onFront = null;   // просили выйти вперёд; вышли; кто этого ждёт
 
   const alive = () => !!win && !win.isDestroyed();
@@ -45,7 +47,7 @@ module.exports = function makeSelector(d) {
   function drop(why) {
     tellHidden();
     clearTimeout(ackT); clearTimeout(loadT); clearTimeout(idleT);
-    pending = null; ready = false; painted = false;
+    pending = null; ready = false; painted = false; writing = false;
     const w = win; win = null;
     if (why) note('селектор: окно пересоздаётся', why);
     if (w && !w.isDestroyed()) {
@@ -62,6 +64,7 @@ module.exports = function makeSelector(d) {
       webPreferences: { contextIsolation: true, nodeIntegration: false, preload: path.join(dir, 'preload.js'), backgroundThrottling: false },
     });
     const w = win;
+    w._ownFade = true;             // прозрачностью при показе управляет сам (system/soft_show.js не нужен)
     w.setAlwaysOnTop(true, 'screen-saver');
     ready = false;
     w.loadFile(path.join(dir, 'windows', 'selector.html')).catch(() => {});
@@ -80,15 +83,21 @@ module.exports = function makeSelector(d) {
     // зажатый селектор закрывается.
     w.webContents.on('before-input-event', (ev, input) => {
       if (input.key === 'F24') return;   // своё же пустое нажатие (reveal)
+      if (writing && !input.alt && !/^(Alt|Escape)$/.test(input.key)) {
+        // клавишу, которой ввод открыли, ещё держат: её автоповтор — не текст
+        if (input.type === 'keyDown' && !input.isAutoRepeat) typed = true;
+        if (typed || input.type !== 'keyDown') return;
+      }
       ev.preventDefault();
       if (win !== w) return;
-      w.webContents.send('selector-key', { type: input.type === 'keyUp' ? 'up' : 'down', key: input.key, code: input.code, repeat: !!input.isAutoRepeat });
+      w.webContents.send('selector-key', { type: input.type === 'keyUp' ? 'up' : 'down', key: input.key, code: input.code, repeat: !!input.isAutoRepeat, ctrl: !!input.control });
     });
     // Ушли в другое окно (Alt+Tab, щелчок по другому монитору) — селектор прячется сам
-    w.on('blur', () => { if (win === w && w.isVisible()) hide(false); });
+    // (первые мгновения — не в счёт: это потеря фокуса прошлого раза, если закрыли и тут же открыли)
+    w.on('blur', () => { if (win === w && w.isVisible() && Date.now() - openedAt > 150) hide(false); });
     // Спрятали как угодно (действие прячет окно само, без hide()) — мышь, цифры и Esc сразу отдаются обратно. Без этого помощник
     // забирал щелчки во всей системе, пока Protocol не закроют (24.12.2026, «экран блокируется»)
-    w.on('hide', () => { if (win === w) tellHidden(); });
+    w.on('hide', () => { if (win === w && !w.isVisible()) tellHidden(); });   // событие приходит с опозданием: закрыли и тут же открыли — клавиши и мышь остаются у открытого
     w.on('closed', () => { if (win === w) { tellHidden(); win = null; ready = false; clearTimeout(ackT); clearTimeout(loadT); clearTimeout(idleT); } });
   }
 
@@ -107,13 +116,14 @@ module.exports = function makeSelector(d) {
     if (!alive()) return;
     const w = win;
     clearTimeout(idleT);
-    painted = false;
+    painted = false; writing = false;
     try { w.setOpacity(0); } catch (e) {}
     // после действия фокус отдан игре через setFocusable(false) (game_focus.js) — вернуть, иначе со второго раза окно не слышит клавиш
     try { if (!w.isFocusable()) { w.setFocusable(true); w.setSkipTaskbar(true); } } catch (e) {}
     const at = place();
     w.webContents.send('selector-open', Object.assign({ cur: at }, p));
     asked = false; isFront = false; onFront = null;
+    openedAt = Date.now();
     w.showInactive();
     try { w.moveTop(); } catch (e) {}   // над памяткой и заметками: без активации окно остаётся, где было в стопке
     let mid = null;
@@ -185,6 +195,7 @@ module.exports = function makeSelector(d) {
   }
 
   function hide(toGame) {
+    writing = false;
     clearTimeout(ackT);
     pending = null;
     tellHidden();
@@ -206,6 +217,18 @@ module.exports = function makeSelector(d) {
     try { win.setOpacity(1); } catch (err) {}
   });
   ipcMain.on('selector-close', (e) => { if (mine(e)) hide(true); });
+  ipcMain.on('selector-write', (e) => {
+    if (!mine(e) || !win.isVisible()) return;
+    if (!writing) { writing = true; typed = false; try { if (d.onWrite) d.onWrite(); } catch (err) { note('селектор: ввод', String(err && err.message || err)); } }
+    if (!win.isFocused()) { asked = false; front(); }
+  });
+  ipcMain.on('selector-note', (e, n) => {
+    if (!mine(e) || !shown()) return;
+    tellHidden();
+    try { d.note(n && typeof n === 'object' ? n : {}, win); } catch (err) { note('селектор: заметка', String(err && err.message || err)); }
+    if (shown()) hide(true);
+  });
+  ipcMain.on('selector-copy', (e, t) => { if (mine(e) && typeof t === 'string' && t) d.copy(t.slice(0, 200)); });
   ipcMain.on('selector-aim', (e) => { if (mine(e)) front(); });
   ipcMain.on('selector-run', (e, id) => {
     if (!mine(e) || typeof id !== 'string') return;
@@ -230,7 +253,7 @@ module.exports = function makeSelector(d) {
   }
 
   // клавиша, пришедшая мимо окна (глобальные цифры и Esc в main.js)
-  function key(k) { if (shown()) win.webContents.send('selector-key', { type: 'down', key: k.key, code: k.code, repeat: false }); }
+  function key(k) { if (shown()) win.webContents.send('selector-key', { type: 'down', key: k.key, code: k.code, repeat: false, ctrl: !!k.ctrl }); }
 
   // запись Bodycam идёт, пока Селектор открыт: этап и сроки в середине — свежие
   function scene(s) { if (shown()) win.webContents.send('selector-scene', s); }

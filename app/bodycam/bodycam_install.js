@@ -19,11 +19,12 @@
  *                     моделью Silero (m.tts, root/models/tts/) — только по кнопке «Голос персонажа».
  *                     Пакет может быть и в whisper, и в tts (filelock…): снимается, только
  *                     когда не нужен ни тому, ни другому.
- *   wheels.live     — «Живой» голос персонажа (22.12.2026): Qwen3-TTS на видеокарте, torch с CUDA
- *                     (~3,8 ГБ на диске) и модель (m.live, root/models/live/, 4,2 ГБ) — по кнопке.
- *                     torch, huggingface-hub и tokenizers там свои: пока «Живой» стоит, его версии
- *                     главнее версий Silero и Whisper (effective) — иначе проверка сочла бы их
- *                     «недоставленными» и вернула бы прежние, а с ними Qwen не работает.
+ *   wheels.live     — «Живой» голос персонажа: с 24.12.2026 — программа qwentts.cpp и модели
+ *                     (m.live, root/models/live/, 2,7 ГБ), из пакетов — один soundfile. По кнопке.
+ *   liveOld         — что ставил «Живой» до 6.0.0 включительно (PyTorch, ~10 ГБ): имена пакетов с
+ *                     версиями. Их torch, huggingface-hub и tokenizers годятся Silero и Whisper (oldOk),
+ *                     поэтому обновление Protocol ничего не «недоставляет»; снимаются вместе со старыми
+ *                     файлами модели, когда человек ставит новый «Живой» или удаляет прежний.
  * Чего не хватает, видно по самим пакетам на диске, а не по номеру в отметке: среда
  * прежних версий (всё сразу) обновления не требует.
  *
@@ -62,11 +63,23 @@ const ttsFile = (root, m) => path.join(root, 'models', 'tts', m.tts.file);
 const liveDir = (root) => path.join(root, 'models', 'live');
 const dlDir = (root) => path.join(root, 'downloads');
 
+// Новый «Живой» (qwentts.cpp) отмечен своим файлом, а в installed.json — live: false. Папка одна на все версии Protocol, а 6.0.0,
+// увидев там live: true, считает своим «Живой» на PyTorch и вместе с любой моделью Bodycam молча докачивает его ~8 ГБ
+// (24.12.2026: «Скачиваю GigaAM-v3 · 3,6 ГБ из ~0,23 ГБ»). В памяти: live 'gguf' — новый, true — прежний.
+const LIVE_MARK = 'live-gguf.json';
+const liveMarked = (root) => fs.existsSync(path.join(root, LIVE_MARK));
 function readMark(root) {
-  try { return JSON.parse(fs.readFileSync(path.join(root, MARK), 'utf8')); } catch (e) { return null; }
+  let v = null;
+  try { v = JSON.parse(fs.readFileSync(path.join(root, MARK), 'utf8')); } catch (e) { return null; }
+  return v && liveMarked(root) ? Object.assign(v, { live: 'gguf' }) : v;
 }
 // Рядом и с переименованием: выключенный посреди записи ПК оставлял бы пустую отметку — и «не установлено» при целых файлах
-const writeMark = (root, v) => writeSafe(path.join(root, MARK), JSON.stringify(v, null, 1));
+function writeMark(root, v) {
+  const own = v.live === 'gguf';
+  if (own) writeSafe(path.join(root, LIVE_MARK), '{}');
+  else fs.rmSync(path.join(root, LIVE_MARK), { force: true });
+  writeSafe(path.join(root, MARK), JSON.stringify(Object.assign({}, v, { live: own ? false : !!v.live }), null, 1));
+}
 
 function sha256File(p) {
   return new Promise((resolve, reject) => {
@@ -104,13 +117,57 @@ const liveWheels = (m) => (m.wheels && m.wheels.live) || [];
 const nameKey = (n) => String(n).toLowerCase().replace(/[-_.]+/g, '_');
 // имена — приведённые (pip пишет и «huggingface_hub», и «huggingface-hub»)
 const names = (list) => list.map((w) => nameKey(w.name));
-/** Пакеты групп с поправкой на «Живой»: пакет, который есть и у него, — его версии. */
-function effective(m, list, live) {
-  if (!live) return list;
-  const lv = new Map(liveWheels(m).map((w) => [nameKey(w.name), w]));
-  return list.map((w) => lv.get(nameKey(w.name)) || w);
+// Пакеты прежнего «Живого» (PyTorch), которые ещё стоят в этой установке.
+const oldList = (m) => (m && m.liveOld && m.liveOld.wheels) || [];
+/** Стоит нужная версия — или версия прежнего «Живого»: с ней Silero и Whisper работают (проверено 22.12.2026). */
+function hasWheel(have, m, w) {
+  if (have.has(distKey(w.name, w.version))) return true;
+  if (!oldList(m).every((x) => have.has(distKey(x.name, x.version)))) return false;   // снят наполовину — его torch уже не запустится
+  const o = oldList(m).find((x) => nameKey(x.name) === nameKey(w.name));
+  return !!o && have.has(distKey(o.name, o.version));
 }
-const haveAll = (have, list) => list.every((w) => have.has(distKey(w.name, w.version)));
+const haveAll = (have, m, list) => list.every((w) => hasWheel(have, m, w));
+/** Стоит ли прежний «Живой» — хоть один пакет, который ставил только он (снятие могло прерваться на полпути). */
+function hasOld(root, m) {
+  if (!oldList(m).length) return false;
+  const now = new Set([].concat(m.wheels.base, whisperWheels(m), m.wheels.cuda || [], ttsWheels(m), liveWheels(m)).map((w) => distKey(w.name, w.version)));
+  const have = installedDists(root);
+  return oldList(m).some((w) => { const k = distKey(w.name, w.version); return !now.has(k) && have.has(k); });
+}
+/** Файлы в папке «Живого» не из списка — от прежней версии. Недокачанное (.part) и распакованная программа — свои. */
+function oldLiveFiles(root, m) {
+  if (!m || !m.live) return [];
+  const own = new Set(m.live.files.reduce((a, f) => a.concat(f.path, f.path + '.part'), ['engine']));
+  try { return fs.readdirSync(liveDir(root)).filter((x) => !own.has(x)); } catch (e) { return []; }
+}
+/** Стереть файлы прежней модели «Живого» (~8 ГБ). */
+function tidyLive(root, m) {
+  let freed = 0;
+  for (const x of oldLiveFiles(root, m)) {
+    const p = path.join(liveDir(root), x);
+    try { const s = fs.statSync(p); freed += s.isDirectory() ? dirBytes(p) : s.size; } catch (e) {}
+    fs.rmSync(p, { recursive: true, force: true, maxRetries: 3 });
+  }
+  return freed;
+}
+/** Какие пакеты прежнего «Живого» снять: всё, кроме того, что в той же версии нужно остальному.
+ *  restore — у Silero или Whisper была своя версия: её надо поставить заново. live — ставится новый: его пакеты
+ *  (soundfile, typing_extensions — той же версии) не снимать, план их уже не качает. */
+function oldToDrop(root, m, live) {
+  const mark = readMark(root) || {}, have = installedDists(root);
+  const whisperOn = !!mark.cuda || (mark.models || []).some((id) => isWhisper(id) && modelReady(root, m, id));
+  const want = new Map();
+  for (const w of m.wheels.base.concat(whisperOn ? whisperWheels(m) : [], mark.tts ? ttsWheels(m) : [], mark.cuda ? m.wheels.cuda : [], live ? liveWheels(m) : [])) want.set(nameKey(w.name), w.version);
+  const drop = [];
+  let restore = false;
+  if (hasOld(root, m)) for (const w of oldList(m)) {
+    const v = want.get(nameKey(w.name));
+    if (v === w.version || !have.has(distKey(w.name, w.version))) continue;
+    if (v) restore = true;
+    drop.push(w.name);
+  }
+  return { drop, restore };
+}
 
 /**
  * Что скачать с нуля. cuda — библиотеки NVIDIA (они только для Whisper, поэтому тянут и его
@@ -127,7 +184,7 @@ function plan(m, opts) {
     items.push({ kind, name, version: f.version, url: f.url, mirror: f.mirror, size: f.size, sha256: f.sha256, alt: f.alt, dest });
   };
   if (o.live && !m.live) throw new Error('в этом списке установки нет «Живого» голоса');
-  const wh = (list, kind) => { for (const w of effective(m, list, o.live)) add(kind, w.name, w, ['downloads', w.file]); };
+  const wh = (list, kind) => { for (const w of list) add(kind, w.name, w, ['downloads', w.file]); };
   add('python', 'Python ' + m.python.version, m.python, ['downloads', m.python.file]);
   add('pip', 'pip', m.pip, ['downloads', m.pip.file]);
   wh(m.wheels.base, 'wheel');
@@ -162,20 +219,24 @@ function planFor(root, m, opts) {
   const cuda = o.cuda == null ? !!(prev && prev.cuda) : !!o.cuda;
   // голос персонажа — как ускорение: стоял — переустановка ради субтитров его не теряет
   const tts = !!m.tts && (o.tts == null ? !!(prev && prev.tts) : !!o.tts);
-  const live = !!m.live && (o.live == null ? !!(prev && prev.live) : !!o.live);
+  // прежний «Живой» (PyTorch) сам не заменяется: ради субтитров молча качались бы 2,7 ГБ — только по кнопке
+  const live = !!m.live && (o.live == null ? !!(prev && prev.live) && !hasOld(root, m) : !!o.live);
+  const swap = o.live === true && inPlace && hasOld(root, m);
   const p = plan(m, { cuda, tts, live, models: o.models || [], whisper: keep.some(isWhisper) });
+  // модель «Живого» — только по его кнопке: ради субтитров или Bodycam недостающее не докачивается, страница Voice предложит сама
+  if (o.live !== true) { p.items = p.items.filter((it) => it.kind !== 'live'); p.bytes = p.items.reduce((s, x) => s + x.size, 0); }
   const exists = (it) => { try { const n = fs.statSync(path.join(root, ...it.dest)).size; return variants(it).some((v) => v.size === n); } catch (e) { return false; } };
   if (inPlace) {
     const have = installedDists(root);
     p.items = p.items.filter((it) => it.kind !== 'python' &&
-      !((it.kind === 'wheel' || it.kind === 'cuda') && have.has(distKey(it.name, it.version))));
+      !((it.kind === 'wheel' || it.kind === 'cuda') && (swap ? have.has(distKey(it.name, it.version)) : hasWheel(have, m, it))));
     if (!p.items.some((it) => it.kind === 'wheel' || it.kind === 'cuda')) p.items = p.items.filter((it) => it.kind !== 'pip');
     p.bytes = p.items.reduce((s, x) => s + x.size, 0);
   }
   // сколько правда придётся скачать: модели, уже лежащие целиком, — нет, у недокачанных — остаток
   const have = (it) => { try { return Math.min(it.size, fs.statSync(path.join(root, ...it.dest) + '.part').size); } catch (e) { return 0; } };
   const dl = p.items.filter((it) => !exists(it)).reduce((s, x) => s + x.size - have(x), 0);
-  return { items: p.items, bytes: p.bytes, dl, prev, inPlace, keep, cuda, tts, live };
+  return { items: p.items, bytes: p.bytes, dl, prev, inPlace, keep, cuda, tts, live, swap };
 }
 
 /** Чего не хватает голосу персонажа: 'python' | 'packages' | 'model' | '' (всё на месте). */
@@ -184,7 +245,7 @@ function lacksTts(root, m) {
   if (!mark || !fs.existsSync(pythonExe(root))) return 'python';
   if (!m || !m.tts) return 'model';
   const have = installedDists(root);
-  if (!haveAll(have, effective(m, m.wheels.base.concat(ttsWheels(m)), !!mark.live))) return 'packages';
+  if (!haveAll(have, m, m.wheels.base.concat(ttsWheels(m)))) return 'packages';
   try { return fs.statSync(ttsFile(root, m)).size === m.tts.size ? '' : 'model'; } catch (e) { return 'model'; }
 }
 
@@ -194,12 +255,15 @@ function liveModelReady(root, m) {
   return m.live.files.every((f) => { try { return fs.statSync(path.join(liveDir(root), ...f.path.split('/'))).size === f.size; } catch (e) { return false; } });
 }
 
+/** Осталось ли что-то от прежнего «Живого» (PyTorch): пакеты или файлы модели. */
+const liveOldLeft = (root, m) => hasOld(root, m) || oldLiveFiles(root, m).length > 0;
+
 /** Чего не хватает «Живому»: 'python' | 'packages' | 'model' | '' (всё на месте). */
 function lacksLive(root, m) {
   const mark = readMark(root);
   if (!mark || !fs.existsSync(pythonExe(root))) return 'python';
   if (!m || !m.live) return 'model';
-  if (!haveAll(installedDists(root), effective(m, m.wheels.base, true).concat(liveWheels(m)))) return 'packages';
+  if (!haveAll(installedDists(root), m, m.wheels.base.concat(liveWheels(m)))) return 'packages';
   return liveModelReady(root, m) ? '' : 'model';
 }
 
@@ -209,8 +273,7 @@ function lacks(root, m, id) {
   if (!mark || !fs.existsSync(pythonExe(root))) return 'python';
   if (m && m.wheels) {
     const have = installedDists(root);
-    const need = effective(m, m.wheels.base.concat(isWhisper(id) ? whisperWheels(m) : []), !!mark.live);
-    if (!haveAll(have, need)) return 'packages';
+    if (!haveAll(have, m, m.wheels.base.concat(isWhisper(id) ? whisperWheels(m) : []))) return 'packages';
   }
   return modelReady(root, m, id) ? '' : 'model';
 }
@@ -220,10 +283,10 @@ function whisperBytes(root, m) {
   // общие с голосом персонажа пакеты (filelock…) Whisper не считаются: иначе «Библиотеки
   // Whisper» показывались бы у того, кто ставил только голос
   // и общие с «Живым» (huggingface-hub, tokenizers, tqdm…)
-  return filesBytes(ownFiles(root, whisperOwn(m)));
+  return filesBytes(ownFiles(root, whisperOwn(root, m)));
 }
-function whisperOwn(m) {
-  const other = new Set(names(ttsWheels(m)).concat(names(liveWheels(m))));
+function whisperOwn(root, m) {
+  const other = new Set(names(ttsWheels(m)).concat(names(liveWheels(m)), hasOld(root, m) ? names(oldList(m)) : []));
   return whisperWheels(m).map((w) => w.name).filter((n) => !other.has(nameKey(n)));
 }
 // Файлы пакетов с такими именами (по RECORD) и их общий размер.
@@ -323,7 +386,7 @@ function dropWhisper(root, m) {
   writeMark(root, Object.assign(mark, { cuda: false }));
   // общие с голосом персонажа пакеты остаются, пока он стоит
   // и общие с «Живым» — пока он стоит
-  const keepTts = new Set((mark.tts ? names(ttsWheels(m)) : []).concat(mark.live ? names(liveWheels(m)) : []));
+  const keepTts = new Set((mark.tts ? names(ttsWheels(m)) : []).concat(mark.live ? names(liveWheels(m)) : [], hasOld(root, m) ? names(oldList(m)) : []));
   return dropWheels(root, m.wheels.cuda.map((w) => w.name)) + dropWheels(root, whisperWheels(m).map((w) => w.name).filter((n) => !keepTts.has(nameKey(n))));
 }
 
@@ -343,9 +406,9 @@ function dropTts(root, m) {
 }
 
 /**
- * Убрать «Живой»: модель и его пакеты. Пакет, нужный Silero или Whisper в другой версии (torch,
- * huggingface-hub, tokenizers), тоже снимается — его прежнюю версию надо поставить заново:
- * restore: true, и main.js сразу зовёт install (без «Живого»). Общее той же версии остаётся.
+ * Убрать «Живой»: программу, модели и его пакеты — и всё, что осталось от прежнего (PyTorch). Пакет, который у Silero или
+ * Whisper был своей версии (torch, huggingface-hub, tokenizers), надо поставить заново: restore: true, и main.js сразу
+ * зовёт install (без «Живого»).
  */
 function dropLive(root, m) {
   const mark = readMark(root);
@@ -353,30 +416,21 @@ function dropLive(root, m) {
   writeMark(root, Object.assign(mark, { live: false }));
   let freed = dirBytes(liveDir(root));
   fs.rmSync(liveDir(root), { recursive: true, force: true, maxRetries: 3 });
-  const whisperOn = whisperBytes(root, m) > 0;
-  const want = new Map();
-  for (const w of m.wheels.base.concat(whisperOn ? whisperWheels(m) : [], mark.tts ? ttsWheels(m) : [], mark.cuda ? m.wheels.cuda : [])) want.set(nameKey(w.name), w.version);
-  const drop = [];
-  let restore = false;
-  for (const w of liveWheels(m)) {
-    const v = want.get(nameKey(w.name));
-    if (v === w.version) continue;
-    if (v) restore = true;
-    drop.push(w.name);
-  }
-  freed += dropWheels(root, drop);
-  return { freed, restore };
+  const old = oldToDrop(root, m);
+  // typing_extensions — общий с «Быстрым» и Whisper: стоят они — остаётся
+  const keep = new Set(names(m.wheels.base).concat(mark.tts ? names(ttsWheels(m)) : [], whisperBytes(root, m) > 0 ? names(whisperWheels(m)) : []));
+  freed += dropWheels(root, Array.from(new Set(old.drop.concat(liveWheels(m).map((w) => w.name).filter((n) => !keep.has(nameKey(n)))))));
+  return { freed, restore: old.restore };
 }
 
-/** Сколько занимает «Живой»: модель и его пакеты, кроме общих с Bodycam. Общие с «Быстрым» (torch…) — здесь:
- *  при «Живом» стоят его версии, и «Убрать Быстрый» их не тронет (23.12.2026 — «Быстрый» показывал 1,3 ГБ вместо 0,15). */
+/** Сколько занимает «Живой»: папка и его пакеты, вместе с оставшимся от прежнего (PyTorch), кроме общих с Bodycam. */
 function liveBytes(root, m) {
   if (!m || !m.live) return 0;
-  return dirBytes(liveDir(root)) + filesBytes(ownFiles(root, liveOwn(m)));
+  return dirBytes(liveDir(root)) + filesBytes(ownFiles(root, liveOwn(root, m)));
 }
-function liveOwn(m) {
+function liveOwn(root, m) {
   const other = new Set(names(m.wheels.base).concat(names(whisperWheels(m))));
-  return liveWheels(m).map((w) => w.name).filter((n) => !other.has(nameKey(n)));
+  return Array.from(new Set(liveWheels(m).concat(hasOld(root, m) ? oldList(m) : []).map((w) => w.name))).filter((n) => !other.has(nameKey(n)));
 }
 
 /** Сколько занимает «Быстрый» (модель и пакеты только его: общие с Whisper и стоящим «Живым» не считаются). */
@@ -385,8 +439,7 @@ function ttsBytes(root, m) {
   return dirBytes(path.join(root, 'models', 'tts')) + filesBytes(ownFiles(root, ttsOwn(root, m)));
 }
 function ttsOwn(root, m) {
-  const mark = readMark(root) || {};
-  const other = new Set(names(whisperWheels(m)).concat(mark.live ? names(liveWheels(m)) : []));
+  const other = new Set(names(whisperWheels(m)).concat(names(liveWheels(m)), hasOld(root, m) ? names(oldList(m)) : []));
   return ttsWheels(m).map((w) => w.name).filter((n) => !other.has(nameKey(n)));
 }
 
@@ -447,9 +500,9 @@ function warmSizes(root, m) {
     const mark = readMark(root);
     const v = {
       bytes: await dirBytesAsync(root),
-      whisper: mark && m && m.wheels ? await filesBytesAsync(ownFiles(root, whisperOwn(m))) : 0,
+      whisper: mark && m && m.wheels ? await filesBytesAsync(ownFiles(root, whisperOwn(root, m))) : 0,
       tts: mark && m && m.tts ? await dirBytesAsync(path.join(root, 'models', 'tts')) + await filesBytesAsync(ownFiles(root, ttsOwn(root, m))) : 0,
-      live: mark && m && m.live ? await dirBytesAsync(liveDir(root)) + await filesBytesAsync(ownFiles(root, liveOwn(m))) : 0,
+      live: mark && m && m.live ? await dirBytesAsync(liveDir(root)) + await filesBytesAsync(ownFiles(root, liveOwn(root, m))) : 0,
       leftover: await dirBytesAsync(dlDir(root)),
     };
     // пока считали, папку поменяли — эти числа не запоминать
@@ -484,6 +537,7 @@ function status(root, m) {
     ttsBytes: z.tts,
     live: !!(mark && m && m.live && !lacksLive(root, m)),
     liveBytes: z.live,
+    liveOld: !!(mark && m && m.live && liveOldLeft(root, m)),
     leftover: z.leftover,
   };
 }
@@ -681,6 +735,8 @@ async function installNow(root, m, opts) {
   const onProgress = o.onProgress || (() => {});
   const signal = o.signal;
   try { fs.mkdirSync(root, { recursive: true }); } catch (e) { throw new Error(plain(e)); }
+  // модель прежнего «Живого» новой программе не годится — её ~8 ГБ освобождаются до скачивания
+  if (o.live && m.live) await off('tidyLive', root, m);
   const p = planFor(root, m, o);
   // место — до скачивания, а не после десяти гигабайт
   const free = freeSpace(root);
@@ -722,7 +778,7 @@ async function installNow(root, m, opts) {
   // Пакет меняет версию (torch «Быстрого» ↔ «Живого») — прежний снимаем сами: первым делом у него пропадает dist-info, и
   // прерванная замена честно видна как «не хватает пакетов». Отметку не снимаем: до 24.12.2026 закрытый в эту минуту
   // Protocol показывал «не установлено» и ставил всё заново, забыв об обоих голосах Voice.
-  if (inPlace) await off('dropWheels', root, p.items.filter((it) => it.kind === 'wheel' || it.kind === 'cuda').map((it) => it.name));
+  if (inPlace) await off('dropWheels', root, p.items.filter((it) => it.kind === 'wheel' || it.kind === 'cuda').map((it) => it.name).concat(p.swap ? oldToDrop(root, m, true).drop : []));
   await pipInstall(root, m, p.items, signal);
   if (inPlace && prev.cuda && !p.cuda) {
     // ускорение больше не нужно — библиотеки CUDA (~2 ГБ на диске) снимаем
@@ -732,7 +788,9 @@ async function installNow(root, m, opts) {
 
   const models = Array.from(new Set([...(prev && prev.models || []), ...(o.models || [])]))
     .filter((id) => modelReady(root, m, id));
-  writeMark(root, { version: m.version, cuda: p.cuda, tts: p.tts, live: p.live, python: m.python.version, models, date: new Date().toISOString() });
+  writeMark(root, { version: m.version, cuda: p.cuda, tts: p.tts, live: p.live && 'gguf', python: m.python.version, models, date: new Date().toISOString() });
+  // 6.0.0, запущенная рядом, могла докачивать сюда свой «Живой» — новый стоит, и эти гигабайты ничьи
+  if (p.live && !lacksLive(root, m) && oldLiveFiles(root, m).length) { try { await off('tidyLive', root, m); } catch (e) {} }
   // скачанные колёса и архив больше не нужны — это до 1,4 ГБ. Не дали стереть — установке это не мешает
   try { await fs.promises.rm(dlDir(root), { recursive: true, force: true, maxRetries: 3 }); } catch (e) { (o.onNote || (() => {}))('загрузки не стёрлись: ' + (e.code || e.message)); }
   onProgress({ phase: 'done', name: '', done: p.bytes, total: p.bytes });
@@ -865,7 +923,7 @@ function dropPython(root) { fs.rmSync(pyDir(root), { recursive: true, force: tru
  * Удаление в отдельном потоке: off('remove', root) → то же, что remove(root), но главный процесс не замирает.
  * Поток не поднялся — удаляем здесь: пусть с паузой, но удалится.
  */
-const OFF = ['remove', 'removeLeft', 'removeModel', 'dropTts', 'dropLive', 'dropWhisper', 'dropLeftover', 'dropWheels', 'dropPython', 'dropMoving'];
+const OFF = ['remove', 'removeLeft', 'removeModel', 'dropTts', 'dropLive', 'tidyLive', 'dropWhisper', 'dropLeftover', 'dropWheels', 'dropPython', 'dropMoving'];
 function off(name, ...args) {
   if (!OFF.includes(name)) return Promise.reject(new Error('не удаление: ' + name));
   return new Promise((resolve, reject) => {
@@ -884,6 +942,6 @@ function off(name, ...args) {
 }
 
 module.exports = {
-  plain, plan, planFor, lacks, lacksTts, dropTts, ttsFile, lacksLive, dropLive, liveDir, liveModelReady, status, install, addModel, removeModel, NOT_SPEECH, remove, removeLeft, leftRemoving, dropPython, off, moveTo, dropMoving, freeSpace, modelReady, isWhisper,
+  plain, plan, planFor, lacks, lacksTts, dropTts, ttsFile, lacksLive, dropLive, tidyLive, oldToDrop, liveOldLeft, liveDir, liveModelReady, status, install, addModel, removeModel, NOT_SPEECH, remove, removeLeft, leftRemoving, dropPython, off, moveTo, dropMoving, freeSpace, modelReady, isWhisper,
   dropWhisper, dropWheels, dropLeftover, pythonExe, modelDir, speakerFile, fetchFile, sha256File, MARK, installedDists, voiceBytes, warmSizes,
 };

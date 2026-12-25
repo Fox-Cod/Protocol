@@ -870,10 +870,13 @@
 	.fx.rich ul,.fx.rich ol{margin:.1em 0;padding-left:1.3em}
 	.fx.rich li{margin:0}
 	.fx.rich b{font-weight:800;color:var(--ink)}
-	.facts{display:flex;gap:6px;margin-top:auto;padding-top:6px}
+	.facts{display:flex;flex-wrap:wrap;gap:6px;margin-top:auto;padding-top:6px}
 	.facts button{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);background:var(--chip);color:var(--ink2);border-radius:8px;padding:6px 9px;font:700 10.5px/1 var(--sans);cursor:pointer}
 	.facts button:first-child{flex:1;justify-content:center}
 	.facts button:hover{border-color:var(--accent);color:var(--ink)}
+	.lnk{border:0;padding:0;background:none;color:var(--accent);font:inherit;font-weight:700;cursor:pointer} .lnk:hover{text-decoration:underline}
+	.facts button{white-space:nowrap}
+	.facts button.insel{border-color:var(--accent);background:var(--accent);color:#fff}
 	.facts button.del:hover{border-color:var(--danger);color:var(--danger)}
 	.fgrp{margin-bottom:22px}
 	.flist{display:flex;flex-direction:column;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden;position:relative}
@@ -1057,6 +1060,10 @@
 	.pvopt .pvwarn svg{margin-top:2px}
 	.pvof{margin-top:auto;display:flex;flex-direction:column;gap:6px;padding-top:2px}
 	.pvobtn{justify-content:center;width:100%;height:40px}
+	.pvs .pvrow.pvnew{margin:0 0 12px;flex-wrap:nowrap}
+	.pvof.two{flex-direction:row;flex-wrap:wrap}
+	.pvof.two .pvobtn{flex:1 1 0;width:auto;min-width:0}
+	.pvof.two .pvhint{flex:1 0 100%}
 	.pvof .pvhint{margin:0;text-align:center}
 	.pvof .pvok{display:flex;align-items:center;justify-content:center;gap:6px;height:38px;border-radius:11px;background:color-mix(in srgb,#3fbf7f 12%,transparent)}
 	.pvof .pvok + .bcbtn{align-self:center}
@@ -1717,6 +1724,23 @@
 	/* Настройки под окно 1040 (13.11.2026): две колонки — «Вид и режимы» с «Приватностью»
 	   слева, «О программе», экспорт, импорт и сброс справа; в узком окне — одна */
 	.setwrap{max-width:none}
+	/* Настройки → Данные → «На диске» (25.12.2026, просьба автора): то же, что «Диск» в Bodycam, и Voice — в виде настроек */
+	.sdk{border:1px solid var(--line);border-radius:14px;background:var(--chip);padding:14px 16px;margin:4px 0 6px}
+	.sdkt{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+	.sdkt b{font:800 22px/1 var(--sans);color:var(--ink);font-variant-numeric:tabular-nums} .sdkt span{font:600 11.5px/1.3 var(--sans);color:var(--muted)} .sdkt .free{margin-left:auto}
+	.sdkt .free.low{color:var(--danger)}
+	.sdkbar{display:flex;gap:2px;height:9px;margin:12px 0 9px;border-radius:5px;overflow:hidden;background:var(--line)} .sdkbar u{min-width:3px;transition:flex-grow .3s}
+	.sdkleg{display:flex;flex-wrap:wrap;gap:5px 14px;font:600 11px/1.3 var(--sans);color:var(--muted)} .sdkleg span{display:inline-flex;align-items:center;gap:6px} .sdkleg u{width:8px;height:8px;border-radius:3px} .sdkleg b{font-weight:700;color:var(--ink2);font-variant-numeric:tabular-nums}
+	.c-base{background:#7c74ff}.c-speech{background:#35c3b2}.c-voice{background:#f08bb4}.c-left{background:#e0a24e}
+	.sdkw{display:flex;align-items:center;gap:6px;margin-top:12px;padding-top:11px;border-top:1px solid var(--line)} .sdkw>span{flex:1;min-width:0;font:500 11px/1.3 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+	.sdkg{margin:16px 0 1px;font:700 12.5px/1.3 var(--sans);color:var(--ink2)} .sdkg i{margin-left:7px;font:500 11px/1.2 var(--sans);color:var(--muted)}
+	.sdkr{gap:11px} .sdkr>div{min-width:0} .sdkr .sdki{flex:none;width:30px;height:30px;border-radius:9px;display:flex;align-items:center;justify-content:center;background:var(--accent-soft);color:var(--accent-ink)}
+	.sdkr.miss .sdki{background:none;box-shadow:inset 0 0 0 1.5px var(--line);color:var(--faint)} .sdkr.part .sdki{background:rgba(224,162,78,.14);color:color-mix(in srgb,#e0a24e var(--tk),#0b1020)}
+	.sdkr b{display:flex;align-items:center;flex-wrap:wrap;gap:4px 7px} .sdkr em{font:700 10px/1 var(--sans);font-style:normal;color:var(--muted)} .sdkr.ok em{color:var(--ok)} .sdkr.part em,.sdkr.dl em{color:color-mix(in srgb,#e0a24e var(--tk),#0b1020)}
+	.sdkr .sz{flex:none;min-width:54px;text-align:right;font:700 11.5px/1 var(--sans);color:var(--ink2);font-variant-numeric:tabular-nums;white-space:nowrap} .sdkr.miss .sz{color:var(--muted)}
+	.sdkb{flex:none;display:flex;gap:5px;min-width:98px;justify-content:flex-end} .sdkb .mbtn,.sdkw .mbtn,.sdkf .mbtn{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;flex:none} .sdk .mbtn:disabled,.sdkr .mbtn:disabled,.sdkf .mbtn:disabled{opacity:.5;cursor:default}
+	.sdkp{height:4px;margin-top:7px;border-radius:2px;background:var(--line);overflow:hidden} .sdkp u{display:block;height:100%;background:var(--accent);transition:width .3s}
+	.sdkf{display:flex;justify-content:flex-end;padding:11px 0 2px}
 	/* Настройки разделами (22.12.2026): панель — список разделов, страница — один раздел */
 	.setwrap.one{animation:setin .26s cubic-bezier(.22,.8,.24,1) both}
 	@keyframes setin{from{opacity:0;transform:translateY(6px)}}
@@ -1903,6 +1927,28 @@
 	.sechd:first-child{margin-top:0}
 	.sechd .ln{flex:1;height:1px;background:var(--line)}
 	.sechd.danger{color:var(--danger)}
+	.setdot.off{background:var(--ok)}
+	.swrow.netall{border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:4px 0 6px;background:var(--card);transition:border-color .2s,background .2s}
+	.swrow.netall>div{flex:1}.swrow.netall .sdki{color:var(--faint)}
+	.swrow.netall.on{border-color:color-mix(in srgb,var(--ok) 55%,transparent);background:color-mix(in srgb,var(--ok) 9%,var(--card))}.swrow.netall.on .sdki{color:var(--ok)}
+	.mtag{display:inline-block;margin-left:8px;padding:2px 6px;border-radius:5px;font:600 10px/1.2 var(--sans);font-style:normal;color:var(--muted);background:var(--chip)}
+	.mtag.on{color:var(--danger);background:color-mix(in srgb,var(--danger) 14%,transparent)}
+	.sechb{flex:1;min-width:0;display:flex;align-items:center;gap:7px;margin:-6px 0;padding:6px 0;border:0;background:none;font:inherit;letter-spacing:inherit;text-transform:inherit;color:inherit;text-align:left;cursor:pointer;border-radius:4px;transition:color .15s}
+	.sechb:hover,.sechd.shut .sechb:hover{color:var(--ink2)}
+	.sechb:focus-visible{outline:1px solid var(--accent);outline-offset:2px}
+	.sechv{display:flex;opacity:.6;transition:transform .18s,opacity .15s}
+	.sechb:hover .sechv{opacity:1}
+	.sechd.shut .sechv{transform:rotate(-90deg)}
+	.sechd.fold{transition:margin-bottom .24s cubic-bezier(.4,0,.2,1)}
+	.sechd.shut{margin-bottom:0}.sechd.shut .sechb{color:var(--muted)}
+	.secht{display:flex;margin:-8px 0;transition:opacity .15s,visibility .15s}.sechd.shut .secht{opacity:0;visibility:hidden}
+	.foldb{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:1fr;transition:grid-template-rows .24s cubic-bezier(.4,0,.2,1),opacity .2s,visibility .24s}
+	.foldb.shut{grid-template-rows:0fr;opacity:0;visibility:hidden}
+	.foldin{min-width:0;min-height:0;animation:foldclip .26s}.foldb.shut>.foldin{overflow:hidden;animation:none}
+	@keyframes foldclip{from,to{overflow:hidden}}
+	/* место под полосу прокрутки занято всегда: свернули группу — полоса ушла, а страница вбок не прыгнула */
+	.main:has(.setouter){scrollbar-gutter:stable}
+	@media (prefers-reduced-motion:reduce){.sechd.fold,.secht,.sechv,.foldb{transition:none}.foldin{animation:none}}
 	.setrow{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:8px}
 	/* Объяснение счётчика: длинный текст в настройках, поэтому кегль мельче
 	   основного, а границы блока мягче — это справка, а не элемент управления. */
@@ -2753,8 +2799,10 @@
 	.bxdiskt b{font:700 12.5px/1.2 var(--sans);color:var(--ink)}
 	.bxdiskt span{font:500 10.5px/1.2 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 	.bxdisksz{flex:none;font:800 13px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--ink)}
-	.bxdrow{display:grid;grid-template-columns:8px 128px minmax(0,1fr) 64px auto;align-items:center;gap:10px;padding:7px 12px;border-bottom:1px solid var(--line)}
+	.bxdrow{display:grid;grid-template-columns:8px 120px minmax(0,1fr) 54px auto;align-items:center;gap:10px;padding:7px 12px;border-bottom:1px solid var(--line)}
 	.bxdrow:hover{background:var(--chip)}
+	/* «Папка»: диск и место — под названием, рядом кнопки (в общей сетке длинная подпись налезала на них) */
+	.bxdrow.where{grid-template-columns:8px minmax(0,1fr) auto;row-gap:4px} .bxdrow.where .bxddot,.bxdrow.where .bxdbtns{grid-row:1/3} .bxdrow.where .bxdbtns{grid-column:3} .bxdrow.where b,.bxdrow.where .bxdst{grid-column:2} .bxdrow.where i{display:none} .bxdrow .bcbtn{white-space:nowrap}
 	.bxddot{width:8px;height:8px;border-radius:50%;background:var(--faint)}
 	.bxdrow.ok .bxddot{background:var(--ok)}
 	.bxdrow.part .bxddot,.bxdrow.dl .bxddot{background:#e0a24e}
@@ -2890,7 +2938,7 @@
 	   Сцена — одна лента (реплики, этапы, ответы адвокату), сверху этап и «Сделано»,
 	   справа сроки и что не прозвучало. Макеты — холст «Bodycam — варианты вкладки». */
 	.bcpage.cx{display:flex;flex-direction:column;gap:14px}
-	.cx .cxsrc{display:inline-flex;gap:14px;margin-right:12px;font:500 12px/1 var(--sans);color:var(--muted)}
+	.cx .cxsrc{display:inline-flex;align-items:center;gap:14px;margin-right:12px;font:500 11.5px/1 var(--sans);color:var(--muted)}
 	.cx .cxsrc span{display:inline-flex;align-items:center;gap:6px}
 	.cx .cxsrc i{width:7px;height:7px;border-radius:50%;background:var(--ok)}
 	.cxghost{display:inline-flex;align-items:center;gap:7px;height:38px;padding:0 14px;border-radius:11px;border:1px solid var(--line);background:transparent;color:var(--ink2);font:600 12.5px/1 var(--sans);cursor:pointer;white-space:nowrap}
@@ -3073,6 +3121,7 @@
 	.main:has(> .bcpage.cx){display:flex;flex-direction:column;padding:12px 20px 14px}
 	.main > .bcpage.cx{flex:1;min-height:0;gap:10px;padding-bottom:0}
 	.bcpage.cx .bxcrumbs{margin:0;flex:none}
+	.bcpage.cx .bxcrumbs .crumbs{font-size:11.5px;line-height:1}   /* один размер у всей строки: иначе подпись с кружком стояла на пиксель ниже соседей */
 	.bcpage.cx > .scwarn,.bcpage.cx > .bchnote{flex:none;margin:0}
 	.bcpage.cx .cxbody{flex:1;min-height:0;grid-template-rows:minmax(0,1fr);align-items:stretch;gap:12px}
 	.bcpage.cx .cxfeed{height:auto;min-height:0}
@@ -3392,7 +3441,7 @@
 			})
 			return r
 		}
-		var APP_VERSION = '6.0.0'
+		var APP_VERSION = '6.1.0'
 
 		var SERVERS = [
 			{ id: 'memphis', name: 'Memphis', icon: '🐻' }, { id: 'orlando', name: 'Orlando', icon: '🦢' },
@@ -3930,6 +3979,17 @@
 			}
 			var capS = useState(null), capture = capS[0], setCapture = capS[1]
 			var fvS = useState(function () { return lsObj('lumenFavs') }), favs = fvS[0], setFavs = fvS[1]
+			// «Мои заметки» в Селекторе (25.12.2026): отмеченные записи Избранного, по порядку отметки; первая отметка ставит и само действие
+			var selNotes = Object.keys(favs).filter(function (k) { var f = favs[k]; return f && (f.type === 'note' || f.type === 'custom') && f.sel })
+			function selNoteToggle(k) {
+				var was = !!(favs[k] && favs[k].sel)
+				if (!was && selNotes.length >= SelectorLook.NOTES) { toast('В «Моих заметках» Селектора не больше ' + SelectorLook.NOTES); return }
+				setFavs(function (m) { if (!m[k]) return m; var n = Object.assign({}, m), f = Object.assign({}, m[k]); if (was) delete f.sel; else f.sel = Date.now(); n[k] = f; return n })
+				if (was) { toast('Убрано из Селектора'); return }
+				if (selNow.indexOf('notes') !== -1) { toast('Есть в Селекторе: «Мои заметки»'); return }
+				if (selNow.length < SelectorLook.MAX) { selPut(selNow.concat('notes')); toast('В Селекторе появилось действие «Мои заметки»') }
+				else toast('Отмечено. В Селекторе уже ' + SelectorLook.MAX + ' — поставьте «Мои заметки» вместо другого действия')
+			}
 			var favsRef = React.useRef(favs); favsRef.current = favs   // для обработчиков, подписанных один раз
 			// Памятка офицера: свои статьи по серверам { server: [{law, num, loc?, short, title}] } (memo_data.js)
 			var mmS = useState(function () { return lsObj('lumenMemo') }), memoPins = mmS[0], setMemoPins = mmS[1]
@@ -4060,6 +4120,7 @@
 			function aiReach() {
 				var url = (window.AI_CONFIG || {}).PROXY_URL
 				if (!url) { setAiChk('err'); toast('ИИ в этой сборке не настроен'); return }
+				if (!netOk()) return
 				setAiChk('wait')
 				var ac = typeof AbortController === 'function' ? new AbortController() : null
 				var tm = setTimeout(function () { if (ac) ac.abort() }, 8000)
@@ -4272,13 +4333,30 @@
 			var aufS = useState([]), auditFindings = aufS[0], setAuditFindings = aufS[1]
 			var aueS = useState(''), auditErr = aueS[0], setAuditErr = aueS[1]
 			var anS = useState(function () { return lsObj('lumenArtNotes') }), artNotes = anS[0], setArtNotes = anS[1]
-			var aeS = useState(function () { return !(LS && LS.getItem('lumenAI') === '0') }), aiEnabled = aeS[0], setAiEnabled = aeS[1]
-			var adS = useState(function () { return !(LS && LS.getItem('lumenAutoDb') === '0') }), autoDb = adS[0], setAutoDb = adS[1]
+			// «Полная приватность» (25.12.2026): сам запрет — в main.js (system/net_gate.js), здесь — то, что видит человек.
+			// aiPref, autoDbPref, autoUpdPref — его выбор, сохраняется; aiEnabled и другие — выбор с учётом запрета
+			// Включено хоть там, хоть здесь — включено: пропавшее или сброшенное хранилище окна сеть само не откроет
+			var noS = useState(function () { return !!(wapi.netOffNow && wapi.netOffNow()) || !!(LS && LS.getItem('lumenNetOff') === '1') }), netOff = noS[0], setNetOff = noS[1]
+			var nkS = useState(function () { var o = lsObj('lumenNetAsk'); return { duo: o.duo !== false, models: o.models !== false, author: o.author !== false } }), netAsk = nkS[0], setNetAsk = nkS[1]   // уходит только по кнопке
+			var netRef = React.useRef({}); netRef.current = { off: netOff, ask: netAsk }
+			useEffect(function () {
+				try { if (netOff) LS.setItem('lumenNetOff', '1'); else LS.removeItem('lumenNetOff'); LS.setItem('lumenNetAsk', JSON.stringify(netAsk)) } catch (e) {}
+				try { wapi.setPrivacy && wapi.setPrivacy({ offline: netOff, duo: netAsk.duo, models: netAsk.models }) } catch (e) {}
+			}, [netOff, netAsk])
+			// Можно ли выйти в сеть по кнопке; нет — сказать, где включить
+			function netOk(what) {
+				var n = netRef.current, t = n.off ? 'Включена «Полная приватность» — Protocol не выходит в сеть' : what && !n.ask[what]
+					? { duo: '«Сцена на двоих» выключена', models: 'Скачивание моделей выключено', author: 'Отправка автору выключена' }[what] : ''
+				if (t) toast(t + (n.off ? '. Выключается' : '. Включается') + ' в настройках: «Приватность и сеть»', 5000)
+				return !t
+			}
+			var aeS = useState(function () { return !(LS && LS.getItem('lumenAI') === '0') }), aiPref = aeS[0], setAiEnabled = aeS[1], aiEnabled = aiPref && !netOff
+			var adS = useState(function () { return !(LS && LS.getItem('lumenAutoDb') === '0') }), autoDbPref = adS[0], setAutoDb = adS[1], autoDb = autoDbPref && !netOff
 			// Скачивать свежую базу без кнопки (29.11.2026): облако само проверяет базу перед
 			// отправкой, а у пользователя без этого она стояла «устаревшей», пока не нажмёт.
 			var addS = useState(function () { return !(LS && LS.getItem('lumenAutoDbDl') === '0') }), autoDbDl = addS[0], setAutoDbDl = addS[1]
 			var autoDbDone = React.useRef(false)
-			var auS = useState(function () { return !(LS && LS.getItem('lumenAutoUpd') === '0') }), autoUpd = auS[0], setAutoUpd = auS[1]
+			var auS = useState(function () { return !(LS && LS.getItem('lumenAutoUpd') === '0') }), autoUpdPref = auS[0], setAutoUpd = auS[1], autoUpd = autoUpdPref && !netOff
 			var aiEnabledRef = React.useRef(aiEnabled); aiEnabledRef.current = aiEnabled
 
 			useEffect(function () { if (typeof loadServerLaws === 'function') loadServerLaws(server).then(function () { setVer(function (x) { return x + 1 }) }) }, [server])
@@ -4300,6 +4378,8 @@
 			}, [])
 			// Прозрачность фона окна (24.12.2026, просьба автора): 0 — сплошной, 100 — фона нет вовсе, остаются текст и кнопки. null — как всегда
 			// было: 10 % в тёмной теме, 12 % в светлой. --wk — во сколько раз фон плотнее или реже обычного (CSS, :root)
+			var sfS = useState(function () { return lsObj('lumenSetFold') }), setShut = sfS[0], setSetShut = sfS[1]   // свёрнутые группы настроек
+			useEffect(function () { try { if (Object.keys(setShut).length) LS.setItem('lumenSetFold', JSON.stringify(setShut)); else LS.removeItem('lumenSetFold') } catch (e) {} }, [setShut])
 			var bgS = useState(function () { var v = LS && LS.getItem('lumenBgClear'), n = Number(v); return v && n >= 0 && n <= 100 ? n : null }), bgClear = bgS[0], setBgClear = bgS[1]
 			var bgDef = theme === 'light' ? 12 : 10, bgNow = bgClear == null ? bgDef : bgClear
 			useEffect(function () {
@@ -4345,7 +4425,7 @@
 			useEffect(function () { if (wapi.onDataProgress) wapi.onDataProgress(function (pp) { setDbProg(pp) }) }, [])
 			useEffect(function () { if (navOpen || noFocus) { clearTimeout(navPeekT.current); setNavPeek('') } }, [navOpen, noFocus])
 			useEffect(function () { try { LS.setItem('lumenUI', JSON.stringify({ server: server, navOpen: navOpen, clp: clp, special: special, activeLaw: activeLaw, activeSrc: activeSrc })) } catch (e) {} }, [server, navOpen, clp, special, activeLaw, activeSrc])
-			useEffect(function () { try { LS.setItem('lumenAI', aiEnabled ? '1' : '0'); LS.setItem('lumenAutoDb', autoDb ? '1' : '0'); LS.setItem('lumenAutoDbDl', autoDbDl ? '1' : '0'); LS.setItem('lumenAutoUpd', autoUpd ? '1' : '0') } catch (e) {} try { wapi.setPrivacy && wapi.setPrivacy({ autoUpdate: autoUpd }) } catch (e) {} }, [aiEnabled, autoDb, autoDbDl, autoUpd])
+			useEffect(function () { try { LS.setItem('lumenAI', aiPref ? '1' : '0'); LS.setItem('lumenAutoDb', autoDbPref ? '1' : '0'); LS.setItem('lumenAutoDbDl', autoDbDl ? '1' : '0'); LS.setItem('lumenAutoUpd', autoUpdPref ? '1' : '0') } catch (e) {} try { wapi.setPrivacy && wapi.setPrivacy({ autoUpdate: autoUpdPref }) } catch (e) {} }, [aiPref, autoDbPref, autoDbDl, autoUpdPref])
 			useEffect(function () { try { LS.setItem('lumenRestoreNotes', restoreNotes ? '1' : '0') } catch (e) {}
 				try { wapi.setPrivacy && wapi.setPrivacy({ restoreNotes: restoreNotes }) } catch (e) {} }, [restoreNotes])
 			useEffect(function () { try { LS.setItem('lumenLiveBg', liveBg ? '1' : '0') } catch (e) {}
@@ -4388,10 +4468,10 @@
 			// Автозагрузка новой версии: качаем в фон, ставим — только по кнопке.
 			// Перезапуск посреди ролевой сцены без спроса недопустим.
 			useEffect(function () {
-				if (!updateInfo || !autoDl || updFile || updBusy) return
+				if (!updateInfo || !autoDl || !autoUpd || updFile || updBusy) return   // выключено в настройках — и после ручной проверки сама не качает
 				if (!updateInfo.asset) return
 				startUpdateDownload()
-			}, [updateInfo, autoDl])
+			}, [updateInfo, autoDl, autoUpd])
 			// Звёздочка заметки поверх игры (30.11.2026): та же заметка (заголовок + текст)
 			// второй раз не добавляется — раньше каждое нажатие заводило новую запись.
 			// Сравнение — noteKey (NoteFmt.key): заголовок + оформленный текст.
@@ -4489,6 +4569,7 @@
 				window.overlayBridge.onFeedback(function () {
 					var L = lastOverlayRef.current
 					if (!L || !window.proxyFeedback) { window.overlayBridge.feedbackDone({ ok: false, error: 'нечего отправлять' }); return }
+					if (netRef.current.off || !netRef.current.ask.author) { window.overlayBridge.feedbackDone({ ok: false, error: 'отправка автору выключена в настройках' }); return }
 					window.proxyFeedback(fbPayload(L.q, L.a, L.srv, L.kind, 'overlay', '')).then(function (r) { window.overlayBridge.feedbackDone(r || { ok: false }) })
 				})
 			}, [])
@@ -4771,9 +4852,10 @@
 			// для показа: метка модели, сколько скачано, из скольких, процент; null — не качаем
 			function dlView(p) {
 				if (!p || p.done || !VMODEL[p.model]) return null
-				var m = VMODEL[p.model], total = m.dl * 1073741824
+				// total — всё, что качается: с моделью едут и её пакеты, если их нет («3,6 ГБ из ~0,23 ГБ» — 24.12.2026)
+				var m = VMODEL[p.model], total = p.total || m.dl * 1073741824, all = total / 1073741824
 				// в одних единицах с итогом — «0,7 ГБ из ~1,6 ГБ», а не «717 МБ из ~1,6 ГБ»
-				return { label: m.label, got: ((p.bytes || 0) / 1073741824).toFixed(1).replace('.', ',') + ' ГБ', total: '~' + String(m.dl).replace('.', ',') + ' ГБ',
+				return { label: m.label, got: ((p.bytes || 0) / 1073741824).toFixed(1).replace('.', ',') + ' ГБ', total: '~' + (p.total ? all.toFixed(all < 1 ? 2 : 1) : String(m.dl)).replace('.', ',') + ' ГБ',
 					pct: Math.max(0, Math.min(99, Math.floor((p.bytes || 0) / total * 100))), resumable: !!p.resumable }
 			}
 			var vcL = useState(function () { try { return LS.getItem('lumenBodycamLoad') === 'open' } catch (e) { return false } }), loadOpen = vcL[0], setLoadOpen = vcL[1]
@@ -5209,7 +5291,7 @@
 				return { dl: pk + sz.speaker + m, pk: sz.base + wh, disk: disk, peak: disk + pk + 0.3 * GB }
 			}
 			function bodycamInstall(opts) {
-				if (!wapi.bodycamInstall || bcProg) return
+				if (!wapi.bodycamInstall || bcProg || !netOk('models')) return
 				setBcMsg('')
 				setBcProg({ kind: 'install', phase: 'download', done: 0, total: 1 })
 				wapi.bodycamInstall(opts).then(function (r) {
@@ -5229,7 +5311,7 @@
 				}).catch(function (e) { setBcProg(null); setBcMsg(String(e)) })
 			}
 			function bodycamAddModel(id) {
-				if (!wapi.bodycamAddModel || bcProg) return
+				if (!wapi.bodycamAddModel || bcProg || !netOk('models')) return
 				setBcMsg('')
 				setBcProg({ kind: 'model', model: id, phase: 'download', done: 0, total: 1 })
 				wapi.bodycamAddModel(id).then(function (r) {
@@ -5250,7 +5332,7 @@
 				wapi.bodycamRemove().then(function (r) {
 					toast(r && r.ok ? 'Bodycam удалён — освобождено ' + gbs(r.freed || 0) : ((r && r.error) || 'не удалось удалить'))
 					setDiskOpen(false)
-					refreshAvail(); refreshVoiceInfo()
+					refreshAvail(); refreshVoiceInfo(); if (special === 'settings') { refreshBodycam(); pvRefresh() }
 				}).catch(function (e) { toast(String(e)) })
 			}
 			// «Освободить место»: библиотеки Whisper без моделей Whisper, недокачанное
@@ -5260,7 +5342,7 @@
 				wapi.bodycamDrop(what).then(function (r) {
 					setDelBusy(false)
 					toast(r && r.ok ? 'Освобождено ' + fmtDisk(r.freed || 0) : ((r && r.error) || 'не вышло'))
-					refreshVoiceInfo(); refreshBodycam(); if (special === 'persona') pvRefresh()
+					refreshVoiceInfo(); refreshBodycam(); if (special === 'persona' || special === 'settings') pvRefresh()
 				}).catch(function (e) { setDelBusy(false); toast(String(e)) })
 			}
 			// Официальные источники (24.12.2026, просьба автора) — в самом низу «Подробнее» и знакомства, у Bodycam и у Voice.
@@ -5271,9 +5353,9 @@
 				['Программы и пакеты', [['Python', 'https://www.python.org'], ['PyPI', 'https://pypi.org'], ['NVIDIA CUDA', 'https://developer.nvidia.com/cuda-toolkit']]]
 			]
 			var SRC_PV = [
-				['«Живой» · Qwen3-TTS', [['Проект Qwen', 'https://github.com/QwenLM/Qwen3-TTS'], ['Модель VoiceDesign · HuggingFace', 'https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign'], ['Модель Base · HuggingFace', 'https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base']]],
+				['«Живой» · Qwen3-TTS', [['Проект Qwen', 'https://github.com/QwenLM/Qwen3-TTS'], ['Модель · HuggingFace', 'https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base'], ['Облегчённая модель (GGUF)', 'https://huggingface.co/Serveurperso/Qwen3-TTS-GGUF'], ['Программа qwentts.cpp', 'https://github.com/ServeurpersoCom/qwentts.cpp'], ['Сборка для Windows', 'https://github.com/Mnemosyne-OS/qwentts-builds']]],
 				['«Быстрый» · Silero', [['Silero Models', 'https://github.com/snakers4/silero-models']]],
-				['Программы и пакеты', [['Python', 'https://www.python.org'], ['PyPI', 'https://pypi.org'], ['PyTorch', 'https://pytorch.org'], ['NVIDIA CUDA', 'https://developer.nvidia.com/cuda-toolkit']]],
+				['Программы и пакеты', [['Python', 'https://www.python.org'], ['PyPI', 'https://pypi.org'], ['PyTorch', 'https://pytorch.org']]],
 				['Голос в игру', [['VB-Audio Virtual Cable', 'https://vb-audio.com/Cable/']]]
 			]
 			function srcBlock(list) {
@@ -5303,7 +5385,7 @@
 					if (r && !r.ok && !(r.cancelled && !r.error)) toast(r.error || 'не вышло')
 					else if (r && r.ok && r.warn) toast(r.warn)
 					else if (r && r.ok) toast('Папка Bodycam и Voice: ' + r.root)
-					refreshBodycam(); if (special === 'persona') pvRefresh()
+					refreshBodycam(); if (special === 'persona' || special === 'settings') pvRefresh()
 				}).catch(function (e) { setBcProg(null); toast(String(e && e.message || e).slice(0, 160)) })
 			}
 			// подпись прогресса: что сейчас делается и сколько
@@ -5342,7 +5424,7 @@
 				var my = ++a.req
 				setPvPlaying('busy:game')
 				var args = pvArgs(pvVoiceId)
-				// «Живой» готовит фразу секунды: сначала приготовить, потом — в игру; когда держать рацию, скажет режим рации
+				// «Живой» готовит фразу не мгновенно: сначала приготовить, потом — в игру; когда держать рацию, скажет режим рации
 				var prep = pvEngine === 'live' ? wapi.personaSay(Object.assign({ text: text, prep: true }, args)) : Promise.resolve({ ok: true })
 				prep.then(function (p) {
 					if (my !== a.req) return null
@@ -5460,14 +5542,14 @@
 			// почему не установилось: сообщение внизу гаснет, а человек эти минуты был в игре
 			var pvFl = useState(null), pvFail = pvFl[0], setPvFail = pvFl[1]
 			function pvInstall(engine) {
-				if (!wapi.personaInstall || bcProg) return
+				if (!wapi.personaInstall || bcProg || !netOk('models')) return
 				engine = engine === 'live' ? 'live' : 'fast'
 				pvPreviewStop()
 				setPvFail(null)
 				setPvEng(engine)
 				setBcProg({ kind: 'tts', phase: 'download', done: 0, total: 1 })
 				wapi.personaInstall({ engine: engine }).then(function (r) {
-					setBcProg(null); setPvEng(''); pvRefresh()
+					setBcProg(null); setPvEng(''); pvRefresh(); refreshBodycam()
 					setPvFail(r && r.ok ? null : { engine: engine, off: !!(r && r.cancelled), text: (r && r.error) || 'не установилось' })
 					if (r && r.ok) toast(engine === 'live' ? '«Живой» голос установлен' : 'Голоса скачаны — выберите свой')
 					else if (!(r && r.cancelled)) toast((r && r.error) || 'не установилось')
@@ -5481,7 +5563,7 @@
 				if (key === 'live') { setPvEng('live'); setBcProg({ kind: 'tts', engine: 'live', phase: 'drop', done: 0, total: 1 }) }
 				if (wapi.personaDrop) wapi.personaDrop(key === 'live' ? { engine: 'live' } : undefined).then(function (r) {
 					if (key === 'live') { setBcProg(null); setPvEng('') }
-					pvRefresh()
+					pvRefresh(); refreshBodycam()
 					toast(r && r.ok ? (r.warn || ((key === 'live' ? '«Живой» удалён' : '«Быстрый» удалён') + ' — освобождено ' + gbs(r.freed || 0))) : (r && r.error) || 'не получилось')
 				}).catch(function (e) { if (key === 'live') { setBcProg(null); setPvEng('') } toast(String(e)) })
 			}
@@ -5514,9 +5596,80 @@
 				setDelArm(''); setDelBusy(true)
 				wapi.voiceModelDelete(what).then(function (r) {
 					setDelBusy(false)
-					refreshVoiceInfo()
+					refreshVoiceInfo(); refreshBodycam()
 					toast(r && r.ok ? 'Удалено — освобождено ' + fmtDisk(r.freed || 0) : ((r && r.error) || 'не удалось удалить'))
 				}).catch(function (e) { setDelBusy(false); toast(String(e)) })
+			}
+
+			// ── Настройки → Данные → «На диске» (25.12.2026, просьба автора: «видеть, что есть и что можно скачать») ──
+			// Модели речи (Bodycam, субтитры, Alt+V) и Voice лежат в одной папке — здесь всё вместе. Действия — те же функции, что у «Диска» в
+			// Bodycam и страницы Voice: новая модель добавляется там и здесь.
+			useEffect(function () { if (special === 'settings' && setSec === 'data') { refreshAvail(); refreshBodycam(); refreshVoiceInfo(); pvRefresh() } }, [special, setSec])
+			function driveOf(p) { var m = /^([a-z]:)/i.exec(p || ''); return m ? 'диск ' + m[1].toUpperCase() : 'сетевая папка' }
+			function setDisk() {
+				var st = bcSt
+				if (!voiceSupported) return html`<p className="sethint">${voiceErr || 'Bodycam и Voice в этой сборке нет — скачанных моделей тоже.'}</p>`
+				if (!st || !st.sizes) return html`<p className="sethint">Считаю, что лежит на диске…</p>`
+				var busy = !!bcProg || delBusy, inst = !!st.installed, live = (pv && pv.live) || {}, low = st.free != null && st.free < 3 * GB
+				var pct = bcProg ? Math.min(99, Math.floor((bcProg.done || 0) / Math.max(1, bcProg.total || 1) * 100)) : 0
+				var stop = html`<button className="mbtn sm" onClick=${function () { wapi.bodycamCancel && wapi.bodycamCancel() }}>Отменить</button>`
+				function btn(icon, text, fn, o) { o = o || {}; return html`<button key=${o.k || text} className=${'mbtn sm' + (o.pri ? ' pri' : '') + (o.arm ? ' armed' : '')} disabled=${busy || !!o.off} title=${o.t || ''} onClick=${fn}>${icon ? ic(icon, 11) : null}${text}</button>` }
+				// state: ok — стоит, miss — можно скачать, part — не докачано или лишнее, dl — идёт
+				function row(k, icon, state, name, tag, desc, size, btns, run) {
+					return html`<div className=${'swrow sdkr ' + (run ? 'dl' : state)} key=${k}><span className="sdki">${ic(icon, 15)}</span>
+						<div><b>${name}<em>${run ? (bcProg.phase === 'download' ? 'скачиваю — ' + pct + '%' : 'ставлю') : tag}</em></b><i>${run ? bcProgText(bcProg) : desc}</i>${run ? html`<div className="sdkp"><u style=${{ width: pct + '%' }}></u></div>` : null}</div>
+						<span className="sz">${size}</span><span className="sdkb">${run ? (bcProg.phase === 'drop' ? null : stop) : btns}</span></div>`
+				}
+				var mine = voiceDisk.filter(function (m) { return m.dir.indexOf('bodycam:') === 0 }), old = voiceDisk.filter(function (m) { return m.dir.indexOf('bodycam:') !== 0 })
+				var sum = function (a) { return a.reduce(function (n, m) { return n + m.bytes }, 0) }
+				var speech = sum(mine), whisper = inst ? (st.whisper || 0) + (st.cuda ? 2.05 * GB : 0) : 0, left = st.leftover || 0, voice = inst ? st.voice || 0 : 0
+				var total = inst ? st.bytes : left, base = inst ? Math.max(0, total - speech - whisper - voice - left) : 0
+				var parts = [['base', 'Основа', base], ['speech', 'Распознавание речи', speech + whisper], ['voice', 'Voice', voice], ['left', 'Недокачанное', left]].filter(function (x) { return x[2] > 1048576 })
+				var hasWh = voiceDisk.some(function (m) { return m.dir.indexOf('bodycam:') === 0 && !/gigaam/.test(m.dir) })
+				function del(m) { return btn(I.trash, delArm === m.dir ? 'Точно?' : 'Удалить', function () { deleteModel(m.dir) }, { arm: delArm === m.dir, k: 'del' }) }
+
+				var talk = []
+				if (inst) {
+					talk.push(row('base', I.db, 'ok', 'Основа', 'установлена', 'Python и пакеты — на них работают все модели, и речь, и Voice', gbs(base), null))
+					VMODEL_ORDER.forEach(function (id) {
+						var v = VMODEL[id], m = mine.filter(function (x) { return x.dir === 'bodycam:' + id || x.id === id })[0], run = bcProg && bcProg.kind === 'model' && bcProg.model === id
+						var dl = st.sizes.models[id] || 0, add = function () { bodycamAddModel(id) }
+						talk.push(row(id, I.bodycam, !m ? 'miss' : m.partial ? 'part' : 'ok', v.label + (id === recVoiceModel() ? ' ★' : ''), !m ? 'не скачана' : m.partial ? 'не докачана' : id === voiceModel ? 'скачана · выбрана' : 'скачана', v.title,
+							m && !m.partial ? fmtDisk(m.bytes) : fmtDisk(dl), !m ? btn(I.download, 'Скачать', add, { off: st.free != null && st.free < dl + 268435456, t: st.free != null && st.free < dl + 268435456 ? 'мало места на диске' : '' }) : m.partial ? [btn(I.download, 'Докачать', add), del(m)] : del(m), run))
+					})
+					if (whisper > 1048576) talk.push(row('wh', I.bolt, hasWh ? 'ok' : 'part', st.cuda ? 'Библиотеки Whisper и ускорение NVIDIA' : 'Библиотеки Whisper', hasWh ? 'нужны Whisper' : 'не нужны', hasWh ? 'без них модели Whisper не заработают' : 'моделей Whisper нет — можно убрать; понадобятся, скачаются снова', fmtDisk(whisper), hasWh ? null : btn(I.trash, 'Убрать', function () { bodycamDrop('whisper') })))
+				} else {
+					var need = bcNeed(st, false, 'gigaam-v3'), short = st.free != null && st.free < need.peak
+					talk.push(row('get', I.bodycam, 'miss', 'Распознавание речи', 'не установлено', st.noDisk ? 'стоит на диске ' + st.noDisk + ' — подключите его, скачивать заново не нужно' : 'для Bodycam, субтитров игры и голосового вопроса (Alt+V): основа и модель GigaAM-v3. Другие модели — на вкладке Bodycam' + (short ? '. Мало места: нужно ' + gbs(need.peak) : ''), gbs(need.dl),
+						btn(I.download, 'Скачать', function () { bodycamInstall({ cuda: false, model: 'gigaam-v3' }) }, { off: short || !!st.noDisk, pri: true }), bcProg && bcProg.kind === 'install'))
+				}
+				old.forEach(function (m) { talk.push(row(m.dir, I.bodycam, m.partial ? 'part' : 'ok', (VMODEL[m.id] || {}).label || m.name, m.partial ? 'не докачана' : m.id === voiceModel ? 'выбрана' : 'не используется', 'скачана прежней версией Protocol, лежит отдельно', fmtDisk(m.bytes), del(m))) })
+				if (left > 1048576 && !bcProg) talk.push(row('left', I.download, 'part', 'Недокачанное', 'от прерванной установки', 'останется — следующая установка продолжит с этого места', fmtDisk(left), btn(I.trash, 'Убрать', function () { bodycamDrop('leftover') })))
+
+				function say(kind) {
+					var lv = kind === 'live', x = lv ? live : pv, got = x.bytes || 0, arm = pvArm === kind, need = x.free != null && x.disk && x.free < x.disk + 268435456
+					var run = bcProg && bcProg.kind === 'tts' && pvEng === kind, part = !x.ready && got > 20971520, get = function () { pvInstall(kind) }
+					var rm = btn(I.trash, arm ? 'Точно?' : 'Удалить', function () { pvDrop(kind) }, { arm: arm, k: 'del' }), no = x.dev || x.supported === false || need
+					var why = x.dev ? 'из исходников не ставится' : x.supported === false ? 'не входит в эту сборку' : need ? 'мало места на диске' : ''
+					var open = btn(I.flask, 'Включить Voice', function () { setSetSec('exp') }, { t: 'Voice — эксперимент: включается в разделе «Эксперименты»' })
+					return row('v' + kind, lv ? I.sparkles : I.voice, x.ready ? 'ok' : part ? 'part' : 'miss', lv ? 'Живой' : 'Быстрый', x.ready ? 'установлен' : x.old ? 'прежняя версия' : part ? 'не докачан' : 'не скачан',
+						lv ? 'голос, похожий на человека, и любые свои голоса; лучше с видеокартой' : 'пять голосов, фраза готова сразу, видеокарта не нужна',
+						x.ready || part ? fmtDisk(got) : x.dl ? fmtDisk(x.dl) : '', x.ready ? rm : !voiceExp ? (part ? rm : open) : [btn(I.download, x.old ? 'Обновить' : part ? 'Докачать' : 'Скачать', get, { off: no, t: why }), part ? rm : null], run)
+				}
+				var root = st.root || '', moving = bcProg && bcProg.kind === 'move'
+				return html`<div className="setdisk">
+					<div className="sdk">
+						<div className="sdkt"><b>${total > 1048576 ? (total >= GB ? gbs(total) : fmtDisk(total)) : '0 МБ'}</b><span>${total > 1048576 ? 'занимают модели и программы' : 'пока ничего не скачано'}</span>${st.free != null ? html`<span className=${'free' + (low ? ' low' : '')}>${driveOf(root)} — свободно ${gbs(st.free)}</span>` : null}</div>
+						${parts.length ? html`<div className="sdkbar">${parts.map(function (p) { return html`<u key=${p[0]} className=${'c-' + p[0]} style=${{ flexGrow: Math.max(1, Math.round(p[2] / 1048576)) }}></u>` })}</div>
+						<div className="sdkleg">${parts.map(function (p) { return html`<span key=${p[0]}><u className=${'c-' + p[0]}></u>${p[1]} <b>${fmtDisk(p[2])}</b></span>` })}</div>` : null}
+						<div className="sdkw"><span title=${root}>${moving ? bcProgText(bcProg) : root}</span>${moving ? (bcProg.phase === 'move' ? stop : null) : [btn(I.db, 'Другой диск', function () { bodycamChooseDir(false) }, { t: inst ? 'Bodycam, субтитры и Voice переедут вместе — скачивать заново не нужно' : 'Куда скачивать' }), st.custom ? btn(null, 'По умолчанию', function () { bodycamChooseDir(true) }, { t: 'Вернуть в стандартную папку' }) : null]}</div>
+					</div>
+					<div className="sdkg">Распознавание речи<i>Bodycam, субтитры игры, голосовой вопрос</i></div>
+					${talk}
+					${bcMsg && !bcProg ? html`<p className="sethint">${bcMsg}</p>` : null}
+					${pv && pv.supported !== false && !pv.failed ? html`<div className="sdkg">Voice<i>голос вашего персонажа, эксперимент</i></div>${say('live')}${say('fast')}${pvFail ? html`<p className="sethint">${pvFail.off ? 'Отменено — скачанное сохранено, загрузка продолжится с того же места.' : 'Не установилось: ' + pvFail.text}</p>` : null}` : null}
+					${inst ? html`<div className="sdkf">${btn(I.trash, bcRemArm ? (voice > 1048576 ? 'Точно? Перестанут Bodycam, субтитры, Alt+V и Voice' : 'Точно? Перестанут Bodycam, субтитры и Alt+V') : 'Удалить всё скачанное · ' + gbs(total), bodycamRemove, { arm: bcRemArm, k: 'all' })}</div>` : null}
+				</div>`
 			}
 
 			// Сводка для окна поверх игры. Разбор считается здесь — там законы и
@@ -6317,7 +6470,7 @@
 			}
 			// Отправка автору — только по кнопке человека (решение автора 21.12.2026): уходит ровно
 			// текст из окна и строка «что случилось», к ИИ не идёт, воркер хранит 30 дней.
-			var canSendFb = !!(window.proxyFeedback && typeof AI_CONFIG !== 'undefined' && AI_CONFIG && AI_CONFIG.PROXY_URL)
+			var canSendFb = !!(netAsk.author && !netOff && window.proxyFeedback && typeof AI_CONFIG !== 'undefined' && AI_CONFIG && AI_CONFIG.PROXY_URL)
 			function sendDiag() {
 				if (!canSendFb || !diagText || diagSent) return
 				setDiagSent('busy')
@@ -6546,8 +6699,9 @@
 				return (n / 1048576).toFixed(1) + ' МБ'
 			}
 
+			function updCheck() { if (!wapi.checkUpdate || !netOk()) return; setUpd('проверка…'); wapi.checkUpdate() }
 			function startUpdateDownload() {
-				if (!wapi.updateDownload || updBusy) return
+				if (!wapi.updateDownload || updBusy || !netOk()) return
 				setUpdErr(''); setUpdBusy(true); setUpdProg({ done: 0, total: (updateInfo && updateInfo.size) || 0 })
 				wapi.updateDownload().then(function (r) {
 					setUpdBusy(false)
@@ -6648,7 +6802,7 @@
 				expired: 'Сцена на двоих закрыта: прошло 6 часов.'
 			}
 			function duoJoin(code, create) {
-				if (!wapi.duoJoin) return
+				if (!wapi.duoJoin || !netOk('duo')) return
 				setDuoSt(function (s) { return Object.assign({}, s, { code: code, link: false, peer: false, err: '', create: !!create }) })
 				wapi.duoJoin({ code: code, create: !!create, server: server }).then(function (r) {
 					if (!r || !r.ok) setDuoSt(function (s) { return Object.assign({}, s, { code: '', err: (r && r.error) || 'Не получилось подключиться' }) })
@@ -6692,6 +6846,8 @@
 						if (!x.on) duoPeerRecRef.current = null
 						setDuoSt(function (s) { return Object.assign({}, s, { peer: !!x.on, peerRec: x.on ? s.peerRec : null }) })
 						toast(x.on ? 'Напарник подключился к сцене' : 'Напарник отключился — сцена на двоих ждёт его')
+					} else if (x.t === 'off') {   // выключили в настройках посреди сцены
+						setDuoSt(function (s) { return Object.assign({}, s, { code: '', link: false, peer: false, err: '' }) })
 					} else if (x.t === 'error') {
 						// придуманный код уже занят — придумать другой, молча
 						if (x.why === 'taken' && duoStRef.current.create && duoTries.current++ < 3) { duoJoin(duoNewCode(), true); return }
@@ -7176,7 +7332,7 @@
 			function fmtTs(ts) { var d = new Date(ts); function z(n) { return (n < 10 ? '0' : '') + n } return z(d.getDate()) + '.' + z(d.getMonth() + 1) + ' ' + z(d.getHours()) + ':' + z(d.getMinutes()) }
 			function pushHistory(kind, text) { setDbHistory(function (h) { var n = [{ ts: Date.now(), kind: kind, text: text }].concat(h).slice(0, 40); try { LS.setItem('lumenDbHistory', JSON.stringify(n)) } catch (e) {} return n }) }
 			function dbCheck(log) {
-				if (!wapi.dataCheckUpdate) return
+				if (!wapi.dataCheckUpdate || !netOk()) return
 				setDbBusy(true); setDbInfo(null)
 				wapi.dataCheckUpdate().then(function (r) {
 					setDbInfo(r); setDbStale(!!(r && r.hasUpdate)); setDbBusy(false)
@@ -7184,7 +7340,7 @@
 				}).catch(function () { setDbInfo({ ok: false, error: 'ошибка связи' }); setDbBusy(false); if (log) pushHistory('check', 'Проверка · ошибка связи') })
 			}
 			function dbDownload(opts) {
-				if (!wapi.dataDownload) return
+				if (!wapi.dataDownload || !netOk()) return
 				snapshotBase(server)
 				setDbBusy(true); setDbProg(null)
 				wapi.dataDownload(opts).then(function () {
@@ -7256,7 +7412,7 @@
 					kind: kind || '', where: where, ver: APP_VERSION, note: String(note || '').slice(0, 500) }
 			}
 			function sendChatFeedback(i, m) {
-				if (!window.proxyFeedback || fbBusy) return
+				if (!window.proxyFeedback || fbBusy || !netOk('author')) return
 				setFbBusy(true)
 				window.proxyFeedback(fbPayload(m.q, m.text, m.srv, m.kind, 'chat', fbNote)).then(function (r) {
 					setFbBusy(false)
@@ -7917,9 +8073,37 @@
 				var secT = SET_SECS.filter(function (x) { return x[0] === setSec })[0] || SET_SECS[0]
 				var secBody = null
 				// заголовок группы настроек (просьба автора 24.12.2026) — новую настройку класть в свою группу
-				var setH = function (i, x) { return html`<div className="sechd">${ic(i, 12)}${x}<span className="ln"></span></div>` }
+				// Заголовок группы — кнопка: щелчок прячет настройки под ним, второй возвращает (25.12.2026, просьба автора).
+				// Свёрнутое помнится: lumenSetFold {раздел:группа}. tail — кнопка справа от заголовка, она группу не трогает
+				var setH = function (i, x, id, tail) {
+					var k = setSec + ':' + (id || x), shut = !!setShut[k]
+					return html`<div className=${'sechd fold' + (shut ? ' shut' : '')} data-fold=${k} key=${'h:' + k}><button className="sechb" aria-expanded=${!shut} title=${shut ? 'Показать настройки' : 'Скрыть настройки'} onClick=${function () {
+						setPvKeyCap(false); setCapture(null)   // поле клавиши, спрятанное вместе с группой, больше ничего не ловит
+						setSetShut(function (o) { var n = Object.assign({}, o); if (n[k]) delete n[k]; else n[k] = 1; return n })
+					}}>${ic(i, 12)}<span>${x}</span><span className="sechv">${ic(I.chevron, 11)}</span><span className="ln"></span></button>${tail ? html`<span className="secht" inert=${shut ? '' : undefined}>${tail}</span>` : null}</div>`
+				}
+				// Всё между заголовком и следующим — в одну обёртку .fold-b, она и сворачивается (высота через grid 1fr → 0fr).
+				// Настройки не удаляются, а прячутся: вставка по строке через appear.js дёргала страницу, а набранное в поле терялось
+				var setFold = function (body) {
+					if (!Array.isArray(body)) return body
+					var out = [], cur = null
+					var flush = function () {
+						if (!cur) return
+						var shut = !!setShut[cur.k]
+						out.push(React.createElement('div', { key: 'b:' + cur.k, className: 'foldb' + (shut ? ' shut' : ''), inert: shut ? '' : undefined }, React.createElement.apply(null, ['div', { className: 'foldin' }].concat(cur.a))))
+						cur = null
+					}
+					body.forEach(function (x, i) {
+						var k = x && x.props && x.props['data-fold']
+						if (k) { flush(); out.push(x); cur = { k: k, a: [] } }
+						else if (cur) cur.a.push(x)
+						else out.push(x && x.type ? React.cloneElement(x, { key: 'p:' + i }) : x)
+					})
+					flush()
+					return out
+				}
 				if (setSec === 'home') {
-					var SEC_HINT = { view: 'тема, размер текста, фокус, заметки', selector: 'как открывать, вид, действия, макросы для чата', keys: 'пять основных и остальные, свои сочетания', net: 'что приложение делает в сети само', data: 'копия, перенос, папка, сброс', exp: 'то, что мы пробуем', about: 'версия, автор, отчёт о проблеме' }
+					var SEC_HINT = { view: 'тема, размер текста, фокус, заметки', selector: 'как открывать, вид, действия, макросы для чата', keys: 'пять основных и остальные, свои сочетания', net: 'что уходит в сеть и как это выключить', data: 'скачанные модели, копия, перенос, папка', exp: 'то, что мы пробуем', about: 'версия, автор, отчёт о проблеме' }
 					secBody = html`
 						${(function () {
 							// Карточки — не только сводка, но и действие: проверить обновление,
@@ -7935,7 +8119,7 @@
 									<b>v${APP_VERSION}</b><i>версия${verTx ? ' · ' + verTx : ''}</i>
 									${updateInfo
 										? html`<button className="mbtn sm pri" onClick=${function () { setUpdErr(''); setUpdOpen(true) }}>${ic(I.download, 11)} ${updFile ? 'Установить' : 'Подробнее'}</button>`
-										: html`<button className="mbtn sm" disabled=${upd === 'проверка…'} onClick=${function () { setUpd('проверка…'); wapi.checkUpdate && wapi.checkUpdate() }}>${ic(I.refresh, 11)} Проверить</button>`}
+										: html`<button className="mbtn sm" disabled=${upd === 'проверка…'} onClick=${updCheck}>${ic(I.refresh, 11)} Проверить</button>`}
 								</div>
 								<div className=${'setcard act ' + (dbStale ? 'warn' : (nSrv ? 'ok' : 'warn'))}>
 									<b>${ruDate(window.__localDataDate)}</b>
@@ -7947,7 +8131,7 @@
 								<div className=${'setcard act ' + (!aiEnabled ? 'off' : aiChk === 'err' || (!aiChk && !online) ? 'warn' : 'ok')}>
 									<b>${!aiEnabled ? 'выкл' : aiChk === 'err' || (!aiChk && !online) ? 'нет связи' : 'на связи'}</b><i>ИИ-помощник${aiTx ? ' · ' + aiTx : ''}</i>
 									${!aiEnabled
-										? html`<button className="mbtn sm" onClick=${function () { setAiEnabled(true) }}>${ic(I.sparkles, 11)} Включить</button>`
+										? html`<button className="mbtn sm" onClick=${function () { if (netOff) setSetSec('net'); else setAiEnabled(true) }}>${ic(I.sparkles, 11)} ${netOff ? 'Приватность' : 'Включить'}</button>`
 										: html`<button className="mbtn sm" disabled=${aiChk === 'wait'} onClick=${aiReach}>${ic(I.refresh, 11)} Проверить</button>`}
 								</div>
 							</div>`
@@ -7960,7 +8144,7 @@
 					var selMove = function (i, d) { var a = selOn.slice(), j = i + d; if (j < 0 || j >= a.length) return; var t = a[i]; a[i] = a[j]; a[j] = t; selPut(a) }
 					var selRow = function (id, i) { var isOn = i >= 0; return html`<div className="hkrow selrow" key=${id}>
 						<button className=${'selchk' + (isOn ? ' on' : '')} title=${isOn ? (selOn.length > 1 ? 'Убрать из Селектора' : 'Хотя бы одно действие остаётся') : selOn.length >= SelectorLook.MAX ? 'В Селекторе не больше ' + SelectorLook.MAX : 'Добавить в Селектор'} disabled=${isOn ? selOn.length < 2 : selOn.length >= SelectorLook.MAX} onClick=${function () { selPut(isOn ? selOn.filter(function (x) { return x !== id }) : selOn.concat(id)) }}>${ic(isOn ? I.trash : I.plus, 13)}</button>
-						<span className="hkname">${isOn && i < 9 ? html`<b className="selnum">${i + 1}</b>` : null}${selName(id)}</span>
+						<span className="hkname">${isOn && SelectorLook.digit(i) ? html`<b className="selnum">${SelectorLook.digit(i)}</b>` : null}${selName(id)}</span>
 						${isOn ? html`<button className="hkclr" disabled=${i === 0} title="Выше" onClick=${function () { selMove(i, -1) }}>↑</button><button className="hkclr" disabled=${i === selOn.length - 1} title="Ниже" onClick=${function () { selMove(i, 1) }}>↓</button>` : null}
 					</div>` }
 					var selMore = {}, selFull = selOn.length >= SelectorLook.MAX
@@ -7985,8 +8169,8 @@
 						: slV === 'edge' ? html`<svg className="slback" width="150" height="150"><circle cx=${150 + 0.42 * SL.EDGE.off} cy="75" r=${0.42 * SL.EDGE.mid} fill="none" stroke=${slSk.bg} strokeOpacity=${selCfg.alpha / 100} strokeWidth="35" /></svg>` : null
 					var slInk = function (it, i, on) { return on ? slSk.selInk : SL.ink(i, slN, selCfg, it.color) }
 					var slView = html`<div className=${'slview v-' + slV}><div className="slring" style=${{ transform: 'scale(' + slK + ')' }}>${slBack}
-						${slItems.map(function (it, i) { var on = i === slPick; return html`<span key=${i} className=${'slseg' + (on ? ' on' : '')} style=${Object.assign({}, slAt[i], { color: slInk(it, i, on), opacity: on ? 1 : selCfg.alpha / 100 }, on ? { background: slSk.sel, boxShadow: slV === 'edge' ? '0 0 0 3px ' + slSk.bg : 'none' } : slV === 'edge' || slV === 'sectors' ? null : { background: slSk.bg })}>${slIc(it.icon, slV === 'bar' || slV === 'list' ? 12 : on ? 17 : 12)}${selCfg.nums ? html`<em>${i + 1}</em>` : null}${slV === 'list' || (slV === 'edge' && selCfg.name) ? html`<u style=${slV === 'list' ? { color: on ? slSk.selInk : slSk.ink } : null}>${it.label}</u>` : slV === 'bar' && selCfg.name ? html`<s></s>` : null}</span>` })}
-						</div>${(selCfg.name && !/^(bar|list|edge)$/.test(slV)) || selCfg.hint ? html`<div className="sltxt">${selCfg.name && !/^(bar|list|edge)$/.test(slV) ? html`<b>${slItems[slPick].label}</b>` : null}${selCfg.hint ? html`<i>Щёлкните или нажмите 1–${slN}</i>` : null}</div>` : null}</div>`
+						${slItems.map(function (it, i) { var on = i === slPick; return html`<span key=${i} className=${'slseg' + (on ? ' on' : '')} style=${Object.assign({}, slAt[i], { color: slInk(it, i, on), opacity: on ? 1 : selCfg.alpha / 100 }, on ? { background: slSk.sel, boxShadow: slV === 'edge' ? '0 0 0 3px ' + slSk.bg : 'none' } : slV === 'edge' || slV === 'sectors' ? null : { background: slSk.bg })}>${slIc(it.icon, slV === 'bar' || slV === 'list' ? 12 : on ? 17 : 12)}${selCfg.nums ? html`<em>${SL.digit(i)}</em>` : null}${slV === 'list' || (slV === 'edge' && selCfg.name) ? html`<u style=${slV === 'list' ? { color: on ? slSk.selInk : slSk.ink } : null}>${it.label}</u>` : slV === 'bar' && selCfg.name ? html`<s></s>` : null}</span>` })}
+						</div>${(selCfg.name && !/^(bar|list|edge)$/.test(slV)) || selCfg.hint ? html`<div className="sltxt">${selCfg.name && !/^(bar|list|edge)$/.test(slV) ? html`<b>${slItems[slPick].label}</b>` : null}${selCfg.hint ? html`<i>Щёлкните или нажмите ${SL.keys(slN)}</i>` : null}</div>` : null}</div>`
 					// значок вида на карточке выбора
 					var slThumb = function (v) {
 						var dot = function (x, y, i) { return html`<circle key=${i} cx=${x} cy=${y} r=${i === 1 ? 4.2 : 3} className=${i === 1 ? 'a' : ''} />` }, five = [0, 1, 2, 3, 4]
@@ -8034,7 +8218,7 @@
 						</div>`
 					}
 					secBody = html`
-						<div className="slcolsw"><div className="slctl">
+						<div className="slcolsw"><div className="slctl">${setFold(html`
 						${setH(I.eye, 'Вид')}
 						<div className="slvws">${SL.VIEWS.map(function (v) { return html`<button key=${v[0]} data-sl=${'view:' + v[0]} className=${'slvw' + (slV === v[0] ? ' on' : '')} onClick=${function () { selSet('view', v[0]) }}>${slThumb(v[0])}<b>${v[1]}</b><i>${v[2]}</i></button>` })}</div>
 						${setH(I.selector, 'Открытие')}
@@ -8057,15 +8241,18 @@
 						<div className="swrow" data-c="color"><div><b>Цвет значков</b><i>${selCfg.color ? 'один для всех' : slSk.rainbow ? 'переливом' : slSk.ink === '#ffffff' ? 'белые — на этом фоне так видно лучше всего' : 'тёмные — на этом фоне так видно лучше всего'} · у макроса может быть свой</i></div>${slDots(selCfg.color, function (c) { selSet('color', c) }, 'Сами — под фон')}</div>
 						${slSw('nums', 'Цифры', 'клавиши действий; работают и без подписи')}
 						${slV === 'list' ? null : slSw('name', 'Название действия', { ring: 'под кругом', sectors: 'под колесом', arc: 'внутри дуги', bar: 'на плитках', edge: 'слева от значков' }[slV])}
+						${slSw('pad', 'Ввод текста', SL.writeKey(selCfg, hotkeys.selector).label + ' в открытом Селекторе — записать имя или #статик; записанное ждёт вверху экрана, щелчок копирует')}
+						${selCfg.pad ? html`<div className="swrow"><div><b>Клавиша ввода</b><i>${SL.writeKey(selCfg, hotkeys.selector).id !== selCfg.padKey ? 'Селектор на клавише с Alt: Alt+Tab занят Windows, поэтому — Пробел' : 'пока Селектор открыт; в остальное время она у игры'}</i></div>${slSeg('padKey', [['tab', 'Tab'], ['space', 'Пробел'], ['ctrl', 'Ctrl+Enter']])}</div>` : null}
 						${slSw('hint', 'Подсказка', 'нижняя строка: как выбрать и закрыть')}
 						${slSw('anim', 'Анимация', 'появление и смена выбора')}
-						</div><div className="slside">${slView}<button className="mbtn sm" disabled=${JSON.stringify(selCfg) === JSON.stringify(SL.clean(null))} onClick=${function () { setSelCfg(SL.clean(null)) }}>Вид и режим — как было</button></div></div>
-						<div className="sechd">${ic(I.selector, 11)} Действия Селектора · ${selOn.length} из ${SL.MAX}<span className="ln"></span><button className="mbtn sm selreset" disabled=${!selIds} onClick=${function () { setSelIds(null) }}>Как было</button></div>
+						`)}</div><div className="slside">${slView}<button className="mbtn sm" disabled=${JSON.stringify(selCfg) === JSON.stringify(SL.clean(null))} onClick=${function () { setSelCfg(SL.clean(null)) }}>Вид и режим — как было</button></div></div>
+						${setH(I.selector, 'Действия Селектора · ' + selOn.length + ' из ' + SL.MAX, 'Действия', html`<button className="mbtn sm selreset" disabled=${!selIds} onClick=${function () { setSelIds(null) }}>Как было</button>`)}
 						<div className="setbbody">${selOn.map(function (id, i) { return selRow(id, i) })}</div>
 						<div className="sethint sm">${SL.round(slV) ? 'Первое — сверху, дальше по часовой' : slV === 'arc' || slV === 'bar' ? 'Слева направо' : 'Сверху вниз'}; номер — клавиша действия в открытом Селекторе.</div>
+						${selOn.indexOf('notes') !== -1 ? html`<div className="sethint sm" id="selNotes">«Мои заметки»: ${selNotes.length ? 'отмечено ' + selNotes.length + ' из ' + SL.NOTES : 'пока ни одной'} — выбираются в <button className="lnk" onClick=${function () { setSpecial('fav'); setActiveLaw(null); setArticle(null) }}>Избранном</button>, значком Селектора ${ic(I.selector, 12)} у записи.</div>` : null}
 						<div className="selsub">${selFull ? 'Селектор полон — уберите что-нибудь, чтобы добавить другое' : 'Можно добавить'}</div>
 						${Object.keys(selMore).map(function (g) { return html`<div className="selgrp" key=${g}><i>${g}</i>${selMore[g].map(function (x) { return html`<button key=${x[0]} data-add=${x[0]} disabled=${selFull} onClick=${function () { selPut(selOn.concat(x[0])) }}>${slIc(x[3], 14)}${x[1]}</button>` })}</div>` })}
-						<div className="sechd">${ic(I.keyboard, 11)} Макросы — строки в чат игры<span className="ln"></span></div>
+						${setH(I.keyboard, 'Макросы — строки в чат игры', 'Макросы')}
 						<div className="sethint">Щёлкнули по макросу в Селекторе — Protocol сам открывает чат и отправляет строки по порядку. Подойдёт любая команда: /me, /do, волны /f и /dep, розыск /su и другие — список в самом макросе. Вместе с макросами — до ${SL.MAX} действий, порядок — выше, в «Действиях Селектора».</div>
 						${mcLast ? html`<div className="sethint sm" id="mcLast" style=${mcLast.ok ? null : { color: 'var(--danger)' }}>Последний запуск, ${mcLast.at}: ${mcLast.ok ? 'строки отправлены в игру. В чате пусто — проверьте клавишу чата и попробуйте другой способ ввода' : 'не отправлено — ' + mcLast.error}</div>` : null}
 						${macros.list.map(mcCard)}
@@ -8115,12 +8302,15 @@
 						<div style=${{ display: 'flex', gap: 8, marginBottom: 14 }}><button className="mbtn sm" title="Пять основных — обычные, остальные — без клавиши" onClick=${function () { setHotkeys(hkMainOf(HK_DEF)); setCapture(null); toast('Клавиши — как по умолчанию') }}>${ic(I.refresh, 11)} Сбросить клавиши</button></div>`
 				} else if (setSec === 'net') {
 					secBody = html`
-						<p className="sethint">Автоматические запросы перечислены здесь и выключаются — приложение продолжит работать офлайн. Кнопки обновления и скачивание Bodycam работают только по вашему действию.</p>
+						<p className="sethint">Здесь — всё, за чем Protocol выходит в сеть, и каждое выключается. Законы, поиск, памятка, заметки, скачанные Bodycam и Voice работают и без сети.</p>
+						<div className=${'swrow netall' + (netOff ? ' on' : '')} id="netAll"><span className="sdki">${ic(I.shield, 16)}</span><div><b>Полная приватность</b><i>${netOff
+							? 'ничего не уходит в сеть. Не работают ИИ, обновления базы и Protocol, «Сцена на двоих», скачивание моделей и отправка автору. Ваш выбор ниже сохранён и вернётся, когда выключите'
+							: 'одним выключателем: ни одного запроса в сеть — ни сам, ни по кнопке'}</i></div><button className=${'sw' + (netOff ? ' on' : '')} aria-label="Полная приватность" onClick=${function () { setNetOff(!netOff) }}><span></span></button></div>
 						${setH(I.ai, 'ИИ и голосовой вопрос')}
-						<div className="swrow"><div><b>ИИ-запросы</b><i>чат и Alt+Q отправляют текст ситуации на воркер, разговор ИИ в Voice — описание персонажа и распознанный текст последних реплик разговора, в том числе чужих (не хранится). Кнопка «Плохой ответ» — только по вашему нажатию — отправляет автору этот вопрос и ответ; хранится 30 дней</i></div><button className=${'sw' + (aiEnabled ? ' on' : '')} onClick=${function () { setAiEnabled(function (x) { return !x }) }}><span></span></button></div>
-						<div className="swrow"><div><b>Микрофон: голосовой вопрос</b><i>${!voiceAvail
-							? 'нужен Bodycam — речь распознаёт его модель GigaAM на вашем ПК. Пока выключено, микрофон приложению недоступен'
-							: !voiceAsk ? 'выключено — микрофон приложению недоступен. Включите, чтобы спрашивать Быстрый ИИ голосом из игры'
+						<div className="swrow"><div><b>ИИ-запросы</b><i>чат и Alt+Q отправляют текст вопроса на сервер ИИ Protocol, Bodycam на вопрос адвоката — сухие факты сцены, разговор ИИ в Voice — описание персонажа и распознанный текст последних реплик, в том числе чужих (на сервере Protocol не хранится)</i></div><button className=${'sw' + (aiEnabled ? ' on' : '')} disabled=${netOff} onClick=${function () { setAiEnabled(function (x) { return !x }) }}><span></span></button></div>
+						<div className="swrow"><div><b>Голосовой вопрос в Быстром ИИ</b><i>${!voiceAvail
+							? 'нужен Bodycam — речь распознаёт его модель GigaAM на вашем ПК'
+							: !voiceAsk ? 'выключено. Включите, чтобы спрашивать голосом прямо из игры: микрофон включается только на время вопроса'
 							: voiceAskBusy ? dispAccel(hotkeys.voiceAsk) + ' занята другой программой — назначьте другую в «Горячих клавишах»'
 							: dispAccel(hotkeys.voiceAsk) + ' из игры — окно слушает одну фразу и само закрывает микрофон после паузы. Звук не сохраняется и не уходит в сеть, в ИИ — только текст вопроса'}</i></div><button className=${'sw' + (voiceAsk && voiceAvail ? ' on' : '')} disabled=${!voiceAvail} onClick=${function () { setVoiceAsk(function (x) { return !x }) }}><span></span></button></div>
 						${voiceAsk && voiceAvail ? html`<div className="swrow"><div><b>Пауза до отправки вопроса</b><i>сколько молчать, чтобы голосовой вопрос ушёл сам. Обрывает на полуслове — поставьте длиннее; ${hotkeys.voiceAsk ? 'ещё раз ' + dispAccel(hotkeys.voiceAsk) : 'клавиша ещё раз'} — отправить сразу</i></div>
@@ -8129,13 +8319,13 @@
 							</div>
 						</div>` : null}
 						${setH(I.db, 'База законов')}
-						<div className="swrow"><div><b>Автопроверка базы</b><i>при запуске сверять даты базы с сервером</i></div><button className=${'sw' + (autoDb ? ' on' : '')} onClick=${function () { setAutoDb(function (x) { return !x }) }}><span></span></button></div>
-						<div className="swrow"><div><b>Скачивать базу сама</b><i>свежие законы — в фоне, только изменившиеся серверы</i></div><button className=${'sw' + (autoDbDl && autoDb ? ' on' : '')} onClick=${function () { setAutoDbDl(function (x) { return !x }) }}><span></span></button></div>
+						<div className="swrow"><div><b>Автопроверка базы</b><i>при запуске сверять даты базы с сервером</i></div><button className=${'sw' + (autoDb ? ' on' : '')} disabled=${netOff} onClick=${function () { setAutoDb(function (x) { return !x }) }}><span></span></button></div>
+						<div className="swrow"><div><b>Скачивать базу сама</b><i>свежие законы — в фоне, только изменившиеся серверы</i></div><button className=${'sw' + (autoDbDl && autoDb ? ' on' : '')} disabled=${!autoDb} onClick=${function () { setAutoDbDl(function (x) { return !x }) }}><span></span></button></div>
 						${setH(I.update, 'Обновления Protocol')}
-						<div className="swrow"><div><b>Автопроверка обновлений</b><i>при запуске узнавать о новой версии (GitHub)</i></div><button className=${'sw' + (autoUpd ? ' on' : '')} onClick=${function () { setAutoUpd(function (x) { return !x }) }}><span></span></button></div>
+						<div className="swrow"><div><b>Автопроверка обновлений</b><i>при запуске узнавать о новой версии (GitHub)</i></div><button className=${'sw' + (autoUpd ? ' on' : '')} disabled=${netOff} onClick=${function () { setAutoUpd(function (x) { return !x }) }}><span></span></button></div>
 						<div className="swrow"><div><b>Качать обновление автоматически</b><i>${autoUpd ? 'скачивать новую версию в фон; установка — всегда по кнопке' : 'сначала включи автопроверку обновлений'}</i></div><button className=${'sw' + (autoDl && autoUpd ? ' on' : '')} disabled=${!autoUpd} onClick=${function () { if (autoUpd) setAutoDl(function (x) { return !x }) }}><span></span></button></div>
 						${setH(I.data, 'Статистика')}
-						<div className="swrow"><div><b>Анонимный счётчик запусков</b><i>раз в сутки — номер версии и дневной хеш, больше ничего</i></div><button className="admore inrow" onClick=${function () { setStatsInfo(function (x) { return !x }) }}>${statsInfo ? 'Свернуть' : 'Что именно уходит и зачем'} ${ic(I.chevron, 9)}</button><button className=${'sw' + (statsOn ? ' on' : '')} onClick=${function () { setStatsOn(function (x) { return !x }) }}><span></span></button></div>
+						<div className="swrow"><div><b>Анонимный счётчик запусков</b><i>раз в сутки — номер версии и дневной хеш, больше ничего</i></div><button className="admore inrow" onClick=${function () { setStatsInfo(function (x) { return !x }) }}>${statsInfo ? 'Свернуть' : 'Что именно уходит и зачем'} ${ic(I.chevron, 9)}</button><button className=${'sw' + (statsOn && !netOff ? ' on' : '')} disabled=${netOff} onClick=${function () { setStatsOn(function (x) { return !x }) }}><span></span></button></div>
 						${statsInfo ? html`<div className="statsx">
 							<b>Зачем это вообще</b>
 							<p>Приложение обновляется само, и счётчик скачиваний на GitHub перестал что-либо значить. Со стороны автора это выглядит так: пользуется этим кто-то или нет — неизвестно совсем. Строчка «сегодня заходило N человек» — единственная обратная связь, которая есть, и ровно она отвечает на вопрос, стоит ли дальше этим заниматься.</p>
@@ -8163,23 +8353,32 @@
 							</div>
 							<p className="fin">Переключатель выше выключает всё это насовсем. На работу приложения счётчик не влияет никак: ни на законы, ни на поиск, ни на ИИ. Обидно не будет — но если решите оставить включённым, спасибо.</p>
 						</div>` : null}
+						${setH(I.ext, 'Только по вашей кнопке')}
+						${[['duo', '«Сцена на двоих» в Bodycam', 'пока открыта комната с напарником: этапы, сроки, режим и пункты прав. Без звука и реплик'],
+							['models', 'Скачивание Bodycam, Voice и моделей', 'файлы с GitHub, Hugging Face, PyPI и сайтов Python и Silero; они видят только ваш IP-адрес, как при любом скачивании'],
+							['author', 'Отправка автору', '«Плохой ответ», отчёт о проблеме и оценка сцены Bodycam — ровно тот текст, что на экране; хранится 30 дней']].filter(function (r) { return r[0] === 'author' || voiceSupported }).map(function (r) {
+								return html`<div className="swrow" key=${r[0]} data-net=${r[0]}><div><b>${r[1]}</b><i>${r[2]}</i></div><button className=${'sw' + (netAsk[r[0]] && !netOff ? ' on' : '')} disabled=${netOff} aria-label=${r[1]} onClick=${function () { setNetAsk(function (o) { var n = Object.assign({}, o); n[r[0]] = !n[r[0]]; return n }) }}><span></span></button></div>`
+							})}
+						<p className="sethint sm">Ссылки (Discord, GitHub, источники) открывает ваш браузер, и только по щелчку.</p>
 						${pvMicOn || talkSt.on || voiceAvail ? setH(I.mic, 'Микрофон и звук игры') : null}
-						${pvMicOn ? html`<div className="swrow"><div><b>Voice слушает микрофон</b><i>пока включено «В голосовой чат игры», ваш микрофон идёт в виртуальный кабель — только на этом компьютере. Выключите там же, и микрофон отпустится</i></div><button className="mbtn sm" onClick=${function () { setSpecial('persona'); pvRefresh() }}>${ic(I.voice, 11)} Открыть</button></div>` : null}
-						${talkSt.on ? html`<div className="swrow"><div><b>Разговор ИИ слушает игру</b><i>речь других игроков распознаётся на этом ПК, текст последних реплик уходит на сервер ИИ Protocol ради ответа и не хранится</i></div><button className="mbtn sm" onClick=${function () { talkSet(false) }}>${ic(I.stop, 11)} Выключить</button></div>` : null}
-						${voiceAvail ? html`<div className="swrow"><div><b>Bodycam слушает микрофон</b><i>распознавание идёт на этой машине, звук никуда не отправляется; микрофон включён, только пока идёт запись — «Начать запись», клавиша этапа или REC в окне поверх игры — и гаснет при остановке и выходе</i></div><button className="mbtn sm" onClick=${function () { setSpecial('scene') }}>${ic(I.bodycam, 11)} Открыть</button></div>` : null}`
+						${pvMicOn ? html`<div className="swrow"><div><b>Микрофон в Voice<em className="mtag on">включён</em></b><i>включается только с «В голосовой чат игры»: ваш микрофон идёт в виртуальный кабель на этом компьютере, в сеть — нет. Выключите там же, и микрофон отпустится</i></div><button className="mbtn sm" onClick=${function () { setSpecial('persona'); pvRefresh() }}>${ic(I.voice, 11)} Открыть</button></div>` : null}
+						${talkSt.on ? html`<div className="swrow"><div><b>Звук игры в разговоре ИИ<em className="mtag on">включён</em></b><i>речь других игроков распознаётся на этом ПК, текст последних реплик уходит на сервер ИИ Protocol ради ответа и не хранится</i></div><button className="mbtn sm" onClick=${function () { talkSet(false) }}>${ic(I.stop, 11)} Выключить</button></div>` : null}
+						${voiceAvail ? html`<div className="swrow"><div><b>Микрофон в Bodycam<em className=${'mtag' + (voiceOn ? ' on' : '')}>${voiceOn ? 'идёт запись' : 'сейчас выключен'}</em></b><i>включается, только когда вы начали запись, и гаснет, когда остановили. Речь распознаётся на этом компьютере, звук в сеть не уходит</i></div><button className="mbtn sm" onClick=${function () { setSpecial('scene') }}>${ic(I.bodycam, 11)} Открыть</button></div>` : null}`
 				} else if (setSec === 'data') {
 					secBody = html`
+						${setH(I.db, 'На диске')}
+						${setDisk()}
 						${setH(I.folder, 'Файлы Protocol')}
 						<div className="swrow"><div><b>Папка данных</b><i>настройки, скачанная база, обновления — пригодится, если что-то сломалось и нужно показать автору</i></div>
 							<button className="mbtn sm" onClick=${function () { wapi.openUserData && wapi.openUserData() }}>${ic(I.db, 11)} Открыть</button>
 						</div>
-						<div className="sechd">${ic(I.download, 12)}Копия Protocol<span className="ln"></span></div>
+						${setH(I.download, 'Копия Protocol')}
 						<p className="sethint">Одним файлом — избранное, свои записи, правки, чаты, памятка, рапорт, клавиши и настройки. Без Bodycam и Voice: их модели ставятся заново. Пригодится при переустановке, переносе на другой компьютер и перед сбросом.</p>
 						<div style=${{ display: 'flex', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
 							<button className="mbtn sm pri" onClick=${exportFile}>${ic(I.download, 14)} Скачать копию</button>
 							<button className="mbtn sm" onClick=${importFile}>${ic(I.arrowup, 14)} Восстановить из копии…</button>
 						</div>
-						<div className="sechd">${ic(I.arrowup, 12)}Импорт<span className="ln"></span></div>
+						${setH(I.arrowup, 'Импорт')}
 						<p className="sethint">Короткий код подборки избранного — записи добавятся к текущим, ничего не затирая. Вставленная копия Protocol вернёт всё как в ней.</p>
 						<textarea id="lumenImport" className="chatin" style=${{ height: 70, minHeight: 70, width: '100%', display: 'block' }} placeholder="Вставьте JSON или код подборки…"></textarea>
 						<div style=${{ display: 'flex', gap: 8, marginTop: 8 }}>
@@ -8218,7 +8417,7 @@
 				mainContent = html`<div className="setouter"><div className=${'setpage' + (setSec === 'home' ? ' home' : '')}>
 					<div className="crumbs">${setSec === 'home' ? html`<span className="cur">Настройки</span>` : html`<span className="clink" onClick=${function () { setSetSec('home') }}>Настройки</span><span>/</span><span className="cur">${secT[1]}</span>`}</div>
 					<h1 className="ttl">${setSec === 'home' ? 'Настройки' : secT[1]}</h1><div className="accrule"></div>
-					<div className=${'setwrap one sec-' + setSec} key=${setSec}>${secBody}</div>
+					<div className=${'setwrap one sec-' + setSec} key=${setSec}>${setFold(secBody)}</div>
 				</div></div>`
 			} else if (special === 'db') {
 				var wn0 = whatsNew && typeof whatsNew === 'object' ? whatsNew : {}
@@ -8490,7 +8689,7 @@
 								</div>
 							</div></div>`
 							var fbKey = curChatId + ':' + i
-							var fbCan = m.role === 'ai' && m.q && aiEnabled && !!window.proxyFeedback
+							var fbCan = m.role === 'ai' && m.q && aiEnabled && netAsk.author && !!window.proxyFeedback
 							return html`<div key=${i} className=${'msg ' + m.role} data-noappear=${m.live ? '1' : undefined}><div className="bub">${m.tag ? html`<div className="btag">${m.tag}</div>` : null}${m.role === 'ai' ? renderAiAnswer(m.text) : m.text}
 								${fbCan ? (m.fb === 'sent'
 									? html`<div className="fbrow"><span className="fbdone">${ic(I.check, 11)} Отправлено автору — спасибо</span></div>`
@@ -9263,10 +9462,10 @@
 									'«Живой» и «Быстрый» из раздела Voice: лежат в той же папке, распознаванию речи не нужны. Удалить их можно в самом Voice') : null}
 								${inst && bcSt.leftover > 1048576 && !bcProg ? row('left', 'part', 'Недокачанное', false, 'от прерванной установки', fmtDisk(bcSt.leftover),
 									html`<button className="bcbtn ghost sm" disabled=${delBusy} onClick=${function () { bodycamDrop('leftover') }}>${ic(I.trash, 12)}Убрать</button>`, 'Останется — следующая установка продолжит с этого места') : null}
-								${inst && bcSt.root ? row('where', 'ok', 'Папка', false, bcSt.root, bcSt.free != null ? 'своб. ' + fmtDisk(bcSt.free) : '', bcProg && bcProg.kind === 'move'
-									? html`<span className="bxsethint">${bcProgText(bcProg)}</span>${bcProg.phase === 'move' ? html`<button className="bcbtn ghost sm" onClick=${function () { wapi.bodycamCancel && wapi.bodycamCancel() }}>Отменить</button>` : null}`
-									: html`<button className="bcbtn ghost sm" disabled=${delBusy || !!bcProg} onClick=${function () { bodycamChooseDir(false) }}>${ic(I.db, 12)}Другой диск</button>${bcSt.custom ? html`<button className="bcbtn ghost sm" disabled=${delBusy || !!bcProg} title="Вернуть в стандартную папку" onClick=${function () { bodycamChooseDir(true) }}>По умолчанию</button>` : null}`,
-									'Bodycam, субтитры и Voice переедут вместе — скачивать заново не нужно') : null}
+								${inst && bcSt.root ? row('where', 'ok where', 'Папка', false, bcProg && bcProg.kind === 'move' ? bcProgText(bcProg) : driveOf(bcSt.root) + (bcSt.free != null ? ' — свободно ' + gbs(bcSt.free) : ''), '', bcProg && bcProg.kind === 'move'
+									? html`<span className="bxdbtns">${bcProg.phase === 'move' ? html`<button className="bcbtn ghost sm" onClick=${function () { wapi.bodycamCancel && wapi.bodycamCancel() }}>Отменить</button>` : null}</span>`
+									: html`<span className="bxdbtns"><button className="bcbtn ghost sm" disabled=${delBusy || !!bcProg} onClick=${function () { bodycamChooseDir(false) }}>${ic(I.db, 12)}Другой диск</button>${bcSt.custom ? html`<button className="bcbtn ghost sm" disabled=${delBusy || !!bcProg} title="Вернуть в стандартную папку" onClick=${function () { bodycamChooseDir(true) }}>По умолчанию</button>` : null}</span>`,
+									bcSt.root + ' — Bodycam, субтитры и Voice переедут вместе, скачивать заново не нужно') : null}
 								${delBusy ? html`<div className="bxdnote">Удаляю…</div>` : null}
 								<div className="bxdiskf">
 									${voiceDisk.length > 1 ? html`<button className=${'bcbtn ghost sm' + (delArm === 'all' ? ' warn' : '')} disabled=${delBusy} onClick=${function () { deleteModel('all') }}>${ic(I.trash, 12)}${delArm === 'all' ? 'Точно удалить все модели?' : 'Удалить все модели · ' + fmtDisk(voiceDisk.reduce(function (sum, m) { return sum + m.bytes }, 0))}</button>` : null}
@@ -9612,21 +9811,20 @@
 				}
 				var pvInfoSheet = function () {
 					var d = pv && pv.details; if (!d) return null
-					var L = d.live, F = d.fast, main = /^(torch|qwen-tts|transformers|numba|llvmlite|scipy|scikit-learn|librosa)$/, cuda = /^(nvidia|cuda)-/
+					var L = d.live, F = d.fast
 					var nm = function (a) { return a.map(function (w) { return w.name + ' ' + w.version }).join(', ') }
-					var pkg = function (list) {
-						var a = list.filter(function (w) { return main.test(w.name) }), b = list.filter(function (w) { return cuda.test(w.name) }), c = list.filter(function (w) { return !main.test(w.name) && !cuda.test(w.name) })
-						return html`<div className="bcroles">${a.length ? html`<div><span>синтез и вычисления</span>${nm(a)}</div>` : null}${b.length ? html`<div><span>видеокарта NVIDIA</span>${nm(b)}</div>` : null}${c.length ? html`<div><span>служебные</span>${nm(c)}</div>` : null}</div>`
-					}
+					var pkg = function (list) { return html`<div className="bcroles"><div>${nm(list)}</div></div>` }
 					return sideSheet('info', I.note, 'Voice: подробно', 'что это, что скачивается и откуда', null, html`<div className="bcinfo">
 						<h4>Что это</h4>
 						<p>Voice озвучивает фразы вашего персонажа голосом, который вы выберете, — у вас в наушниках или в голосовом чате игры. Голос создаёт нейросеть на вашем ПК: текст фраз и звук никуда не отправляются. <button className="sclink" onClick=${function () { sheetClose(function () { setPvInfoOpen(false); setPvIntroOpen(true) }) }}>Как устроен Voice и что ему нужно</button></p>
-						${L ? html`<h4>«Живой» — ${gbs(L.pk + L.design + L.clone)}</h4>
-						<p>Qwen3-TTS — открытая модель синтеза речи команды Qwen (Alibaba), лицензия Apache 2.0. Нужна видеокарта NVIDIA.</p>
+						${L ? html`<h4>«Живой» — ${gbs(L.pk + L.size[0] + L.size[1] + L.size[2] + L.size[3])}</h4>
+						<p>Qwen3-TTS — открытая модель синтеза речи команды Qwen (Alibaba), лицензия Apache 2.0. Её облегчённую версию запускает открытая программа qwentts.cpp (лицензия MIT) — на видеокарте, а если подходящей нет, на процессоре.</p>
 						<ul>
-							<li><b>Модель голоса по описанию</b> — <i>${L.repo}</i>, ${gbs(L.design)}. Создаёт новый голос из ваших слов.</li>
-							<li><b>Модель речи</b> — <i>${L.base}</i>, ${gbs(L.clone)}. Говорит каждую фразу выбранным голосом.</li>
-							<li><b>${L.list.length} ${plural(L.list.length, 'пакет', 'пакета', 'пакетов')}</b> — ${gbs(L.pk)}, с <i>PyPI</i>, а PyTorch с поддержкой NVIDIA — с <i>pytorch.org</i>:${pkg(L.list)}</li>
+							<li><b>Модель речи</b> — ${gbs(L.size[2])}. Говорит каждую фразу выбранным голосом.</li>
+							<li><b>Модель голоса по описанию</b> — ${gbs(L.size[1])}. Создаёт новый голос из ваших слов.</li>
+							<li><b>Звук</b> — ${fmtDisk(L.size[3])}, общий для обеих. Все три — с <i>HuggingFace</i>, ${L.repo}.</li>
+							<li><b>Программа</b> — ${fmtDisk(L.size[0])}, с <i>GitHub</i>, ${L.engine}.</li>
+							<li><b>${L.list.length} ${plural(L.list.length, 'пакет', 'пакета', 'пакетов')}</b> — ${fmtDisk(L.pk)}, с <i>PyPI</i>:${pkg(L.list)}</li>
 						</ul>` : null}
 						<h4>«Быстрый» — ${fmtDisk(F.pk + F.size)}</h4>
 						<p>Silero TTS — открытая русская модель синтеза, лицензия CC BY-NC-SA 4.0 (некоммерческая: Protocol бесплатный). Работает на процессоре.</p>
@@ -9641,7 +9839,7 @@
 							<li>Каждый файл сверяется по контрольной сумме, зашитой в Protocol: подменённый не установится.</li>
 							<li>Прерванное скачивание продолжается с того же места.</li>
 							<li>Права администратора не нужны. Всё в одной папке (<b>${pv.root}</b>), в систему и в игру ничего не ставится. Диск можно выбрать, а установленное — перенести.</li>
-							<li>На диске места нужно больше, чем скачать: пакеты распаковываются. «Живой» занимает около 12 ГБ, «Быстрый» — около 0,8 ГБ.</li>
+							<li>На диске места нужно больше, чем скачать: пакеты распаковываются. «Живой» занимает около 3 ГБ, «Быстрый» — около 0,8 ГБ.</li>
 						</ul>
 						<h4>Как удалить</h4>
 						<p>Voice → «Модели голоса» → «Удалить» у нужной модели. Bodycam и субтитры при этом останутся.</p>
@@ -9761,7 +9959,7 @@
 									: html`<button className="bcbtn pri pvgo" disabled=${busy} onClick=${function () { pvSayGame(pvText) }}>${ic(I.mic, 13)}Сказать в игру</button>`) : null}
 							</div>
 						</div>
-						<p className="pvhint"><b>Пишите грамотно, со знаками препинания</b> — голос читает ровно то, что написано: ошибка в слове прозвучит ошибкой, запятая и точка дают паузу. ${pvEngine === 'live' ? 'Интонацию задаёт сама фраза: «!», «?» и «…» слышно. Готовится несколько секунд, повтор той же — сразу.' : 'Цифры читаются словами, латиница — русскими буквами.'}</p>
+						<p className="pvhint"><b>Пишите грамотно, со знаками препинания</b> — голос читает ровно то, что написано: ошибка в слове прозвучит ошибкой, запятая и точка дают паузу. ${pvEngine === 'live' ? 'Интонацию задаёт сама фраза: «!», «?» и «…» слышно. Первая фраза ждёт, пока загрузится модель, — несколько секунд.' : 'Цифры читаются словами, латиница — русскими буквами.'}</p>
 					</section>`
 				}
 				// Разговор ИИ: состояние, как включить, что готово — отдельная карточка
@@ -9771,7 +9969,7 @@
 					var key = hotkeys.overlay ? dispAccel(hotkeys.overlay) : 'Быстрый ИИ'
 					var ready = [
 						['bio', 'Описание', !!pvBio.text.trim(), pvBio.text.trim() ? 'есть' : 'напишите выше'],
-						['voice', 'Голос в игре', !!pvQEngine, pvQEngine === 'live' ? '«Живой» — с задержкой' : '«Быстрый»'],
+						['voice', 'Голос в игре', !!pvQEngine, pvQEngine === 'live' ? '«Живой»' : '«Быстрый»'],
 						['mic', 'В игру', pvGameReady, pvGameReady ? 'рация: ' + ((PV_PTT.filter(function (m) { return m[0] === pvMic.ptt })[0] || PV_PTT[0])[1]).toLowerCase() : 'включите ниже'],
 						['ai', 'ИИ-запросы', !!aiEnabled, aiEnabled ? 'включены' : 'выключены в настройках']
 					]
@@ -9806,7 +10004,7 @@
 								${pvHasLive && pvHasFast ? html`<div className="pvseg">${[['fast', 'Быстрый', I.bolt], ['live', 'Живой', I.sparkles]].map(function (r) {
 									return html`<button key=${r[0]} className=${pvQEngine === r[0] ? 'on' : ''} onClick=${function () { setPvCfg(function (c) { return Object.assign({}, c, { qeng: r[0] }) }) }}>${ic(r[2], 12)}${r[1]}</button>`
 								})}</div>` : null}</div>
-							${pvQEngine === 'live' ? html`<p className="pvwarn pvaqw">${ic(I.alert, 13)}<span><b>«Живой» в игре — с задержкой.</b> Видеокарту он делит с игрой: фраза может готовиться полминуты и дольше, а игра — проседать. Для быстрых ответов в сцене — «Быстрый».</span></p>` : null}
+							${pvQEngine === 'live' ? html`<p className="pvwarn pvaqw">${ic(I.alert, 13)}<span><b>«Живой» делит видеокарту с игрой.</b> Фраза может готовиться дольше, а игра — проседать. Мешает — выберите «Быстрый».</span></p>` : null}
 						</div>
 						<p className="pvhint">Описание и услышанные фразы уходят на сервер ИИ Protocol только ради ответа и там не хранятся.</p>
 					</section>`
@@ -9843,13 +10041,13 @@
 								<span className="pvot"><b>${live ? 'Живой' : 'Быстрый'}</b><i>${live ? 'Qwen3-TTS · звучит как человек' : 'Silero · классический синтез'}</i></span>
 								<span className="pvnum" title=${live ? 'Голосов без ограничений: любой — по описанию словами' : 'Пять голосов, других нет'}><b>${live ? '∞' : '5'}</b><i>голосов</i></span>
 							</div>
-							<p className="pvod">${live ? 'Интонации, паузы, дыхание, эмоции — как у актёра озвучки. За качество — время: фраза готовится несколько секунд.'
+							<p className="pvod">${live ? 'Интонации, паузы, дыхание, эмоции — как у актёра озвучки. Фраза готовится около секунды, без видеокарты — дольше.'
 								: 'Фраза готова мгновенно, видеокарта не нужна. Звучит ровнее и проще — как диктор.'}</p>
 							<div className="pvmeta">
-								<span>${ic(I.clock, 12)}${live ? 'фраза 5–15 с' : 'мгновенно'}</span>
-								<span>${ic(I.gamepad, 12)}${live ? 'нужна NVIDIA' : 'без видеокарты'}</span>
+								<span>${ic(I.clock, 12)}${live ? 'фраза ~1 с' : 'мгновенно'}</span>
+								<span>${ic(I.gamepad, 12)}${live ? 'лучше с видеокартой' : 'без видеокарты'}</span>
 								${done ? html`<span title="Установлен — столько занимает на диске">${ic(I.check, 12)}${(live ? pvLive.bytes : pv.bytes) ? gbs(live ? pvLive.bytes : pv.bytes) : 'установлен'}</span>`
-									: html`<span title="Столько скачать">${ic(I.download, 12)}${dl ? gbs(dl) : live ? '~10 ГБ' : '~0,2 ГБ'}</span>`}
+									: html`<span title="Столько скачать">${ic(I.download, 12)}${dl ? gbs(dl) : live ? '~2,5 ГБ' : '~0,2 ГБ'}</span>`}
 							</div>
 							<div className="pvvlh">${live ? html`<span>Послушайте</span><b>5 примеров из ∞</b>` : html`<span>Послушайте</span><b>все 5 голосов</b>`}</div>
 							<div className="pvvl">${rows.map(function (v) {
@@ -9862,14 +10060,15 @@
 								: html`<div className="pvinf pvtile" title="Меняются только скорость и высота"><span className="pvinfi">5</span><span><b>Других нет</b>скорость и высота</span></div>`}</div>
 							${(function () {
 								var cur = rows.filter(function (v) { return pvPv === kind + ':' + v.id })[0]
-								if (noGpu && !cur) return html`<p className="pvwarn" title="На других видеокартах и на процессоре «Живой» не проверен: возможны ошибки, и фраза может готовиться до минуты.">${ic(I.alert, 13)}<span>Нет NVIDIA — здесь «Живой» не проверен: возможны ошибки, фраза до минуты.</span></p>`
+								if (live && pvLive.old && !cur) return html`<p className="pvcap on">Стал легче и быстрее. Прежний удалится сам</p>`
+								if (noGpu && !cur) return html`<p className="pvcap" title="Подойдёт отдельная видеокарта с 3 ГБ свободной памяти; нет такой — фраза готовится на процессоре, на слабом — до нескольких десятков секунд.">Без NVIDIA работает, но проверен мало</p>`
 								return html`<p className=${'pvcap' + (cur ? ' on' : '')}>${cur ? '«' + cur.q + '»' : 'Щёлкните по голосу — прозвучит фраза из сцены задержания'}</p>`
 							})()}
-							<div className=${'pvof' + (done ? ' row' : '')}>
+							<div className=${'pvof' + (done ? ' row' : live && pvLive.old ? ' two' : '')}>
 								${done ? html`<span className="pvok">${ic(I.check, 14)}Установлен</span>
 										<button className=${'bcbtn ghost sm' + (pvArm === kind ? ' warn' : '')} disabled=${!!bcProg} onClick=${function () { pvDrop(kind) }}>${ic(I.trash, 12)}${pvArm === kind ? 'Точно удалить?' : 'Удалить'}</button>`
-									: html`<button className="bcbtn pri pvobtn" disabled=${!!bcProg || short || dev || !can} onClick=${function () { pvInstall(kind) }}>${ic(I.download, 14)}${live ? 'Установить «Живой»' : 'Установить «Быстрый»'}</button>`}
-								${!done && !bcProg && got > 20971520 ? html`<button className=${'bcbtn ghost sm' + (pvArm === kind ? ' warn' : '')} title="Установка не закончена: «Установить» продолжит с того же места, а здесь — убрать скачанное" onClick=${function () { pvDrop(kind) }}>${ic(I.trash, 12)}${pvArm === kind ? 'Точно убрать?' : 'Убрать скачанное · ' + fmtDisk(got)}</button>` : null}
+									: html`<button className="bcbtn pri pvobtn" disabled=${!!bcProg || short || dev || !can} onClick=${function () { pvInstall(kind) }}>${ic(I.download, 14)}${live ? (pvLive.old ? 'Обновить «Живой»' : 'Установить «Живой»') : 'Установить «Быстрый»'}</button>`}
+								${!done && !bcProg && got > 20971520 ? html`<button className=${'bcbtn ghost sm' + (pvArm === kind ? ' warn' : '')} title=${live && pvLive.old ? 'Удалить прежний «Живой»: освободить место, не ставя новый' : 'Установка не закончена: «Установить» продолжит с того же места, а здесь — убрать скачанное'} onClick=${function () { pvDrop(kind) }}>${ic(I.trash, 12)}${pvArm === kind ? 'Точно убрать?' : (live && pvLive.old ? 'Удалить · ' : 'Убрать скачанное · ') + fmtDisk(got)}</button>` : null}
 								${!done && why ? html`<span className="pvhint">${why}</span>` : null}
 								${!done && pvFail && pvFail.engine === kind ? html`<span className="pvhint">${pvFail.off ? 'Отменено — скачанное сохранено, «Установить» продолжит.' : 'Не установилось: ' + pvFail.text}</span>` : null}
 							</div>
@@ -9914,12 +10113,13 @@
 					</div>` : null
 					var pvCur = pvRows.filter(function (v) { return v.id === pvVoiceId })[0] || null
 					pvBody = html`<div className="pvs">
+						${pv.live && pv.live.old && !pvHasLive ? html`<div className="pvcard pvrow pvnew"><span className="pvtht"><b>«Живой» обновился</b><i style=${{ whiteSpace: 'normal' }}>Намного легче и быстрее, работает не только на NVIDIA. Скачать ${gbs(pv.live.dl || 0)} — прежний удалится сам.</i></span><button className="bcbtn ghost sm" onClick=${function () { setPvPickOpen(true) }}>Обновить</button></div>` : null}
 						${pvStage(pvCur)}
 						<div className="pvsgrid">
 						<section className="pvcard pvcast" id="pvs-voice">
 						<div className="pveng">
 							<span className="pvsq" style=${{ '--c': pvCur ? pvCur.c : '#9b7bff' }}>${ic(I.voice, 15)}</span>
-							<span className="pvtht"><b>Голос</b><i>${pvEngine === 'live' ? 'держится от фразы к фразе · фраза за несколько секунд' : 'фраза — мгновенно, на процессоре'}</i></span>
+							<span className="pvtht"><b>Голос</b><i>${pvEngine === 'live' ? 'держится от фразы к фразе · фраза около секунды' : 'фраза — мгновенно, на процессоре'}</i></span>
 							${pvHasLive && pvHasFast ? html`<div className="pvseg">${[['live', 'Живой'], ['fast', 'Быстрый']].map(function (r) {
 								return html`<button key=${r[0]} className=${pvEngine === r[0] ? 'on' : ''} onClick=${function () { pvStop(); setPvCfg(function (c) { return Object.assign({}, c, { engine: r[0] }) }) }}>${ic(r[0] === 'live' ? I.sparkles : I.bolt, 12)}${r[1]}</button>`
 							})}</div>` : html`<span className="pvengn">${ic(pvEngine === 'live' ? I.sparkles : I.bolt, 13)}<b>${pvEngine === 'live' ? 'Живой' : 'Быстрый'}</b></span>`}
@@ -10217,6 +10417,7 @@
 						})() : o.f.text ? html`<div className="fx">${o.f.text}</div>` : null}
 						<div className="facts">
 							<button title="Повесить поверх игры как заметку" onClick=${function () { noteFromFav(o.f.title, o.f.text, o.f.html, o.f.titleHtml, o.f.titleAlign) }}>${ic(I.note, 11)} На экран</button>
+							<button className=${'fsel' + (o.f.sel ? ' insel' : '')} aria-label="Мои заметки в Селекторе" aria-pressed=${!!o.f.sel} title=${o.f.sel ? 'Убрать из «Моих заметок» Селектора' : 'Показывать в Селекторе — действие «Мои заметки»'} onClick=${function () { selNoteToggle(o.k) }}>${ic(I.selector, 13)}</button>
 							<button title="Скопировать" onClick=${function () { try { navigator.clipboard.writeText((o.f.title || '') + (o.f.text ? '\n' + o.f.text : '')) } catch (e) {} toast('Скопировано') }}>${ic(I.copy, 11)}</button>
 							<button className="del" title="Удалить запись" onClick=${function () { dropFav(o.k) }}>${ic(I.trash, 11)}</button>
 						</div>
@@ -10434,7 +10635,7 @@
 							<button key="s-back" className="setback" title="Закрыть настройки — на «Обзор»" onClick=${goHome}>${ic(I.back, 14)}<span>Назад</span></button>
 							<div key="s-ttl" className="navgrp">Настройки</div>
 							<button key="s-sel" className=${'navitem navsel' + (setSec === 'selector' ? ' active' : '')} onClick=${function () { setSetSec('selector') }}><span className="navselic">${ic(I.selector, 16)}</span><span className="navttl">Селектор</span></button>
-							${SET_SECS.filter(function (x) { return x[0] !== 'selector' }).map(function (x) { var priv = !(aiEnabled || autoDb || autoUpd); var badge = x[0] === 'home' && (updateInfo || dbStale) ? html`<span className="setdot" title=${updateInfo ? 'Есть новая версия' : 'Есть обновление базы'}></span>` : x[0] === 'net' && priv ? html`<span className="gc">офлайн</span>` : null; return html`<button key=${x[0]} className=${'navitem' + (setSec === x[0] ? ' active' : '')} onClick=${function () { setSetSec(x[0]) }}>${ic(x[2], 11)}<span className="navttl">${x[1]}</span>${badge}</button>` })}
+							${SET_SECS.filter(function (x) { return x[0] !== 'selector' }).map(function (x) { var priv = netOff || !(aiEnabled || autoDb || autoUpd || statsOn); var badge = x[0] === 'home' && (updateInfo || dbStale) ? html`<span className="setdot" title=${updateInfo ? 'Есть новая версия' : 'Есть обновление базы'}></span>` : x[0] === 'net' && priv ? html`<span className="setdot off" title=${netOff ? 'Полная приватность включена' : 'Сам Protocol в сеть не выходит'}></span>` : null; return html`<button key=${x[0]} className=${'navitem' + (setSec === x[0] ? ' active' : '')} onClick=${function () { setSetSec(x[0]) }}>${ic(x[2], 11)}<span className="navttl">${x[1]}</span>${badge}</button>` })}
 							<div className="navfill"></div>
 							<div key="s-wipe" className="setwipe">
 								<button className=${'setwb' + (wipeArm === 'data' ? ' arm' : '')} disabled=${wipeBusy} title="Сбросит избранное, свои записи, правки, чаты, памятку, рапорт, тему, размер шрифта, клавиши, знакомые голоса Bodycam и свои голоса Voice; окно — к исходному размеру. Bodycam и Voice остаются установлены. Нажмите дважды" onClick=${function () { wipeApp(false) }}>${ic(I.refresh, 11)}<span>${wipeArm === 'data' ? 'Точно? Ещё раз' : 'Сбросить данные'}</span></button>
@@ -10467,14 +10668,14 @@
 
 				<footer className="foot">
 					<div className="footrow">
-						${(function () { var priv = !(aiEnabled || autoDb || autoUpd); var cls = priv ? ' priv' : (online ? '' : ' off'); var ttl = priv ? 'Приватный режим — все сетевые запросы отключены в настройках' : (online ? 'В сети' : 'Нет связи — ИИ недоступен, база работает офлайн'); return html`<span className="netind" title=${ttl}><span className=${'netdot' + cls}></span></span>` })()}
+						${(function () { var priv = netOff || !(aiEnabled || autoDb || autoUpd || statsOn); var cls = priv ? ' priv' : (online ? '' : ' off'); var ttl = netOff ? 'Полная приватность — Protocol не выходит в сеть' : priv ? 'Приватный режим — сам Protocol в сеть не выходит, только по вашей кнопке' : (online ? 'В сети' : 'Нет связи — ИИ недоступен, база работает офлайн'); return html`<span className="netind" title=${ttl}><span className=${'netdot' + cls}></span></span>` })()}
 						<div className="fmeta">
 							<span className="fitem">${ic(I.person, 10)}Lee Meller</span>
 							<span className="fitem link disc" title="Discord" onClick=${function () { wapi.openExternal && wapi.openExternal('https://discord.com/users/foxwer_fw') }}>${ic(I.chat, 10)}foxwer_fw</span>
 						</div>
 						<div className="fspacer"></div>
 						${upd ? html`<span className="vstat">${upd}</span>` : null}
-						<span className=${'vchip' + (updateInfo ? ' upd' : '')} title=${updateInfo ? ('Доступна версия ' + updateInfo.version) : 'Проверить обновление'} onClick=${function () { if (updateInfo) { setUpdErr(''); setUpdOpen(true); return } setUpd('проверка…'); wapi.checkUpdate && wapi.checkUpdate() }}>${ic(updateInfo ? I.download : I.update, 10)} v${APP_VERSION}</span>
+						<span className=${'vchip' + (updateInfo ? ' upd' : '')} title=${updateInfo ? ('Доступна версия ' + updateInfo.version) : 'Проверить обновление'} onClick=${function () { if (updateInfo) { setUpdErr(''); setUpdOpen(true); return } updCheck() }}>${ic(updateInfo ? I.download : I.update, 10)} v${APP_VERSION}</span>
 						<button className=${'footbtn' + (special === 'settings' && setSec === 'selector' ? ' on' : '')} title="Селектор" onClick=${function () { if (special === 'settings' && setSec === 'selector') { goHome(); return } openSettings('selector') }}>${ic(I.selector, 13)}</button>
 						<button className=${'footbtn' + (special === 'settings' && setSec === 'keys' ? ' on' : '')} title="Горячие клавиши" onClick=${function () { if (special === 'settings' && setSec === 'keys') { goHome(); return } openSettings('keys') }}>${ic(I.keyboard, 11)}</button>
 						<button className=${'footbtn' + (special === 'settings' && setSec !== 'keys' && setSec !== 'selector' ? ' on' : '')} title=${special === 'settings' ? 'Закрыть настройки — на главную' : 'Настройки'} onClick=${function () { if (special === 'settings') { goHome(); return } openSettings('home') }}>${ic(I.gear, 13)}</button>
@@ -10704,19 +10905,19 @@
 							<h4>Две модели — выбираете вы</h4>
 							<ul>
 								<li><b>«Быстрый» (Silero).</b> Пять голосов, фраза готова почти сразу (первая после запуска — несколько секунд), на процессоре — видеокарту не занимает. Звучит проще. Скачать ~0,3 ГБ, на диске ~0,8 ГБ.</li>
-								<li><b>«Живой» (Qwen3-TTS).</b> Пять готовых голосов и сколько угодно своих — по описанию словами. Звучит как живой человек, голос не меняется от фразы к фразе. Фраза — 5–10 секунд, первая после запуска — до 20. Скачать ~10 ГБ, на диске ~12 ГБ.</li>
+								<li><b>«Живой» (Qwen3-TTS).</b> Пять готовых голосов и сколько угодно своих — по описанию словами. Звучит как живой человек, голос не меняется от фразы к фразе. Фраза готовится около секунды, первая после запуска — несколько секунд. Скачать ~2,5 ГБ, на диске ~3 ГБ.</li>
 							</ul>
 							<p>Можно поставить обе и переключаться. «Модели голоса» на странице — снова выбор, там же «Удалить».</p>
 
 							<div className="bciwarn">
 								<h4>${ic(I.gamepad, 14)}Нагрузка на ПК</h4>
 								<ul>
-									<li><b>«Живой»</b> работает на видеокарте NVIDIA и занимает около 4,5 ГБ видеопамяти и 2,3 ГБ оперативной памяти, пока загружен. Рядом с игрой возможны просадки FPS — особенно на картах до 8 ГБ.</li>
-									<li>Через 3 минуты без озвучки модель выгружается сама, видеопамять освобождается. Следующая фраза снова загрузит её — это ещё 5–10 секунд.</li>
-									<li>Без видеокарты NVIDIA «Живой» не проверялся: на процессоре он в разы медленнее.</li>
+									<li><b>«Живой»</b> работает на видеокарте и занимает около 3 ГБ видеопамяти, пока загружен. Рядом с игрой возможны просадки FPS — особенно на картах до 8 ГБ.</li>
+									<li>Через 3 минуты без озвучки модель выгружается сама, видеопамять освобождается. Следующая фраза снова загрузит её — это ещё несколько секунд.</li>
+									<li>Нет отдельной видеокарты или на ней мало памяти — «Живой» говорит на процессоре: на мощном это несколько секунд на фразу, на слабом — намного дольше, и нужно около 4 ГБ свободной оперативной памяти. Видеокарты AMD и Intel подходят, но проверен он на NVIDIA.</li>
 									<li><b>«Быстрый»</b> занимает два потока процессора, только пока озвучивает, — видеокарту не трогает.</li>
 								</ul>
-								<p className="bcinote">${g ? 'Ваша видеокарта: ' + g.name + ', ' + Math.round(g.vramMB / 1024) + ' ГБ.' : 'Видеокарта NVIDIA не найдена — для вашего ПК подойдёт «Быстрый».'}</p>
+								<p className="bcinote">${g ? 'Ваша видеокарта: ' + g.name + ', ' + Math.round(g.vramMB / 1024) + ' ГБ.' : 'Видеокарта NVIDIA не найдена — начните с «Быстрого», а «Живой» попробуйте.'}</p>
 							</div>
 
 							<h4>Что остаётся на ПК, а что уходит в сеть</h4>
@@ -10724,7 +10925,7 @@
 								<li>Озвучка — только на этом ПК: текст фраз и звук не уходят в сеть и не сохраняются. Последние фразы держатся в памяти, пока открыт Protocol, чтобы повтор звучал сразу.</li>
 								<li>Свой голос «Живого» — короткий образец звука в папке данных Protocol на этом ПК. Удаляется корзиной на карточке или сбросом в настройках.</li>
 								<li><b>Разговор ИИ</b> — единственное, что уходит в сеть: описание персонажа и распознанный текст последних реплик разговора (чужих и его собственных) идут на сервер ИИ Protocol только ради ответа и там не хранятся. Звук не уходит — речь распознаётся на этом ПК. Не больше 50 ответов в день. Выключается переключателем «ИИ-запросы» в настройках — свою фразу можно озвучить и без ИИ.</li>
-								<li>Модели скачиваются один раз с официальных источников (PyPI, HuggingFace), каждый файл сверяется по контрольной сумме.</li>
+								<li>Модели скачиваются один раз с официальных источников (PyPI, HuggingFace, GitHub), каждый файл сверяется по контрольной сумме.</li>
 							</ul>
 
 							<h4>Как сказать в игру</h4>
@@ -10745,7 +10946,7 @@
 
 							<h4>Что нужно</h4>
 							<ul>
-								<li>Для «Живого» — видеокарта NVIDIA, желательно от 8 ГБ видеопамяти, и ~12 ГБ на диске. «Быстрый» работает на любом ПК.</li>
+								<li>Для «Живого» — желательно видеокарта от 6 ГБ видеопамяти и ~3 ГБ на диске. «Быстрый» работает на любом ПК.</li>
 								<li>Для игры — VB-Audio Virtual Cable и микрофон, который Windows разрешает программам.</li>
 								<li>Интернет — только для скачивания модели и для реплик ИИ.</li>
 							</ul>
@@ -10756,7 +10957,7 @@
 								<li><b>Микрофон</b> открывается только пока включено «В голосовой чат игры». Выключили — отпущен.</li>
 								<li><b>Голос создаётся только по описанию словами</b> — записать или скопировать голос живого человека Voice не умеет.</li>
 								<li><b>Служба озвучки</b> работает на этом ПК по адресу 127.0.0.1 — из сети она недоступна.</li>
-								<li>Лицензии моделей: Silero — CC BY-NC-SA 4.0 (только некоммерческое использование), Qwen3-TTS — Apache-2.0.</li>
+								<li>Лицензии моделей: Silero — CC BY-NC-SA 4.0 (только некоммерческое использование), Qwen3-TTS — Apache-2.0. Программа qwentts.cpp — MIT.</li>
 							</ul>
 							<p className="bcinote">Это окно можно открыть снова: «Как это работает» в заголовке страницы Voice.</p>
 							${srcBlock(SRC_PV)}

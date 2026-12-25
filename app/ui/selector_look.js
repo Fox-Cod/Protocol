@@ -13,6 +13,8 @@
     ai: ['M11.5 3.4l1.8 4.8 4.8 1.8-4.8 1.8-1.8 4.8-1.8-4.8L4.9 10l4.8-1.8z', 'M18.4 15.2l.7 1.9 1.9.7-1.9.7-.7 1.9-.7-1.9-1.9-.7 1.9-.7z'],
     ask: ['M12 3.5a2.8 2.8 0 0 1 2.8 2.8v5a2.8 2.8 0 0 1-5.6 0v-5A2.8 2.8 0 0 1 12 3.500z', 'M5.800 11a6.200 6.200 0 0 0 12.400 0', 'M12 17.200v3.300', 'M9 20.500h6'],
     pick: ['M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8', 'M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8', 'M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16', 'M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16', 'M8 10h8', 'M8 14h5'],
+    pad: ['M6 5h12v15.5H6z', 'M9 3v4', 'M12 3v4', 'M15 3v4', 'M9 11.5h6', 'M9 15.5h4'],
+    notes: ['M8.5 8.5H20V20H8.5z', 'M15.5 8.5V4H4v11.5h4.5', 'M11.8 12.5h5', 'M11.8 16h3.2'],
     note: ['M14 3.5H6.6a1.6 1.6 0 0 0-1.6 1.6v13.8a1.6 1.6 0 0 0 1.6 1.6h10.8a1.6 1.6 0 0 0 1.6-1.6V8.5z', 'M14 3.5v5h5', 'M12 11.5v6', 'M9 14.5h6'],
     subs: ['M5.5 5h13a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z', 'M7 12h3', 'M13 12h4', 'M7 15.5h6', 'M16 15.5h1'],
     focus: ['M7 9h10a4.5 4.5 0 0 1 0 9c-1.9 0-2.5-1-3.8-1h-2.4C9.5 17 8.9 18 7 18a4.5 4.5 0 0 1 0-9z', 'M9.3 12v2.6', 'M8 13.3h2.6', 'M15.6 12.4h.01', 'M17.2 14.2h.01'],
@@ -59,7 +61,7 @@
   var ACTIONS = [
     ['main', 'Protocol', 'base', 'main'], ['memo', 'Памятка', 'base', 'memo'], ['cam', 'Запись Bodycam', 'base', 'cam'],
     ['ai', 'Быстрый ИИ', 'Поверх игры', 'ai'], ['ask', 'Спросить голосом', 'Поверх игры', 'ask', 'voice'], ['pick', 'Статья с экрана', 'Поверх игры', 'pick'],
-    ['note', 'Новая заметка', 'Поверх игры', 'note'], ['subs', 'Субтитры', 'Поверх игры', 'subs', 'voice'], ['focus', 'Фокус игры', 'Поверх игры', 'focus'],
+    ['notes', 'Мои заметки', 'Поверх игры', 'notes'], ['note', 'Новая заметка', 'Поверх игры', 'note'], ['subs', 'Субтитры', 'Поверх игры', 'subs', 'voice'], ['focus', 'Фокус игры', 'Поверх игры', 'focus'],
     ['hide', 'Спрятать всё', 'Поверх игры', 'hide'], ['min', 'Свернуть Protocol', 'Поверх игры', 'min'],
     ['stage', 'Этап сделан', 'Bodycam во время записи', 'stage', 'voice'], ['back', 'Отменить этап', 'Bodycam во время записи', 'back', 'voice'],
     ['gov', 'Госслужащий', 'Bodycam во время записи', 'gov', 'voice'], ['warrant', 'По ордеру', 'Bodycam во время записи', 'warrant', 'voice'],
@@ -82,10 +84,10 @@
     var a = [], i, k, t;
     for (i = 0; i < n; i++) {
       k = i - (n - 1) / 2;
-      if (v === 'arc') { t = Math.PI / 2 - k * Math.min(34, 150 / Math.max(1, n - 1)) * Math.PI / 180; a.push({ x: 230 * Math.cos(t), y: 230 * Math.sin(t), a: t }); }
+      if (v === 'arc') { t = Math.PI / 2 - k * Math.min(34, (n > 8 ? 168 : 150) / Math.max(1, n - 1)) * Math.PI / 180; a.push({ x: 230 * Math.cos(t), y: 230 * Math.sin(t), a: t }); }
       else if (v === 'bar') a.push({ x: k * 110, y: -76 });
       else if (v === 'list') a.push({ x: 194, y: k * 50 });
-      else if (v === 'edge') { t = k * Math.min(32, 130 / Math.max(1, n - 1)) * Math.PI / 180; a.push({ x: EDGE.off - EDGE.mid * Math.cos(t), y: EDGE.mid * Math.sin(t), a: t }); }
+      else if (v === 'edge') { t = k * Math.min(32, (n > 8 ? 140 : 130) / Math.max(1, n - 1)) * Math.PI / 180; a.push({ x: EDGE.off - EDGE.mid * Math.cos(t), y: EDGE.mid * Math.sin(t), a: t }); }
       else { t = -Math.PI / 2 + i * 2 * Math.PI / n; a.push({ x: 200 * Math.cos(t), y: 200 * Math.sin(t), a: t }); }
     }
     return a;
@@ -107,11 +109,15 @@
     if (v === 'list') return { up: n * 25 + (cam ? cam + 10 : 6), dn: n * 25 + 96, side: 352 };
     return { up: 290, dn: 390, side: 0 };   // edge
   }
-  var DEF = { view: 'ring', mode: 'hold', pick: 'click', wheel: 'game', at: 'center', idle: 15, size: 'auto', alpha: 100, bg: '', color: '', nums: true, name: true, hint: true, anim: true, cam: 'in', cue: 'bottom', cueSize: 'm' };
+  var DEF = { view: 'ring', mode: 'hold', pick: 'click', wheel: 'game', at: 'center', idle: 15, size: 'auto', alpha: 100, bg: '', color: '', nums: true, name: true, hint: true, anim: true, cam: 'in', cue: 'bottom', cueSize: 'm', pad: true, padKey: 'tab' };
   // размеры круга (XL — сколько пускает экран) и текста подсказки Bodycam, точек при экране 1080
   var SCALE = { xs: 0.36, s: 0.5, m: 0.85, l: 1.2, xl: 1.9 }, CUE = { xs: 11, s: 13, m: 17, l: 21, xl: 26 };
   var VSCALE = { xs: 0.68, s: 0.8, m: 0.95, l: 1.2, xl: 1.9 };   // дуга, полоса, список, край: надписи внутри — мельче 0,68 не прочесть
-  var MAX = 8;                       // кружков в Селекторе вместе с макросами
+  var NOTES = 8;                     // заметок в «Моих заметках» (windows/selector_notes.js)
+  var MAX = 10;                      // кружков в Селекторе вместе с макросами (25.12.2026, просьба автора; было 8)
+  // клавиша i-го действия: 1–9, у десятого — 0, как на клавиатуре; keys — «1–5» или «1–9, 0» для подсказки
+  function digit(i) { return i < 9 ? String(i + 1) : i === 9 ? '0' : ''; }
+  function keys(n) { return n < 2 ? '1' : n < 10 ? '1–' + n : '1–9, 0'; }
   var IDLES = [5, 10, 15, 30, 60];
   // код клавиши Windows по сочетанию Electron («Alt+G» → G): за ней следят, чтобы закрыть Селектор, когда её отпустят. 0 — не знаем
   var VK = { SPACE: 32, TAB: 9, BACKSPACE: 8, ENTER: 13, RETURN: 13, INSERT: 45, DELETE: 46, HOME: 36, END: 35, PAGEUP: 33, PAGEDOWN: 34, LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40,
@@ -141,8 +147,16 @@
       cue: one(c.cue, ['bottom', 'top'], DEF.cue), cueSize: one(c.cueSize, Object.keys(CUE), DEF.cueSize),
       bg: isHex(c.bg) ? c.bg.toLowerCase() : '',            // фон позади значков; пусто — BG
       color: isHex(c.color) ? c.color.toLowerCase() : '',   // значки; пусто — перелив макета, а где он не читается — белые или тёмные
-      nums: c.nums !== false, name: c.name !== false, hint: c.hint !== false, anim: c.anim !== false
+      nums: c.nums !== false, name: c.name !== false, hint: c.hint !== false, anim: c.anim !== false,
+      padKey: one(c.padKey, ['tab', 'space', 'ctrl'], DEF.padKey),   // чем открыть ввод в открытом Селекторе
+      pad: c.pad !== false                                  // ввод текста: Tab в открытом Селекторе, записанное — вверху экрана
     };
+  }
+  // Клавиша ввода текста. Tab — под мизинцем левой руки, рядом с WASD, и в игре его не держат; если Селектор держат клавишей с Alt, Tab
+  // переключал бы окна Windows — тогда Пробел
+  function writeKey(cfg, selKey) {
+    var k = cfg.padKey === 'tab' && cfg.mode === 'hold' && /alt/i.test(selKey || '') ? 'space' : cfg.padKey;
+    return { id: k, label: { tab: 'Tab', space: 'Пробел', ctrl: 'Ctrl+Enter' }[k], accel: { tab: 'Tab', space: 'Space', ctrl: 'Ctrl+Enter' }[k] };
   }
   function rgb(h) { return [1, 3, 5].map(function (k) { return parseInt(h.slice(k, k + 2), 16); }); }
   function light(c) { if (!isHex(c)) return false; var v = rgb(c); return v[0] * 0.3 + v[1] * 0.59 + v[2] * 0.11 > 150; }   // на светлом цвете значок — тёмный
@@ -168,5 +182,5 @@
     var p = n > 1 ? i / (n - 1) * (HUES.length - 1) : 0, k = Math.min(HUES.length - 2, Math.floor(p)), f = p - k, x = rgb(HUES[k]), y = rgb(HUES[k + 1]);
     return 'rgb(' + x.map(function (v, j) { return Math.round(v + (y[j] - v) * f); }).join(',') + ')';
   }
-  return { ICONS: ICONS, MACRO_ICONS: MACRO_ICONS, HUES: HUES, CMDS: CMDS, ACTIONS: ACTIONS, cmdOf: cmdOf, vkOf: vkOf, DEF: DEF, MAX: MAX, SCALE: SCALE, VSCALE: VSCALE, CUE: CUE, VIEWS: VIEWS, EDGE: EDGE, round: round, fixed: fixed, place: place, hit: hit, extent: extent, IDLES: IDLES, clean: clean, hue: hue, ink: ink, skin: skin, contrast: contrast, BG: BG, light: light, isHex: isHex };
+  return { ICONS: ICONS, MACRO_ICONS: MACRO_ICONS, HUES: HUES, CMDS: CMDS, ACTIONS: ACTIONS, cmdOf: cmdOf, vkOf: vkOf, DEF: DEF, MAX: MAX, NOTES: NOTES, digit: digit, keys: keys, writeKey: writeKey, SCALE: SCALE, VSCALE: VSCALE, CUE: CUE, VIEWS: VIEWS, EDGE: EDGE, round: round, fixed: fixed, place: place, hit: hit, extent: extent, IDLES: IDLES, clean: clean, hue: hue, ink: ink, skin: skin, contrast: contrast, BG: BG, light: light, isHex: isHex };
 });
