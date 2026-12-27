@@ -239,6 +239,7 @@ ipcMain.on('hotkey-capture', (e, on) => { if (mainWindow && e.sender === mainWin
 // отдаёт следующим сообщением. Пока не отдала — register() отказывает, и раньше
 // действие тут же возвращало себе старую клавишу, а второе потом не могло занять
 // её: оба оставались без клавиш до перезапуска. Вторая попытка через 350 мс.
+const ONCE = require('./system/press_once.js');   // клавишу держат — одно нажатие
 function registerSoon(accel, fn) {
   let ok = false;
   try { ok = globalShortcut.register(accel, fn); } catch (e) {}
@@ -248,6 +249,16 @@ function registerSoon(accel, fn) {
     try { ok2 = globalShortcut.register(accel, fn); } catch (e) {}
     res(ok2);
   }, 350));
+}
+// То же для клавиши, которую меняют в настройках: пока ждали занятую, её могли переназначить или убрать (27.12.2026: выключенный
+// голосовой вопрос через треть секунды возвращался). null — просьба устарела, клавиша отпущена.
+const hkAsked = {};
+const hkTurnOf = (name) => (hkAsked[name] = (hkAsked[name] || 0) + 1);
+async function takeKey(name, turn, accel, fn) {
+  const ok = await registerSoon(accel, ONCE(fn));
+  if (turn === hkAsked[name]) return ok;
+  if (ok) try { globalShortcut.unregister(accel); } catch (e) {}
+  return null;
 }
 let latestUpdate = null;          // последний известный релиз (см. checkForUpdate)
 const stickers = new Set();
@@ -964,6 +975,8 @@ function placeFor(title, text) {
 
 // Создать отдельное окно-стикер поверх всего
 function spawnSticker(opts = {}) {
+  // место прошлого запуска — на отключённом мониторе: заметка вернулась бы невидимой
+  if (!onSomeScreen(opts)) opts = Object.assign({}, opts, { x: undefined, y: undefined });
   // без своего места (новая из избранного, статьи, «Создать заметку») — место этой заметки
   if (typeof opts.x !== 'number' || typeof opts.y !== 'number') {
     const pl = placeFor(opts.title, opts.text);
@@ -1204,13 +1217,15 @@ function voiceAskPress() {
 }
 // null — выключить. Ответ: встала ли клавиша (false — занята другой программой)
 ipcMain.handle('set-voiceask-hotkey', async (e, accel) => {
+  const turn = hkTurnOf('voiceask');
   if (voiceAskAccel) { try { globalShortcut.unregister(voiceAskAccel); } catch (err) {} }
   voiceAskAccel = '';
   if (!accel || typeof accel !== 'string') {
     if (aiOverlayWin && !aiOverlayWin.isDestroyed()) aiOverlayWin.webContents.send('ai-overlay-voicekey', '');
     return { ok: true, off: true };
   }
-  const ok = await registerSoon(accel, voiceAskPress);
+  const ok = await takeKey('voiceask', turn, accel, voiceAskPress);
+  if (ok === null) return { ok: true, old: true };
   if (ok) voiceAskAccel = accel;
   if (aiOverlayWin && !aiOverlayWin.isDestroyed()) aiOverlayWin.webContents.send('ai-overlay-voicekey', voiceAskAccel);
   return { ok };
@@ -1351,10 +1366,12 @@ ipcMain.on('duo-send', (e, msg) => {
 // выделением. Снимок живёт только в памяти, на диск — лишь вырезка на время
 // распознавания (удаляется сразу), в сеть ничего не уходит.
 const OCR = require('./system/screen_ocr.js');
-let pickWin = null, pickImg = null, pickAccel = '', pickSeq = 0;
+let pickWin = null, pickImg = null, pickAccel = '', pickSeq = 0, pickBusy = false;
 const pickWait = new Map();     // номер запроса → resolve ответа главного окна
 async function screenPickPress() {
   if (pickWin && !pickWin.isDestroyed()) { pickWin.close(); return; }
+  if (pickBusy) return;   // снимок ещё делается: второе окно осталось бы на экране без присмотра
+  pickBusy = true;
   const disp = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
   const sf = disp.scaleFactor || 1;
   let src = null;
@@ -1362,7 +1379,7 @@ async function screenPickPress() {
     const list = await desktopCapturer.getSources({ types: ['screen'],
       thumbnailSize: { width: Math.round(disp.size.width * sf), height: Math.round(disp.size.height * sf) } });
     src = list.find((x) => String(x.display_id) === String(disp.id)) || list[0];
-  } catch (e) {}
+  } catch (e) {} finally { pickBusy = false; }
   if (!src || !src.thumbnail || src.thumbnail.isEmpty()) return;
   pickImg = src.thumbnail;
   const b = disp.bounds;
@@ -1384,10 +1401,12 @@ async function screenPickPress() {
   pickWin.on('closed', () => { pickWin = null; pickImg = null; });
 }
 ipcMain.handle('set-screenpick-hotkey', async (e, accel) => {
+  const turn = hkTurnOf('pick');
   if (pickAccel) { try { globalShortcut.unregister(pickAccel); } catch (err) {} }
   pickAccel = '';
   if (!accel || typeof accel !== 'string') return { ok: true, off: true };
-  const ok = await registerSoon(accel, () => { screenPickPress(); });
+  const ok = await takeKey('pick', turn, accel, screenPickPress);
+  if (ok === null) return { ok: true, old: true };
   if (ok) pickAccel = accel;
   return { ok };
 });
@@ -1757,7 +1776,7 @@ ipcMain.handle('data-check-update', async () => {
       || (local && local.date) || '';
     return { ok: true, remoteDate: remoteDay, localDate: localDay,
              hasUpdate: stale.length > 0, servers: remoteServers,
-             stale: stale, staleCount: stale.length };
+             stale: stale };
   } catch (e) {
     return { ok: false, error: String((e && e.message) || e) };
   }
@@ -1790,7 +1809,7 @@ async function dataDownload(opts) {
     else if (opts.server) servers = [opts.server];                                // только текущий
     else if (opts.all) servers = Object.keys(remote.servers);                     // все, даже свежие
     else servers = staleServers(remote, localManifest(), bundled);                // только устаревшие
-    if (!servers.length) return { ok: true, downloaded: 0, total: 0, upToDate: true };
+    if (!servers.length) return { ok: true, downloaded: 0, total: 0 };
     let done = 0;
     const fetched = [];
     for (const srv of servers) {
@@ -2223,11 +2242,14 @@ async function voiceServiceDown() {
 // Служба, поднятая в этот миг (Alt+V, фраза Voice, субтитры), держала бы файлы, и установка срывалась бы на полпути.
 const envHeld = () => !!((bodycamJob && bodycamJob.hold) || (voiceStarting && voiceStarting.hold));
 // Номер договора со службой: сменились её запросы — +1 здесь и в protocol_voice.py (API)
-const VOICE_API = 7;
+const VOICE_API = 8;
+const voiceBootOnce = require('./system/one_boot.js')(voiceBoot, envHeld);
 async function ensureVoiceProc() {
   voiceIdleTouch();
   if (voiceQuitting) await voiceQuitting;          // закрывается — дождаться, а не достучаться до уходящей
-  if (envHeld()) return null;
+  return voiceBootOnce();
+}
+async function voiceBoot() {
   const health = await voiceReq('GET', '/health');
   if (health && health.ok) {
     // Осталась от прежней версии (Protocol сняли через «Диспетчер задач», до 6.0.0 служба этого не замечала): новых
@@ -3230,7 +3252,7 @@ ipcMain.handle('bodycam-video-pick', async () => {
 
 // Идущий запуск. «Стоп» во время него — отмена, и немедленная: модель может
 // скачиваться и грузиться минутами, а человек передумал сейчас.
-let voiceStarting = null;
+let voiceStarting = null, voiceChecking = false;
 
 ipcMain.handle('voice-start', async (e, opts) => {
   const av = voiceAvailable();
@@ -3239,6 +3261,8 @@ ipcMain.handle('voice-start', async (e, opts) => {
   const mode = opts && opts.mode === 'pc' ? 'pc' : 'game';
   const model = (opts && VOICE_MODELS[opts.model]) ? opts.model : 'gigaam-v3';
   const me = { cancelled: false, model };
+  // «Проверка звука» (26.12.2026): то же прослушивание, но без сцены — ни напарников, ни окна поверх игры
+  const check = voiceChecking = !!(opts && opts.check);
   voiceStarting = me;
   await SUBS.yield();                // субтитры слушали сами — служба одна, сцену ведёт Bodycam
   await voiceDropPartial(model);     // куски прошлой прерванной загрузки — всё равно не пригодятся
@@ -3273,8 +3297,9 @@ ipcMain.handle('voice-start', async (e, opts) => {
     if (!health) return { ok: false, error: 'служба распознавания не запустилась' };
     // знакомые напарники из прошлых сцен — служба узнает их с первой реплики
     // (настройка «Учиться на поправках»; выключена — ничего не передаём)
-    const known = opts && opts.learn === false ? [] : VK.seeds(VK.load(voiceKnownFile()));
-    const r = await voiceReq('POST', '/start', { vocab: (opts && opts.vocab) || '', mode, model, split: voiceSplitMode(opts && opts.split), known });
+    const known = check || (opts && opts.learn === false) ? [] : VK.seeds(VK.load(voiceKnownFile()), mode);
+    if (!check) voiceSceneSrc = mode;
+    const r = await voiceReq('POST', '/start', { vocab: (opts && opts.vocab) || '', mode, model, split: voiceSplitMode(opts && opts.split), known, probe: check });
     if (me.cancelled || (r && r.cancelled)) {
       // отмена пришла, когда служба уже успела начать, — останавливаем
       if (r && r.ok) await voiceReq('POST', '/stop');
@@ -3311,7 +3336,7 @@ function voiceDownloadWatch(model) {
 function voiceStarted(r, mode) {
   if (!r || !r.ok) return { ok: false, error: (r && r.error) || 'не удалось начать слушать' };
   voiceKnownNow = (r.known && typeof r.known === 'object') ? r.known : {};
-  voicesKept = {};                   // новая сцена — прежние голоса больше не нужны
+  if (!voiceChecking) voicesKept = {};   // новая сцена — прежние голоса больше не нужны
   // Читаем журнал службы с начала ЭТОЙ сцены. С нуля сюда приезжали реплики
   // и «остановлено» прошлой сцены: разбор засорялся старым, а кнопка гасла.
   voiceSeq = Number(r.since) || 0;
@@ -3327,6 +3352,7 @@ const VK = require('./bodycam/voice_known');
 const voiceKnownFile = () => path.join(app.getPath('userData'), 'bodycam_voices.json');
 let voiceDictating = 0;      // голосовой вопрос распознаётся
 let ttsSaying = 0;           // голос персонажа озвучивает фразу
+let voiceSceneSrc = 'game';  // откуда звук сцены: у «Видео на ПК» знакомые свои
 let voiceKnownNow = {};      // голоса этой сцены, узнанные как знакомые: {'S1': 'k…'}
 // окно присылает голоса сцены, которые надо запомнить: [{spk, id}] (id — если голос
 // был узнан как знакомый: его и уточняем). Центр берётся у службы — после остановки
@@ -3340,7 +3366,7 @@ ipcMain.handle('voice-learn', async (e, list) => {
     if (!/^S\d{1,3}$/.test(spk)) continue;
     const got = voicePoll && !SUBS.own() ? await voiceReq('GET', '/voice?spk=' + spk) : voicesKept[spk];
     if (!got || !got.ok) continue;
-    const id = VK.remember(st, got, it.id ? String(it.id) : null, now);
+    const id = VK.remember(st, got, it.id ? String(it.id) : null, now, voiceSceneSrc);
     if (id) saved.push({ spk, id });
   }
   if (saved.length) {
@@ -3365,6 +3391,7 @@ ipcMain.handle('voice-known-forget', (e, id) => {
 // распознавания есть: у остальных пользователей клавиша у игры не отнимается.
 let stageAccels = [];
 ipcMain.handle('set-stage-hotkeys', async (e, map) => {
+  const turn = hkTurnOf('stage');
   stageAccels.forEach((a) => { try { globalShortcut.unregister(a); } catch (err) {} });
   stageAccels = [];
   const res = {};
@@ -3374,9 +3401,10 @@ ipcMain.handle('set-stage-hotkeys', async (e, map) => {
   for (const [k, channel, dir] of [['stage', 'scene-stage', 1], ['back', 'scene-stage', -1], ['stop', 'scene-stop', 0]]) {
     const accel = map && map[k];
     if (!accel) continue;
-    const ok = await registerSoon(accel, () => {
+    const ok = await takeKey('stage', turn, accel, () => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, dir);
     });
+    if (ok === null) return {};
     if (ok) stageAccels.push(accel);
     res[k] = ok;   // false — сочетание занято другой программой
   }
@@ -3421,7 +3449,8 @@ ipcMain.handle('voice-stop', async () => {
   }
   await voiceReq('POST', '/stop');
   const v = await voiceReq('GET', '/voice');
-  if (v && v.voices) voicesKept = v.voices;
+  if (v && v.voices && !voiceChecking) voicesKept = v.voices;
+  voiceChecking = false;
   voiceIdleTouch();
   SUBS.resume();                     // сцена кончилась, а субтитры включены — слушают дальше сами
   return { ok: true };
@@ -3470,7 +3499,7 @@ ipcMain.on('scene-live', (e, on) => {
 });
 const LIVE_KINDS = { part: 1, utt: 1, partend: 1, spkmerge: 1 };
 function sceneItems(items) {
-  if (!sceneWants() || SUBS.own()) return;
+  if (!sceneWants() || SUBS.own() || voiceChecking) return;
   const out = items.filter((x) => x && LIVE_KINDS[x.kind]);
   if (out.length) sceneWin.webContents.send('scene-items', out);
 }
@@ -3583,7 +3612,9 @@ function createSceneOverlay() {
   });
   sceneWin.setAlwaysOnTop(true, 'screen-saver');
   sceneWin.loadFile(path.join(__dirname, 'windows', 'scene-overlay.html'));
-  sceneWin.once('ready-to-show', () => {
+  const w = sceneWin;
+  w.once('ready-to-show', () => {
+    if (sceneWin !== w || w.isDestroyed()) return;   // закрыли раньше, чем открылось
     sceneWin.showInactive();
     // Прозрачность — только фона, её задаёт само окно (настройка ⚙, 07.11.2026);
     // всё окно не просвечивает, иначе бледнел бы и текст
@@ -3591,13 +3622,9 @@ function createSceneOverlay() {
     applySceneFocus();
     if (sceneLast) sceneWin.webContents.send('scene-data', sceneLast);
   });
-  const save = () => {
-    sceneWin._t && clearTimeout(sceneWin._t);
-    sceneWin._t = setTimeout(saveScenePos, 400);
-  };
+  const save = () => { clearTimeout(w._t); w._t = setTimeout(() => { if (sceneWin === w) saveScenePos(); }, 400); };
   sceneWin.on('move', save);
   sceneWin.on('resize', save);
-  const w = sceneWin;
   w.on('closed', () => { if (sceneWin === w) sceneWin = null; sceneLive = false; liveSync().catch(() => {}); });
   return sceneWin;
 }
@@ -3944,7 +3971,24 @@ ipcMain.on('scene-ready', (e) => {
   if (sceneLast && sceneWin && !sceneWin.isDestroyed()) sceneWin.webContents.send('scene-data', sceneLast);
 });
 
+// Чат и уведомления игры для Bodycam (26.12.2026): только пока идёт запись и только если человек включил — system/game_eyes.js.
+const EYES = require('./system/game_eyes.js')({
+  spawn,
+  exe: () => {
+    if (app.isPackaged) return path.join(process.resourcesPath || '', 'mouse', 'protocol_eyes.exe');
+    try { require('./tools/build-mouse.js').buildEyes(); } catch (e) { diagLog.add('Очевидец: помощник не собран', String(e && e.message || e)); }
+    return path.join(__dirname, 'mouse', 'protocol_eyes.exe');
+  },
+  send: (m) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('game-eyes', m); },
+  log: (what, why) => diagLog.add(what, why),
+});
+ipcMain.on('game-eyes-set', (e, o) => {
+  if (!mainWindow || mainWindow.isDestroyed() || e.sender !== mainWindow.webContents) return;
+  if (o) EYES.start(o); else EYES.stop();
+});
+
 function voiceShutdown() {
+  EYES.stop();
   // Скачивание и установка — тоже: pip и tar без нас доставляли бы пакеты дальше, а новая установка мешалась бы с ними.
   // Скачанное лежит на месте — следующее «Установить» продолжит.
   try { if (bodycamJob) bodycamJob.ac.abort(); } catch (e) {}
@@ -4166,17 +4210,13 @@ app.whenReady().then(() => {
   ipcMain.on('win-summon', bringToFrontForInput);
   summonMain = bringToFrontForInput;   // второй запуск .exe выводит это окно вперёд
 
-  const tryReg = (accel, channel) => {
-    try { return globalShortcut.register(accel, () => send(channel)); }
-    catch (e) { return false; }
-  };
   // Регистрируем ВСЕ сочетания (в т.ч. Alt+X), чтобы Alt+буква перехватывалась приложением,
   // а не открывала системное меню и не «морозила» окно.
   const regAll = (accels, channel, before) => {
     let any = null;
     for (const a of accels) {
       try {
-        const ok = globalShortcut.register(a, () => { if (before) before(); send(channel); });
+        const ok = globalShortcut.register(a, ONCE(() => { if (before) before(); send(channel); }));
         if (ok && !any) any = a;
       } catch (e) {}
     }
@@ -4187,7 +4227,7 @@ app.whenReady().then(() => {
   // Переключение «Фокуса» решает главный процесс сам, а не окно: окно могло
   // считать режим другим (см. applyFocusMode), и тогда клавиша промахивалась.
   for (const a of ['CommandOrControl+D', 'CommandOrControl+Shift+D', 'Alt+D']) {
-    try { globalShortcut.register(a, toggleFocusMode); } catch (e) {}
+    try { globalShortcut.register(a, ONCE(toggleFocusMode)); } catch (e) {}
   }
   regAll(['CommandOrControl+B', 'CommandOrControl+Shift+B', 'Alt+B'], 'hk-fav', bringToFrontForInput);
   // Ctrl+R: вытащить окно вперёд и переключить на Классификацию/Юриста с фокусом в поле
@@ -4259,7 +4299,7 @@ app.whenReady().then(() => {
     if (hkBusy.overlay && hkBusy.overlay.want) {        // Быстрый ИИ сидит на запасной — вернуть его клавишу
       let ok = false;
       const want = hkBusy.overlay.want;
-      try { ok = globalShortcut.register(want, toggleAiOverlay); } catch (err) {}
+      try { ok = globalShortcut.register(want, ONCE(toggleAiOverlay)); } catch (err) {}
       if (ok) {
         try { if (overlayAccel) globalShortcut.unregister(overlayAccel); } catch (err) {}
         overlayAccel = want; aiOverlayKey = want; delete hkBusy.overlay; got = true;
@@ -4299,7 +4339,8 @@ app.whenReady().then(() => {
       if (action === 'panic' && accel.indexOf('+') < 0) { userHotkeyAccels[action] = []; continue; }   // Esc — только в окне
       // поставить новую
       const cfg = HK_ACTIONS[action];
-      const fn = cfg.run || (() => { if (cfg.before) cfg.before(); send(cfg.channel); });
+      const run = cfg.run || (() => { if (cfg.before) cfg.before(); send(cfg.channel); });
+      const fn = action === 'selector' ? run : ONCE(run);   // Селектор узнаёт удержание сам
       // register() на занятой комбинации не бросает, а возвращает false: раньше
       // прежняя клавиша уже была снята, новая не встала — у действия не
       // оставалось клавиши, а настройки показывали её назначенной
@@ -4327,7 +4368,7 @@ app.whenReady().then(() => {
     for (var i = 0; i < candidates.length; i++) {
       try {
         if (globalShortcut.isRegistered && globalShortcut.isRegistered(candidates[i])) continue;
-        if (globalShortcut.register(candidates[i], toggleAiOverlay)) { overlayAccel = candidates[i]; ok = true; break; }
+        if (globalShortcut.register(candidates[i], ONCE(toggleAiOverlay))) { overlayAccel = candidates[i]; ok = true; break; }
       } catch (e) {}
     }
     if (!ok) { overlayAccel = ''; }
@@ -4348,12 +4389,10 @@ app.whenReady().then(() => {
     // своя клавиша — с повторной попыткой (обмен в настройках), и только потом запасные
     try { if (overlayAccel) globalShortcut.unregister(overlayAccel); } catch (err) {}
     delete hkBusy.overlay;
-    if (await registerSoon(accel, toggleAiOverlay)) { overlayAccel = accel; aiOverlayKey = accel; }
+    if (await registerSoon(accel, ONCE(toggleAiOverlay))) { overlayAccel = accel; aiOverlayKey = accel; }
     else registerOverlayHotkey(accel);
     tellBusy();
   });
-  // Приложение может спросить, какой хоткей реально активен
-  ipcMain.handle && ipcMain.handle('get-overlay-hotkey', () => overlayAccel);
 
   // Аварийный вызов окна, если оно вдруг «потерялось» (Ctrl+Shift+P или Alt+P)
   const rescue = () => {
@@ -4368,7 +4407,7 @@ app.whenReady().then(() => {
     pinMain(userAlwaysTop);
     mainWindow.focus();
   };
-  try { globalShortcut.register('CommandOrControl+Shift+P', rescue) || globalShortcut.register('Alt+P', rescue); } catch (e) {}
+  try { globalShortcut.register('CommandOrControl+Shift+P', ONCE(rescue)) || globalShortcut.register('Alt+P', ONCE(rescue)); } catch (e) {}
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

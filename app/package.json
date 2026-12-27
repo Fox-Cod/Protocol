@@ -1,6 +1,6 @@
 {
 	"name": "protokol",
-	"version": "6.1.0",
+	"version": "6.2.1",
 	"description": "Протокол — справочник по законам Majestic RP",
 	"main": "main.js",
 	"author": "Lee Meller",
@@ -15,9 +15,14 @@
 		"test:updateflow": "node tools/quiet.js test/update_flow_test.js",
 		"eval:ai": "node test/ai_eval.js",
 		"eval:voice-ai": "node test/voice_ai_eval.js",
-		"test:voice": "node test/voice_brain_test.js",
+		"test:voice": "node test/voice_procedure_test.js && node test/voice_brain_test.js",
 		"train:speech": "node tools/speech/train.js",
-		"test:speech": "node test/voice_speech_test.js && node test/voice_others_test.js && node test/voice_traps_test.js",
+		"test:speech": "node test/voice_speech_test.js && node test/voice_others_test.js && node test/voice_traps_test.js && node test/voice_charges_test.js",
+		"test:learn": "node test/voice_learn_test.js",
+		"test:demo": "node test/voice_demo_test.js",
+		"test:guide": "node tools/quiet.js test/guide_test.js",
+		"test:learnpage": "node tools/quiet.js test/learn_page_test.js",
+		"test:simplepage": "node tools/quiet.js test/simple_page_test.js",
 		"test:cue": "node test/scene_cue_test.js && node tools/quiet.js test/scene_cue_win_test.js",
 		"test:overlay": "node tools/quiet.js test/overlay_render.js",
 		"test:focus": "node tools/quiet.js test/focus_test.js",
@@ -32,6 +37,10 @@
 		"test:persona-lines": "node tools/quiet.js test/persona_lines_test.js",
 		"test:wipe": "node tools/quiet.js test/settings_wipe_test.js",
     "test:ptt": "node test/ptt_test.js",
+		"test:knownpage": "node tools/quiet.js test/known_page_test.js",
+		"test:campage": "node tools/quiet.js test/bodycam_page_test.js",
+		"test:chargespage": "node tools/quiet.js test/charges_page_test.js",
+		"test:eyes": "node test/game_events_test.js && node test/game_eyes_test.js && node tools/quiet.js test/eyes_page_test.js",
     "test:macro": "node test/macro_test.js",
     "test:selviews": "node tools/quiet.js test/selector_views_test.js",
     "test:privacy": "node tools/quiet.js test/privacy_test.js",
@@ -47,9 +56,12 @@
 		"test:data": "node test/data_sets_test.js",
 		"test:known": "node test/voice_known_test.js",
 		"test:subs": "node test/subs_lines_test.js && node test/subs_grid_test.js && node test/subs_refs_test.js && node test/subs_talk_test.js",
+		"test:oneboot": "node test/one_boot_test.js && node test/press_once_test.js",
+		"test:pick": "node tools/quiet.js test/screen_pick_test.js",
 		"test:listen": "node test/ask_listen_test.js",
 		"test:softshow": "node test/soft_show_test.js",
 		"test:pad": "node tools/quiet.js test/pad_test.js",
+		"test:color": "node tools/quiet.js test/color_pick_test.js",
 		"test:disk": "node tools/quiet.js test/disk_page_test.js",
 		"test:selnotes": "node tools/quiet.js test/selector_notes_test.js",
 		"test:memoopen": "node tools/quiet.js test/memo_open_test.js",
@@ -107,7 +119,8 @@
 				"to": "mouse",
 				"filter": [
 					"protocol_mouse.exe",
-					"protocol_ptt.exe"
+					"protocol_ptt.exe",
+					"protocol_eyes.exe"
 				]
 			}
 		],

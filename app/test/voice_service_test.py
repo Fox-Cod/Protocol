@@ -390,6 +390,38 @@ since = sess.start('', 'game', 'small')
 ok(sess.running, 'следующий запуск после отмены идёт как обычно')
 sess.halt()
 
+# «Проверка звука» (26.12.2026): уровни дорожек и имя микрофона; захват подменён — настоящий звук не нужен
+print('проверка звука:')
+_cv, _cg, _pm = pv.capture_voice, pv.capture_game, pv.PROBE_MAX
+
+
+def fake_voice(stop, on_chunk, log, fault=None, info=None):
+    info['mic'] = 'Микрофон Проба'
+    while not stop.wait(0.05):
+        on_chunk(np.full(800, 0.05, np.float32))
+
+
+def fake_game(stop, on_chunk, log, what='', fault=None, only_game=False, info=None):
+    info['source'] = 'game'
+    while not stop.wait(0.05):
+        on_chunk(np.full(800, 0.2, np.float32))
+
+
+pv.capture_voice, pv.capture_game, pv.PROBE_MAX = fake_voice, fake_game, 1.5
+since = sess.start('', 'game', 'small', probe=True)
+time.sleep(1.0)
+lv = [e for e in sess.since(since)[0] if e['kind'] == 'level']
+ok(len(lv) >= 2 and abs(lv[-1]['you'] - 0.05) < 0.001 and abs(lv[-1]['game'] - 0.2) < 0.001 and lv[-1]['mic'] == 'Микрофон Проба' and lv[-1]['source'] == 'game',
+   'уровень обеих дорожек, микрофон и источник (%d событий)' % len(lv))
+time.sleep(1.4)
+ok(not sess.running and sess.stop.is_set(), 'забытая проверка закрывает микрофон сама')
+since = sess.start('', 'game', 'small')
+time.sleep(0.7)
+ok(not [e for e in sess.since(since)[0] if e['kind'] == 'level'], 'обычная запись уровней не шлёт')
+sess.halt()
+time.sleep(0.2)
+pv.capture_voice, pv.capture_game, pv.PROBE_MAX = _cv, _cg, _pm
+
 # Нарезка без тишины: шум не даёт паузы, реплика режется на заминке, а не посреди слова
 print('нарезка речи на фоне шума:')
 rs = np.random.RandomState(7)
@@ -1017,6 +1049,22 @@ try:
         except OSError:
             time.sleep(0.2)
     ok(_h and _h.get('api') == pv.API, 'служба отвечает и называет номер договора')
+    # Windows с «повторным» адресом пускала на один порт обе, и модель речи грузилась дважды (27.12.2026)
+    _two = subprocess.run([sys.executable, os.path.join(HERE, '..', 'voice', 'protocol_voice.py'), '--port', str(_port),
+                           '--parent', str(_par.pid)], timeout=30, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    ok(_two.returncode not in (0, None) and _srv.poll() is None, 'вторая служба на том же порту не встаёт, первая работает')
+    urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:%d/quit' % _port, data=b'{}', method='POST'), timeout=2).read()
+    _srv.wait(5)
+    _srv = subprocess.Popen([sys.executable, os.path.join(HERE, '..', 'voice', 'protocol_voice.py'), '--port', str(_port),
+                             '--parent', str(_par.pid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    _h = None
+    for _ in range(150):
+        try:
+            _h = json.loads(urllib.request.urlopen('http://127.0.0.1:%d/health' % _port, timeout=1).read())
+            break
+        except OSError:
+            time.sleep(0.2)
+    ok(_h and _h.get('ok'), 'служба закрылась — следующая сразу встаёт на тот же порт')
     _par.kill(); _par.wait()
     try:
         _srv.wait(5)

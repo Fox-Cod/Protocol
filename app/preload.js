@@ -45,6 +45,9 @@ contextBridge.exposeInMainWorld('winAPI', {
   voiceAvailable: () => ipcRenderer.invoke('voice-available'),
   voiceStart: (opts) => ipcRenderer.invoke('voice-start', opts || {}),
   voiceStop: () => ipcRenderer.invoke('voice-stop'),
+  // чат и уведомления игры с экрана — для этапов Bodycam (system/game_eyes.js)
+  gameEyes: (o) => ipcRenderer.send('game-eyes-set', o || false),   // { every, what, big } — читать, false — нет
+  onGameEyes: (cb) => ipcRenderer.on('game-eyes', (e, m) => cb(m || {})),
   voiceSplit: (v) => ipcRenderer.invoke('voice-split', v),
   // знакомые голоса напарников: запомнить после сцены, список, забыть
   voiceLearn: (list) => ipcRenderer.invoke('voice-learn', list || []),
@@ -326,7 +329,6 @@ contextBridge.exposeInMainWorld('stickerAPI', {
   onInit: (cb) => ipcRenderer.on('sticker-init', (e, data) => cb(data || {})),
   // Режим «Фокус игры»: заметка стала сквозной для мыши — красим рамку
   onNoFocus: (cb) => ipcRenderer.on('sticker-nofocus', (e, v) => cb(!!v)),
-  onText: (cb) => ipcRenderer.on('sticker-init', (e, data) => cb((data && data.text) || '')),
   update: (patch) => ipcRenderer.send('sticker-update', patch),
   favorite: (payload) => ipcRenderer.send('sticker-favorite', payload),
   // перенос за полоску между заголовком и текстом: сдвиг мыши от начала жеста

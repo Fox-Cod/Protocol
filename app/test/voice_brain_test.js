@@ -303,11 +303,12 @@ const ansT = tm.find((x) => x.id === 'lawyerAnswer');
 ok(ansT && ansT.minutes === 3 && ansT.running && /ПК ст\.17/.test(ansT.ref),
 	'Орландо: срок ответа адвоката — из кодекса (3 мин): ' + (ansT && ansT.ref));
 {
-	// «типовой срок» — только где кодекс и правда молчит: у Далласа ответ и прибытие
-	// одним сроком («не приняли вызов или не прибыли в течение семи минут»)
-	const dl = VB.create({ server: 'dallas', laws: load('dallas') });
+	// «типовой срок» — только где кодекс и правда молчит: у Хьюстона есть лишь прибытие (10 мин).
+	// У Далласа срок есть — «в течение трёх (3) минут», его читали мимо до 27.12.2026
+	const dl = VB.create({ server: 'houston', laws: load('houston') });
+	ok(/ПК ст\.17/.test(VB.create({ server: 'dallas', laws: load('dallas') }).timers().find((x) => x.id === 'lawyerAnswer').ref), 'Даллас: «в течение трёх (3) минут» — срок ответа из кодекса');
 	const dAns = dl.timers().find((x) => x.id === 'lawyerAnswer');
-	ok(dAns && dAns.minutes === 3 && /типовой/.test(dAns.ref), 'Даллас: отдельного срока ответа нет — типовые 3 мин, честно подписано: ' + (dAns && dAns.ref));
+	ok(dAns && dAns.minutes === 3 && /типовой/.test(dAns.ref), 'Хьюстон: отдельного срока ответа нет — типовые 3 мин, честно подписано: ' + (dAns && dAns.ref));
 }
 ok(tm.find((x) => x.id === 'lawyerWait').running, '«адвокат вызван» запустил и срок прибытия (10 мин по ПК ст.17)');
 ok(bc.overlay(300).detainedAt === '21:30:10', 'время задержания по часам — с первого этапа: ' + bc.overlay(300).detainedAt);
@@ -517,7 +518,7 @@ ok(ai.setAi(aq.id, 'Наручники надеты в 21:30, ДРФ тут ни
 	pm.feed(us(300, 'Когда зачитали права моему подзащитному?', 'S2'));
 	const pq = pm.state().questions[0];
 	const pc = pq && pm.aiContext(pq.id);
-	ok(pc && !/\d+ из \d+/.test(pc.user) && /- Права: зачитаны в 21:30/.test(pc.user),
+	ok(pc && !/\d+ из \d+/.test(pc.user) && /- Права: (?:зачитаны в )?21:30/.test(pc.user),
 		'частично прочитанные права: в контекст ИИ — «зачитаны в 21:30», без «3 из 6»');
 }
 
@@ -1035,6 +1036,48 @@ console.log('\n── сцена на двоих ──');
 	const D = VB.create({ server: 'orlando', laws });
 	const dD = VB.duo(D, now); dD.baseline();
 	ok(dD.receive(dA.all()) === null && Object.keys(dD.changes()).length === 0, 'без записи синхронизация молчит');
+})();
+
+// ── проверка 27.12.2026: «Отменить» снимает только своё, фразы не уходят напарнику, обвинение до молчаливых наручников ──
+console.log('\n── «Отменить», фразы и обвинение ──');
+(function () {
+	const all = Object.keys(require('../data/manifest.json').servers).filter((x) => x !== 'rules');
+	const mk = (server) => { const b = VB.create({ server, laws: load(server) }); let n = 0;
+		return { b, say: (t, text) => b.feed({ n: ++n, track: 'you', t0: t, t1: t + 2, text, sure: true }) }; };
+	const done = (b, not) => b.state().steps.filter((x) => x.done && not.indexOf(x.key) < 0).map((x) => x.key);
+
+	const bad = [];
+	all.forEach((server) => {
+		// эталон — та же сцена, но без нажатия: после отмены должно стать так же
+		const x = mk(server), y = mk(server);
+		[x, y].forEach((q) => q.say(5, 'Вы задержаны по подозрению в угоне'));
+		const was = done(x.b, []);
+		x.b.stage(10);
+		const mine = done(x.b, was);          // сам отменённый этап — снят, остальное сверяется
+		[x, y].forEach((q) => { q.say(40, 'Вы имеете право хранить молчание'); q.say(60, 'Вы имеете право на адвоката'); q.say(80, 'Сейчас я проведу обыск'); });
+		x.b.stageBack();
+		const sx = x.b.state(), sy = y.b.state();
+		if (done(x.b, []).some((k) => mine.indexOf(k) >= 0) || JSON.stringify(done(x.b, mine)) !== JSON.stringify(done(y.b, mine)) || sx.startAt !== sy.startAt
+			|| JSON.stringify(sx.miranda.points.map((p) => p.done)) !== JSON.stringify(sy.miranda.points.map((p) => p.done))) bad.push(server);
+	});
+	ok(all.length === 19 && !bad.length, '«Отменить» через минуту: услышанное после нажатия остаётся — 19 серверов' + (bad.length ? ': ' + bad.join(', ') : ''));
+
+	// напарнику — только отметки: ни одного услышанного слова
+	const leak = [];
+	['Вы задержаны по подозрению в угоне', 'Вызываю адвоката для Петра Пробного', 'Статья 12.8 УК, угон', 'Представляюсь: Джон Картер, полиция'].forEach((text, i) => {
+		const q = mk('orlando'); q.b.setWall(1700000000000);
+		if (i) q.say(5, 'Вы задержаны по подозрению в угоне');
+		q.say(12, text);
+		const out = JSON.stringify(q.b.duoFacts());
+		if (/Вы задержаны|Пробн|Картер|угон/i.test(out)) leak.push(text);
+	});
+	ok(!leak.length, 'сцена на двоих: фразы офицера напарнику не уходят' + (leak.length ? ': ' + leak.join('; ') : ''));
+
+	const c = mk('orlando');
+	c.say(5, 'Статья 12.8 УК, угон');
+	c.b.stage(15);                        // сковали молча, следующие слова — через минуту
+	c.say(90, 'Проходим в машину');
+	ok((c.b.state().charges || []).some((a) => String(a.num) === '12.8'), 'статья, названная до молчаливых наручников, не теряется');
 })();
 
 // ── знакомые голоса (24.11.2026): напарник из прошлых сцен узнаётся службой ──

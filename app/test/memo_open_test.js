@@ -57,9 +57,13 @@ app.whenReady().then(async () => { try {
 
   memo().webContents.executeJavaScript('setTimeout(function () { while (true) {} }, 10); 1').catch(() => {}); await wait(200);
   key(); ok(await until(good, 9000), 'страница зависла — окно создаётся заново');
-  for (let i = 0; i < 20; i++) { key(); await wait(20); }
-  if (!memo().isVisible()) key();
+  for (let i = 0; i < 20; i++) { key(); await wait(160); }   // так быстро жмёт человек; чаще — уже удержание (system/press_once.js)
+  await wait(400); if (!memo().isVisible()) key();
   ok(await until(good, 4000), '20 нажатий подряд — памятка открывается');
+  await wait(1200); let blink = 0, vis = true;
+  for (let i = 0; i < 40; i++) { key(); await wait(30); const v = memo().isVisible(); if (v !== vis) { blink++; vis = v; } }
+  await wait(400); ok(blink === 1 && !memo().isVisible(), 'клавишу держат — одно нажатие, памятка не мигает (переключений: ' + blink + ')');
+  key(); ok(await until(good, 4000), 'отпустили и нажали снова — открывается');
   const m0 = memo().id; await wait(3500); ok(memo().id === m0 && await good(), 'здоровое окно не пересоздаётся');
 
   // Alt+Q — то же

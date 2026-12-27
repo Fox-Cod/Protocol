@@ -32,6 +32,12 @@ const many = { v: 1, voices: [] };
 for (let i = 0; i < VK.MAX + 3; i++) VK.remember(many, { vec: voice(), n: 2 }, null, 10000 + i);
 ok(many.voices.length === VK.MAX && many.voices.every((x) => x.last >= 10003), 'больше ' + VK.MAX + ' не держим — уходят те, кого дольше не было');
 
+const vid = { v: 1, voices: [] };
+const g1 = VK.remember(vid, { vec: near(A, 1), n: 3 }, null, 1, 'game'), v1 = VK.remember(vid, { vec: near(A, 1), n: 3 }, null, 2, 'pc');
+ok(g1 !== v1 && vid.voices.length === 2 && VK.seeds(vid, 'game').length === 1 && VK.seeds(vid, 'pc')[0].id === v1, 'голос из видео — отдельным списком, в игре его не ищут');
+for (let i = 0; i < VK.MAX + 2; i++) VK.remember(vid, { vec: voice(), n: 2 }, null, 100 + i, 'pc');
+ok(VK.seeds(vid, 'pc').length === VK.MAX && VK.seeds(vid, 'game')[0].id === g1, 'видео напарников из игры не вытесняет');
+
 const L = VK.list(st);
 ok(L.length === 2 && L.every((x) => !('vec' in x)) && L[0].last >= L[1].last, 'список для окна — без отпечатков, свежие сверху');
 const S = VK.seeds(st);

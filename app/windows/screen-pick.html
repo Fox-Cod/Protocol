@@ -88,7 +88,7 @@ window.addEventListener('DOMContentLoaded', function () {
   }
   document.addEventListener('mousedown', function (e) {
     if (e.button !== 0 || busy || panel.contains(e.target)) return;
-    start = { x: e.clientX, y: e.clientY };
+    start = { x: e.clientX, y: e.clientY }; rect = null;   // прежнее выделение — не в счёт: иначе простой щелчок распознал бы его ещё раз
     panel.style.display = 'none';
     document.body.classList.add('selecting');
     hint.style.display = 'none';

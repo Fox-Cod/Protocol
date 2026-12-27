@@ -967,7 +967,7 @@ def capture_game(stop, on_chunk, log, what='звук игры', fault=None, only
         _com_done(com)
 
 
-def capture_voice(stop, on_chunk, log, fault=None):
+def capture_voice(stop, on_chunk, log, fault=None, info=None):
     try:
         import sounddevice as sd
     except Exception as e:
@@ -995,6 +995,8 @@ def capture_voice(stop, on_chunk, log, fault=None):
                 with sd.InputStream(device=idx, channels=ch, samplerate=rate, dtype='float32',
                                     blocksize=2048, callback=cb):
                     log('микрофон ← %s' % dev['name'])
+                    if info is not None:
+                        info['mic'] = str(dev['name'])
                     while not stop.is_set():
                         try:
                             d = q.get(timeout=0.2)
@@ -1468,6 +1470,7 @@ def mic_blocked():
 
 
 SPLIT_MODES = ('off', 'voice', 'full')
+PROBE_MAX = 120   # «Проверка звука» дольше не длится
 
 
 class Session:
@@ -1882,7 +1885,7 @@ class Session:
                 last = spk
             self.emit(ev)
 
-    def start(self, vocab, mode='game', model=None, split=None, known=None, src='game'):
+    def start(self, vocab, mode='game', model=None, split=None, known=None, src='game', probe=False):
         """Начинает сцену и возвращает номер, с которого читать её события.
 
         Журнал событий общий на всю жизнь службы. Раньше приложение после
@@ -1896,6 +1899,9 @@ class Session:
 
         mode='subs' — «Субтитры игры»: только звук игры (src='pc' — весь звук
         ПК), микрофон не открывается вовсе; фразы отдаются и незаконченными.
+
+        probe — «Проверка звука» (26.12.2026): то же прослушивание, но ещё и уровень
+        дорожек (события level); само кончается через PROBE_MAX секунд.
         """
         with self.start_lock:
             if self.running:
@@ -1944,11 +1950,14 @@ class Session:
                 sg.SOFT_LEN = 4.5      # строки короче: их читают на ходу,
                 sg.SILENCE_TAIL = 0.4  # и ответ другого человека — с новой строки
             heard = {}     # что слушает дорожка игры на самом деле — заполняет capture_game
+            peaks = {t: 0.0 for t in segs} if probe else None   # громкость с прошлого события level
 
             def feeder(track):
                 def on_chunk(chunk):
                     if track in quiet:
                         quiet[track].feed(chunk, time.time())
+                    if peaks is not None and chunk.size:
+                        peaks[track] = max(peaks[track], float(np.max(np.abs(chunk))))
                     sg, slot = segs[track], slots[track]
                     done = sg.push(chunk)
                     if not done:
@@ -1975,6 +1984,20 @@ class Session:
 
             threading.Thread(target=watch, daemon=True).start()
 
+            def meter():
+                while not stop.wait(0.3):
+                    lv = {t: round(peaks[t], 5) for t in peaks}
+                    for t in peaks:
+                        peaks[t] = 0.0
+                    self.emit({'kind': 'level', 'you': lv.get('you', 0), 'game': lv.get(pc_track, 0),
+                               'mic': heard.get('mic') or '', 'source': heard.get('source') or ''})
+                    # окно закрыли посреди проверки — микрофон не должен остаться открытым
+                    if self.stop is stop and time.time() - self.t0 > PROBE_MAX:
+                        self.halt()
+
+            if probe:
+                threading.Thread(target=meter, daemon=True).start()
+
             # голоса — заново на каждую сцену: в новой сцене новые люди
             # знакомые голоса (напарники из прошлых сцен) — готовыми центрами
             self.speakers = Speakers(self.log, known)
@@ -1998,7 +2021,7 @@ class Session:
 
             if not subs:
                 threading.Thread(target=capture_voice,
-                                 args=(stop, feeder('you'), self.log, fault), daemon=True).start()
+                                 args=(stop, feeder('you'), self.log, fault, heard), daemon=True).start()
             threading.Thread(target=capture_game,
                              args=(stop, feeder(pc_track), self.log,
                                    'звук ПК (запись)' if self.mode == 'pc' else 'звук игры', fault,
@@ -2644,7 +2667,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 known = b.get('known') if isinstance(b.get('known'), list) else None
                 since = SESSION.start(b.get('vocab') or '', b.get('mode') or 'game', b.get('model'), b.get('split'), known[:16] if known else None,
-                                      b.get('src') or 'game')
+                                      b.get('src') or 'game', probe=bool(b.get('probe')))
             except StartCancelled:
                 return self._send({'ok': False, 'cancelled': True, 'error': 'запуск отменён'})
             except Exception as e:
@@ -2754,7 +2777,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 # Номер договора с приложением (VOICE_API в main.js): сменились запросы — +1 в обоих местах
-API = 7
+API = 8
 
 
 def watch_parent(pid):
@@ -2788,6 +2811,8 @@ def main():
         watch_parent(a.parent)
     Speakers.THR = a.spk_thr
     SESSION = Session(a.model)
+    # Windows с «повторным» адресом пускает на один порт две службы сразу; занят — эта не нужна
+    ThreadingHTTPServer.allow_reuse_address = False
     srv = ThreadingHTTPServer(('127.0.0.1', a.port), Handler)
     print('служба распознавания на 127.0.0.1:%d' % a.port, flush=True)
     try:

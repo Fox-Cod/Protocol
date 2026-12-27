@@ -51,7 +51,7 @@ app.whenReady().then(async () => {
       await click('[data-c="bg"] .slcol[title="#ffd35c"]'); const b = await look(); ok((await ls('lumenSelectorCfg')).bg === '#ffd35c' && b === 'rgb(255, 211, 92) | rgb(23, 18, 31) | rgb(91, 63, 214)', 'светлый фон — значки тёмные, выбранное — фиолетовым: ' + b);
       await shot('bg-yellow');
       await click('[data-c="bg"] .slcol[title="#3a3457"]'); const c = await look(); ok(/^rgb\(58, 52, 87\) \| rgb\(155, 139, 255\)/.test(c), 'прежний тёмный — значки снова переливом: ' + c);
-      await type('[data-c="bg"] input[type=color]', '#123456'); ok((await ls('lumenSelectorCfg')).bg === '#123456', 'любой свой цвет');
+      await click('[data-c="bg"] .slcol.own'); await type('.cp-hex', '#123456'); await ui('ColorPick.close()'); ok((await ls('lumenSelectorCfg')).bg === '#123456', 'любой свой цвет');
       await click('[data-c="bg"] .slcol.none'); ok((await ls('lumenSelectorCfg')).bg === '', 'обратно — цвет Protocol'); }
 
     // виды (24.12.2026): выбор сохраняется, образец — такой же и целиком в рамке; у полосы и края место своё
@@ -97,13 +97,15 @@ app.whenReady().then(async () => {
       const was = await bar(); await ui(sw + "[0].querySelector('.sw').click(); 1"); const off = await till(false); await ui(sw + "[0].querySelector('.sw').click(); 1");
       ok(was && !off && await till(true), '«Подсказки клавиш в футере» — здесь, полоса убирается и возвращается'); }
     const bg = () => ui("(function(){var g=function(s){return getComputedStyle(document.querySelector(s)).backgroundColor};return g('.app')+' '+g('.nav')})()");
-    const b0 = await bg(); ok(/0\.9\)/.test(b0) && await ui("document.querySelector('#bgClear').value") === '10', 'по умолчанию — 10 %, фон как был: ' + b0);
+    const b0 = await bg(); ok(/0\.9\)/.test(b0) && await ui("document.querySelector('#bgClear').value") === '25', 'по умолчанию — 25 %, фон как был: ' + b0);
     await type('#bgClear', '100'); await ui("document.body.classList.add('winblur'); getComputedStyle(document.querySelector('.app')).opacity; document.querySelector('.app').getAnimations().forEach(function (x) { x.finish() }); 1"); await wait(300); const b1 = await bg();
-    ok(b1.split(') ').every((x) => /, 0(\.01\d*)?\)?$/.test(x)) && main.getOpacity() === 1 && await ui("getComputedStyle(document.querySelector('.app')).opacity === '1'"), '100 % — фона нет, текст прежний: ' + b1);
+    ok(b1.split(') ').every((x) => /, 0\.\d+\)?$/.test(x)) && /0\.6\)/.test(b1) && await ui("localStorage.getItem('lumenBgClear')") === '40' && main.getOpacity() === 1 && await ui("getComputedStyle(document.querySelector('.app')).opacity === '1'"), '100 % — фон на 40 % прозрачнее, не больше; текст прежний: ' + b1);
+    { const sh = "(function(){var r=document.documentElement,t=r.getAttribute('data-theme');r.setAttribute('data-theme','light');var b=document.querySelector('.makenote'),n=document.querySelector('.nav .navitem'),o=[b?getComputedStyle(b).textShadow:'none',getComputedStyle(n).textShadow];r.setAttribute('data-theme',t);return o})()", v = await ui(sh);
+      ok(v[0] === 'none' && v[1] !== 'none', 'светлая тема: у белого текста цветной кнопки тени нет, у обычного есть', v); }
     await shot('clear100');
     await type('#bgClear', '55'); await shot('clear55');
     await type('#bgClear', '0'); ok(/^rgb\(/.test(await bg()), '0 % — сплошной: ' + await bg());
-    await byText('.swrow .mbtn', 'Как было'); ok(await bg() === b0 && await ui("localStorage.getItem('lumenBgClear')") === null, '«Как было» — снова 10 %');
+    await byText('.swrow .mbtn', 'Как было'); ok(await bg() === b0 && await ui("localStorage.getItem('lumenBgClear')") === null, '«Как было» — снова как по умолчанию');
     await goSec();
     // макрос
     await click('.mcadd');

@@ -54,7 +54,7 @@ app.whenReady().then(async () => {
     await snap(cue(), 'read');
     push({ questions: [{ id: 'q1', who: 'Адвокат', text: 'Когда моему клиенту зачитали права?', answer: 'Права зачитаны в 21:34, задержанный подтвердил, что понял их.', aiState: '', tip: 'дальше — беседа с адвокатом' }],
       timers: [{ id: 'detention', title: 'Срок задержания', minutes: 60, left: 42, ref: 'ПК ст.20' }] });
-    await chk(async () => /21:34/.test(await text()) && /Задержание — осталось/.test(await text()), 'вопрос адвоката с ответом и конец срока');
+    await chk(async () => /21:34/.test(await text()) && /Задержание\s+0:[34]\d/.test(await text()), 'вопрос адвоката с ответом и конец срока');
     await snap(cue(), 'ask');
     await snap(cue(), 'ask_light', '#e9e6df');
 

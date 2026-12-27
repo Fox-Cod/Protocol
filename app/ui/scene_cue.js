@@ -51,6 +51,12 @@
     return d.starting ? 'boot' : d.fault || (d.warns || []).length ? 'warn' : 'rec';
   }
 
+  // чужая реплика — только чтобы узнать, на что ответ: одной строкой, без точки на конце
+  function quote(s) {
+    s = String(s || '').replace(/\s+/g, ' ').trim().replace(/[.…]+$/, '');
+    return s.length > 70 ? s.slice(0, 69).replace(/[\s,.;:—-]+\S*$/, '') + '…' : s;
+  }
+
   // сколько держать ответ на экране: дочитать вслух, но не дольше 45 с
   function readMs(s) { return Math.max(14, Math.min(45, 10 + String(s || '').length / 12)) * 1000; }
 
@@ -86,11 +92,14 @@
       var dn = d.duo && d.duo.note;
       if (dn && now - dn.id < 6000) out.push({ k: 'info', t: dn.text, s: '' });
 
+      // «Очевидец» отметил этап сам — коротко, чтобы ошибку было видно сразу
+      if (d.eyes && now - d.eyes.id < 5000) out.push({ k: 'info', t: 'Отмечено: ' + d.eyes.text, s: d.eyes.back ? 'ошибка — ' + d.eyes.back : '' });
+
       // сроки: предупредили один раз, и последняя минута — на виду до конца
       timers(d, now).forEach(function (t) {
         if (t.paused || t.left > t.warn || t.left < -12) return;
         if (t.left > Math.min(60, t.warn) && t.left < t.warn - 10) return;
-        out.push({ k: t.left < 0 ? 'over' : 'time', t: t.name.charAt(0).toUpperCase() + t.name.slice(1) + (t.left < 0 ? ' — срок истёк' : ' — осталось ' + t.text), s: t.ref });
+        out.push({ k: t.left < 0 ? 'over' : 'time', t: t.name.charAt(0).toUpperCase() + t.name.slice(1), v: t.left < 0 ? 'срок истёк' : t.text, s: t.ref });
       });
 
       // вопрос адвоката: свежий, пока хватает времени прочесть ответ; пришёл ответ ИИ — время заново
@@ -101,7 +110,8 @@
         else if (q.a !== a && x.aiState === 'ready' && !q.ai) q.at = now;
         q.a = a; if (x.aiState === 'ready') q.ai = true;
         if (now - q.at < readMs(a)) {
-          out.push({ k: 'ask', t: (x.who || 'Вас спросили') + ': «' + x.text + '»', a: a, s: x.tip || '', src: q.ai ? 'ИИ · по этой сцене' : x.aiState === 'wait' ? 'по записи · ИИ уточняет…' : 'по записи сцены' });
+          // who — кто сказал (пусто — неизвестно), a — ответить вслух, s — совет себе, src — 'ai' | 'wait' | ''
+          out.push({ k: 'ask', who: x.who || '', t: '«' + quote(x.text) + '»', a: a, s: x.tip || '', src: q.ai ? 'ai' : x.aiState === 'wait' ? 'wait' : '' });
         }
       }
       // права — вслух, до отметки этапа; прочитанные пункты разбор убирает сам

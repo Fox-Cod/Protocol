@@ -58,8 +58,20 @@
     return null;
   }
 
+  // Разобранные слова помним: в законах сервера одно слово встречается сотни раз, и подготовка поиска
+  // тратила на повторы большую часть времени (26.12.2026). Предел — чтобы память не росла без конца.
+  var STEMS = new Map(), STEMS_MAX = 60000;
   function stem(w) {
-    w = String(w == null ? "" : w).toLowerCase().replace(/ё/g, "е");
+    w = String(w == null ? "" : w);
+    var known = STEMS.get(w);
+    if (known === undefined) {
+      if (STEMS.size >= STEMS_MAX) STEMS.clear();
+      STEMS.set(w, known = stemNew(w));
+    }
+    return known;
+  }
+  function stemNew(w) {
+    w = w.toLowerCase().replace(/ё/g, "е");
     if (!/[а-я]/.test(w)) return w;          // латиница и цифры — как есть
     if (w.length <= 3) return w;
     var reg = regions(w), pre = w.slice(0, reg.rv), rv = w.slice(reg.rv), t;
@@ -1001,7 +1013,7 @@
     found.forEach(function (r) { avail[r.doc.num] = 1; });
     var invented = Object.keys(cited).filter(function (c) { return !avail[c]; });
     return { answer: answer, cited: Object.keys(cited), invented: invented,
-             verified: invented.length === 0, found: found };
+             found: found };
   };
 
   Assistant.prototype.ask = async function (query, top) {

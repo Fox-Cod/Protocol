@@ -273,6 +273,5 @@ module.exports = function makeSelector(d) {
     busy: () => !!pending || shown(),   // открыт или вот-вот откроется
     win: () => (alive() ? win : null),
     destroy: () => drop(),
-    _drop: drop,
   };
 };

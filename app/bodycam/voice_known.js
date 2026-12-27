@@ -53,9 +53,11 @@ function save(file, st) {
 /**
  * Запомнить голос сцены. id — знакомый голос, который служба узнала в этой сцене
  * (тогда уточняем именно его); без id — ищем похожего среди знакомых, нет — новый.
+ * src 'pc' — голос из «Видео на ПК»: свой список (26.12.2026), с напарниками из игры не смешивается.
  * Возвращает id записи.
  */
-function remember(st, got, id, now) {
+function remember(st, got, id, now, src) {
+	src = src === 'pc' ? 'pc' : '';
 	now = now || Date.now();
 	if (!got || !valid(got.vec)) return null;
 	const vec = norm(got.vec);
@@ -64,7 +66,7 @@ function remember(st, got, id, now) {
 	if (!hit) {
 		let best = null, sim = -1;
 		for (const x of st.voices) {
-			if (x.vec.length !== vec.length) continue;
+			if (x.vec.length !== vec.length || (x.src || '') !== src) continue;
 			const s = dot(x.vec, vec);
 			if (s > sim) { best = x; sim = s; }
 		}
@@ -80,23 +82,23 @@ function remember(st, got, id, now) {
 		return hit.id;
 	}
 	const nid = 'k' + now.toString(36) + Math.floor(Math.random() * 1296).toString(36);
-	st.voices.push({ id: nid, vec, n, scenes: 1, first: now, last: now, lastScene: now });
-	if (st.voices.length > MAX) {
-		st.voices.sort((a, b) => b.last - a.last);
-		st.voices.length = MAX;
-	}
+	const one = { id: nid, vec, n, scenes: 1, first: now, last: now, lastScene: now };
+	if (src) one.src = src;
+	st.voices.push(one);
+	const mine = st.voices.filter((x) => (x.src || '') === src).sort((a, b) => b.last - a.last);
+	if (mine.length > MAX) { const out = new Set(mine.slice(MAX)); st.voices = st.voices.filter((x) => !out.has(x)); }
 	return nid;
 }
 
-/** Для службы в начале сцены: id, отпечаток. */
-function seeds(st) {
-	return st.voices.map((x) => ({ id: x.id, vec: x.vec.map((v) => Math.round(v * 1e5) / 1e5) }));
+/** Для службы в начале сцены: id, отпечаток — только своего источника: офицер из ролика в игре не напарник. */
+function seeds(st, src) {
+	return st.voices.filter((x) => (x.src || '') === (src === 'pc' ? 'pc' : '')).map((x) => ({ id: x.id, vec: x.vec.map((v) => Math.round(v * 1e5) / 1e5) }));
 }
 
 /** Для окна: без отпечатков — им там делать нечего. */
 function list(st) {
 	return st.voices
-		.map((x) => ({ id: x.id, n: x.n, scenes: x.scenes || 1, first: x.first, last: x.last }))
+		.map((x) => ({ id: x.id, n: x.n, scenes: x.scenes || 1, first: x.first, last: x.last, src: x.src || '' }))
 		.sort((a, b) => b.last - a.last);
 }
 

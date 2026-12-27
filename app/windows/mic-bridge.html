@@ -140,7 +140,9 @@ function vols() {
   if (mon) mon.gain.gain.setTargetAtTime(cfg.monitor ? clamp(cfg.monVol, 0, 2, 0.6) : 0, mon.ctx.currentTime, 0.01);
 }
 
+var playN = 0;             // номер фразы: пока одна раскодируется, могли нажать «стоп» или пустить другую
 function stopPlay() {
+  playN++;
   var p = playing;
   playing = [];
   p.forEach(function (s) { try { s.onended = null; s.stop(); } catch (e) {} });
@@ -158,11 +160,12 @@ function b64(s) {
 function play(wav) {
   if (!cab) return Promise.resolve({ ok: false, error: 'виртуальный микрофон не готов' });
   stopPlay();
-  var raw;
+  var raw, me = playN;
   try { raw = b64(wav); } catch (e) { return Promise.resolve({ ok: false, error: 'звук испорчен' }); }
   var jobs = [cab.ctx.decodeAudioData(raw.slice(0))];
   if (mon && cfg.monitor) jobs.push(mon.ctx.decodeAudioData(raw.slice(0)));
   return Promise.all(jobs).then(function (bufs) {
+    if (me !== playN) return { ok: false, error: 'остановлено' };
     var my = [];
     var mk = function (ctx, buf, to) { var s = ctx.createBufferSource(); s.buffer = buf; s.connect(to); my.push(s); return s; };
     var main = mk(cab.ctx, bufs[0], cab.ttsGain);

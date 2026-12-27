@@ -155,10 +155,9 @@
 	// Правило залога из ПК: «не менее 25.000$» + «за каждый уровень розыска … на 25.000$»;
 	// Лос-Анджелес — таблица по приоритету (УК 5.5)
 	function bailRule(laws) {
-		var found = null, cands = []
+		var cands = []
 		Object.keys(laws || {}).forEach(function (k) {
 			var l = laws[k]
-			found = null
 			if (!l || !l.parts || !/^(ПК|УК)/.test(String(l.short || ''))) return
 			l.parts.forEach(function (p) { (p.chapters || []).forEach(function (c) { (c.articles || []).forEach(function (a) {
 				var all = String(a.title || '') + ' ' + (a.parts || []).map(function (x) { return x.t }).join(' ')
@@ -225,8 +224,8 @@
 				else { y = sum; why = 'сложено — по ' + R + ' на усмотрение офицера; по самой строгой статье — ' + fmtTerm(max, unit) }
 				how.push('Срок: ' + why)
 			}
-			var cap = CAP_PGO, capRef = 'ПГО 1.21'
-			if (rule && rule.cap && rule.cap < cap) { cap = rule.cap; capRef = rule.ref.replace(' ст.', ' ') }
+			var cap = CAP_PGO
+			if (rule && rule.cap && rule.cap < cap) cap = rule.cap
 			if (y > cap + 1e-9) {
 				how.push('Потолок при задержании — ' + fmtTerm(cap, unit) + ' (' + (rule && rule.cap ? rule.ref.replace(' ст.', ' ') + ((rule.capPart || rule.part) ? ' ' + (rule.capPart || rule.part) : '') + ', ' : '') + 'ПГО 1.21: 5★, 50 минут); без потолка было бы ' + fmtTerm(y, unit))
 				notes.push('Больше потолка можно по решению суда, ордеру, за теракт и оскорбление госслужащих во время процессуальных действий — тогда по УК сервера.')

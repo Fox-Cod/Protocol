@@ -39,8 +39,10 @@
     color:var(--ink);font:600 15px/1.4 'Inter',system-ui,sans-serif;padding:5px 0 3px;max-height:66px;overflow-y:auto;scrollbar-width:none;-webkit-user-select:text;user-select:text}
   #q::-webkit-scrollbar{display:none}
   #q::placeholder{color:var(--faint);font-weight:500}
-  #srv{flex:none;margin-top:5px;font:700 9.5px/1 'Inter',sans-serif;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);
-    background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.10);border-radius:999px;padding:4px 8px;white-space:nowrap}
+  /* режим и сервер — одна пара плашек: высота, рамка и линия общие, по середине значка слева (26.12.2026, замечено автором) */
+  #srv,#modeBtn{flex:none;box-sizing:border-box;height:22px;margin-top:4px;display:inline-flex;align-items:center;font:700 10px/1 'Inter',sans-serif;color:var(--muted);
+    background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);border-radius:999px;padding:0 9px;white-space:nowrap}
+  #srv{letter-spacing:.06em;text-transform:uppercase}
   #srv:empty{display:none}
   /* ✕ и ползунок прозрачности — только при наведении на их место, как кнопки заметок
      (03.12.2026, просьба автора: место зря не занимали). Шапка и подвал — области
@@ -165,8 +167,7 @@
   .sr i{font:500 11px/1.4 'Inter',sans-serif;font-style:normal;color:#f6cf86;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
   .snone{font:600 12px/1.5 'Inter',sans-serif;color:var(--ink2);margin:0 2px 8px}
   /* «Реплика» (голос персонажа, 22.12.2026): Tab — режим; три реплики ИИ, щелчок или ↑↓ Enter — сказать */
-  #modeBtn{-webkit-app-region:no-drag;flex:none;margin-top:2px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.05);color:var(--muted);
-    border-radius:999px;padding:4px 9px;font:700 10px/1 'Inter',sans-serif;cursor:pointer;white-space:nowrap}
+  #modeBtn{-webkit-app-region:no-drag;cursor:pointer}
   #modeBtn:hover{color:var(--ink)}
   #modeBtn.hide{display:none}
   #panel.pmode #modeBtn{border-color:rgba(255,143,196,.55);background:rgba(255,143,196,.14);color:#ffc7e1}
@@ -205,7 +206,7 @@
 <div id="panel">
   <div id="top">
     <span id="spark">✦</span>
-    <textarea id="q" rows="1" placeholder="Номер статьи или что случилось…"></textarea>
+    <textarea id="q" rows="1" placeholder="Статья или вопрос…"></textarea>
     <button id="modeBtn" class="hide" title="Tab — переключить: законы или реплика персонажа"></button>
     <span id="srv" title="Ответ — по законам этого сервера"></span>
     <button id="closeBtn" title="Скрыть (Esc)">✕</button>
@@ -643,7 +644,7 @@ window.addEventListener('DOMContentLoaded', function () {
     b.className = on ? '' : 'hide';
     b.textContent = mode === 'persona' ? 'Реплика · Tab' : 'Законы · Tab';
     E('panel').classList.toggle('pmode', mode === 'persona');
-    q.placeholder = mode === 'persona' ? 'Что сказать? Enter — в игру' : 'Номер статьи или что случилось…';
+    q.placeholder = mode === 'persona' ? 'Что сказать? Enter — в игру' : 'Статья или вопрос…';
     // внизу — модель, которая сейчас работает: в «Реплике» — голос, иначе — ИИ ответов
     var am = E('aimodel'), c = persona();
     if (!am.dataset.ai) { am.dataset.ai = am.textContent; am.dataset.aiTitle = am.title; }

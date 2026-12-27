@@ -66,15 +66,16 @@ app.whenReady().then(async () => { try {
   ok(b.length === 3 && /^Распознавание речи\|не установлено\|.*\|Скачать$/.test(b[0]) && b.slice(1).every((r) => /не скачан\|.*Скачать$/.test(r)) && /пока ничего не скачано/.test(await ui("document.querySelector('.sdk').textContent")), 'всё можно скачать прямо отсюда'); await shot('3-none');
   await click('Распознавание речи', 'Скачать'); ok(calls.join() === 'install:gigaam-v3', 'ставится основа с GigaAM'); calls.length = 0;
   set(true); const wide = [];
-  for (const w of [700, 860, 1040, 1500]) { await page(w, 800); const o = await over('.sdkr', 'b,i,.sz,button') || await over('.sdkw', 'span,button') || await over('.sdkt', 'b,span'); if (o) wide.push(w + ': ' + o); if (w === 700) await shot('4-700'); }
+  const calm = () => until(() => ui("!document.querySelector('.cxsheetwrap.out')&&!document.getAnimations().some(function(a){var t=a.effect&&a.effect.getComputedTiming();return a.playState==='running'&&t&&isFinite(t.endTime)})"), 4000);   // анимации кончились
+  for (const w of [700, 860, 1040, 1500]) { await page(w, 800); await calm(); const all = async () => await over('.sdkr', 'b,i,.sz,button') || await over('.sdkw', 'span,button') || await over('.sdkt', 'b,span'); let o = await all(); if (o) { await wait(600); o = await all(); }   /* на занятом ПК раздел ещё раскрывается: ошибка — то, что осталось */ if (o) wide.push(w + ': ' + o); if (w === 700) await shot('4-700'); }
   ok(!wide.length, 'ничего не налезает в окне от 700 до 1500' + (wide.length ? ' — ' + wide.join(' | ') : ''));
 
   console.log('Bodycam → Диск:');
   const cam = [];
   for (const w of [700, 1040, 1500]) { main.setSize(w, 900); await main.loadFile(path.join(__dirname, '..', 'lumen.html')); await wait(1200); await ui("(function(){var b=document.querySelector('.setback');b&&b.click()})()"); const nav = "[].filter.call(document.querySelectorAll('.navitem'),function(b){return b.textContent.trim().indexOf('Bodycam')===0})[0]"; await until(() => ui('!!' + nav), 3000); await ui(nav + '.click();1'); await wait(700);
     await ui("(function(){var b=[].filter.call(document.querySelectorAll('.modal button'),function(b){return /Понятно/.test(b.textContent)})[0];b&&b.click()})()"); await wait(300);
-    if (!(await ui("(function(){var b=[].filter.call(document.querySelectorAll('.bcpage .cxghost'),function(b){return /звук|модел|настро/i.test(b.title+b.textContent)})[0];b&&b.click();return !!b})()"))) { cam.push(w + ': нет кнопки настроек'); continue; } await wait(500);
-    await ui("(function(){var b=[].filter.call(document.querySelectorAll('button'),function(b){return b.textContent.trim()==='Диск'})[0];b&&b.click()})()"); if (!(await until(() => ui("document.querySelectorAll('.bxdrow').length>3"), 2500))) { cam.push(w + ': список не открылся'); continue; } await wait(300);
+    if (!(await ui("(function(){var b=[].filter.call(document.querySelectorAll('.bcpage .cxghost'),function(b){return /^Настройки/.test(b.textContent)})[0];b&&b.click();return !!b})()"))) { cam.push(w + ': нет кнопки настроек'); continue; } await wait(500);
+    await ui("(function(){var b=document.querySelector('[data-bx=disk]');b&&b.click()})()"); if (!(await until(() => ui("document.querySelectorAll('.bxdrow').length>3"), 2500))) { cam.push(w + ': список не открылся'); continue; } await wait(300);
     const o = await over('.bxdrow', 'b,.bxdst,i,button'), t = await ui("[].filter.call(document.querySelectorAll('.bxdrow'),function(r){return /^Папка/.test(r.textContent)})[0].textContent"); if (o) cam.push(w + ': ' + o); if (!/диск C: — свободно 16,6 ГБ/.test(t)) cam.push('подпись: ' + t); if (w === 1040) await shot('5-cam'); }
   ok(!cam.length, 'строка «Папка» и остальные — без налезаний' + (cam.length ? ' — ' + cam.join(' | ') : ''));
   ok(!errs.length, 'ошибок в окне нет' + (errs.length ? ': ' + errs.slice(0, 2).join(' | ').slice(0, 300) : ''));

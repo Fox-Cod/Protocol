@@ -658,21 +658,20 @@ async function fetchFrom(item, url, dest, onBytes, signal) {
       clearTimeout(idleT);
       if (signal && signal.aborted) throw Object.assign(new Error('отменено'), { cancelled: true });
       const e = idle.signal.aborted ? idle.signal.reason : err;
+      // засчитанное этим заходом снять до любого выхода: дальше тот же файл берут с копии, и начатое считалось бы дважды
+      add(-told);
       // Не совпал файл, начатый в прошлый раз: выключенный ПК оставляет в хвосте нули. Или докачивать нечего (416 —
       // начатое длиннее файла). Это не чужой файл — один раз с начала; раньше человек видел «контрольная сумма» и всё.
       if (from && !again && (e.bad || e.http === 416)) {
         again = true;
         fs.rmSync(part, { force: true });
-        add(-told);
         continue;
       }
-      if (e.bad) add(-told);
       // Чужой файл и отказ сервера (404, 403) повтором не лечатся. Обрыв
       // сети — лечится: докачиваем с места, с нарастающей паузой.
       // 408 и 429 — «подождите»: тоже повтор.
       if (e.bad || (e.http && e.http < 500 && e.http !== 408 && e.http !== 429)) throw e;
       if (fatal(e) || ++tries > 4) throw Object.assign(new Error(item.name + ': не скачалось — ' + plain(e)), { code: e.code });
-      add(-told);
       await nap([1000, 3000, 8000, 15000][tries - 1], signal);
     }
   }

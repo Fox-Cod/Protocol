@@ -110,6 +110,10 @@ app.whenReady().then(async () => {
     const oj = (c) => ov.webContents.executeJavaScript(c);
     await until(() => oj("document.readyState === 'complete' && !!document.getElementById('modeBtn')"), 4000); await wait(400);
     ok(await oj("!document.getElementById('modeBtn').classList.contains('hide') && /Законы/.test(document.getElementById('modeBtn').textContent)"), 'персонаж описан — в шапке «Законы · Tab»');
+    const line = await oj("(function(){document.getElementById('srv').textContent=document.getElementById('srv').textContent||'PHOENIX';return ['spark','modeBtn','srv'].map(function(i){var r=document.getElementById(i).getBoundingClientRect();return [Math.round((r.top+r.bottom)*10)/20,r.height]})})()");
+    ok(Math.abs(line[0][0] - line[1][0]) < 0.6 && line[1].join() === line[2].join(), 'плашки режима и сервера — одного роста и на одной линии со значком: ' + JSON.stringify(line)); await shot(ov, 'alt-q-plashki');
+    const ph = await oj("(function(){var s=document.getElementById('srv'),q=document.getElementById('q'),was=s.textContent,o=[];s.textContent='San Francisco';var c=document.createElement('canvas').getContext('2d'),g=getComputedStyle(q,'::placeholder');c.font=g.fontWeight+' '+g.fontSize+' '+g.fontFamily;var r=[Math.ceil(c.measureText(q.placeholder).width),q.clientWidth];s.textContent=was;return r})()");
+    ok(ph[0] <= ph[1], 'подсказка в поле видна целиком и с самым длинным сервером: ' + ph.join(' из ') + ' px');
     const key = (k, extra) => oj(`document.getElementById('q').dispatchEvent(new KeyboardEvent('keydown',Object.assign({key:${JSON.stringify(k)},bubbles:true,cancelable:true},${JSON.stringify(extra || {})}))); 1`);
     const type = (v) => oj(`(function(){var q=document.getElementById('q');q.value=${JSON.stringify(v)};q.dispatchEvent(new Event('input',{bubbles:true}));return 1})()`);
     await key('Tab'); await wait(200);

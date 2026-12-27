@@ -103,6 +103,9 @@ app.whenReady().then(async () => {
     ok(p2 && p2.ok, 'длинная фраза ушла');
     await wait(300); MIC.stop();
     ok(await until(() => !MIC.state().playing, 600), '«Стоп» обрывает фразу сразу');
+    // две фразы почти разом: звучит только вторая, и «Стоп» обрывает её (27.12.2026 — первая играла дальше сама по себе)
+    const two = await br("(function(){var n=0,s=AudioBufferSourceNode.prototype.start;AudioBufferSourceNode.prototype.start=function(){n++;return s.apply(this,arguments)};return Promise.all([play('" + (Buffer.isBuffer(wav(2)) ? wav(2).toString('base64') : wav(2)) + "'),play('" + (Buffer.isBuffer(wav(2)) ? wav(2).toString('base64') : wav(2)) + "')]).then(function(r){AudioBufferSourceNode.prototype.start=s;var p=playing.length;stopPlay();return {ok:r.map(function(x){return x.ok}),n:n,p:p}})})()");
+    ok(!two.ok[0] && two.ok[1] && two.n === two.p, 'две фразы разом — звучит только вторая: ' + JSON.stringify(two));
     const bad1 = await MIC.play('не base64 и не wav');
     ok(bad1 && !bad1.ok && bad1.error, 'битый звук — отказ, а не зависание: ' + (bad1 && bad1.error));
 

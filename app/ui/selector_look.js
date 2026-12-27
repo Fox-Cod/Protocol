@@ -109,7 +109,7 @@
     if (v === 'list') return { up: n * 25 + (cam ? cam + 10 : 6), dn: n * 25 + 96, side: 352 };
     return { up: 290, dn: 390, side: 0 };   // edge
   }
-  var DEF = { view: 'ring', mode: 'hold', pick: 'click', wheel: 'game', at: 'center', idle: 15, size: 'auto', alpha: 100, bg: '', color: '', nums: true, name: true, hint: true, anim: true, cam: 'in', cue: 'bottom', cueSize: 'm', pad: true, padKey: 'tab' };
+  var DEF = { view: 'ring', mode: 'hold', pick: 'click', wheel: 'game', at: 'center', idle: 15, size: 'auto', alpha: 100, bg: '', color: '', nums: true, name: true, hint: true, anim: true, cam: 'in', cue: 'bottom', cueSize: 's', pad: true, padKey: 'tab' };
   // размеры круга (XL — сколько пускает экран) и текста подсказки Bodycam, точек при экране 1080
   var SCALE = { xs: 0.36, s: 0.5, m: 0.85, l: 1.2, xl: 1.9 }, CUE = { xs: 11, s: 13, m: 17, l: 21, xl: 26 };
   var VSCALE = { xs: 0.68, s: 0.8, m: 0.95, l: 1.2, xl: 1.9 };   // дуга, полоса, список, край: надписи внутри — мельче 0,68 не прочесть

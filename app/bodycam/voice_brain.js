@@ -145,6 +145,9 @@
 	 */
 	var ACTION = { cuffs: true, search: true, deliver: true, investigate: true };
 
+	// короткие названия для «Что это было?»
+	var TEACH_NAME = { cuffs: 'Задержание', badge: 'Представился', search: 'Обыск', qualify: 'Основание', miranda: 'Права', ident: 'Личность',
+		deliver: 'Доставка', rights: 'Предложил права', call: 'Дал позвонить', lawyerCalled: 'Вызвал адвоката' };
 	var TOPIC_TITLE = {
 		cuffs: 'Наденьте наручники',
 		badge: 'Представьтесь и предъявите удостоверение',
@@ -166,9 +169,18 @@
 		if (typeof window !== 'undefined' && window.VoiceOthers) return window.VoiceOthers;
 		return require('./voice_others.js');
 	}
+	function learnModule() {
+		if (typeof window !== 'undefined' && window.VoiceLearn) return window.VoiceLearn;
+		return require('./voice_learn.js');
+	}
 	function asksModule() {
 		if (typeof window !== 'undefined' && window.VoiceAsks) return window.VoiceAsks;
 		return require('./voice_asks.js');
+	}
+	function chargesModule() {
+		if (typeof window !== 'undefined' && window.VoiceCharges) return window.VoiceCharges;
+		try { if (typeof require === 'function') return require('./voice_charges.js'); } catch (e) { }
+		return null;
 	}
 	// номера статей словами — тем же чтением, что в субтитрах («двенадцать восемь», «12 8»)
 	function refsModule() {
@@ -598,8 +610,22 @@
 		call: rx('<(звонок|звонка|звонку|позвонить)>'),
 		lawyer: rx('<(адвокат@|защитник@)'),
 		state: rx('<(нет средств|нет денег|не можете (оплатить|позволить)|бесплатн@|государствен@|предостав@ государств@|назнач@|запрос@|запрош@|вам (его )?(предостав|вызов)@)'),
-		clear: rx('<(понимаете|поняли|понятны|понятно|ясны|ясно)>')
+		clear: rx('<(понимаете|понимаешь|поняли|понял|поняла|понятны|понятно|ясны|ясно)>')
 	};
+	// Права своими словами (27.12.2026): «можете молчать, можете адвоката, можете позвонить», «ваши права: молчать, звонок, адвокат».
+	// Каждое слово по отдельности — обычный разговор, поэтому нужны два права в одной фразе и слово «права», «против вас» или «молчать»
+	var RIGHTS4 = ['silence', 'against', 'call', 'lawyer'];
+	var SILENT_ANY = rx('<(молчани@|молчать|промолчать|молчите|помолчать|не отвечать|ничего не говорить)>');
+	var AGAINST = rx('<против (вас|тебя)>'), RIGHTS_WORD = rx('<(право|права|правами|миранд@)>');
+	var READING = rx('<(зачит@|зачту|чита@|озвуч@|разъясн@|напомина@|перечисл@)( [а-я]+){0,3} (права|миранд@)>|<права( [а-я]+){0,2} (зачит@|зачту|чита@|озвуч@)>|<по (правилу )?миранд@>');
+	function rightsIn(low) { return RIGHTS4.filter(function (k) { return GIST[k].test(low) || (k === 'silence' && SILENT_ANY.test(low)); }); }
+	function ownWords(low, raw) {
+		if (NOT_READING.test(low) || /(?:^| )(?:он|его|ему|зачитали|зачитывали|зачитал|читали|прочитал|прочитали)(?= |$)/.test(low)) return false;
+		if (READING.test(low) && !/\?/.test(raw)) return true;
+		// «Можете молчать, адвокат уже едет» — не права: два названы, но ни «права», ни «против вас»
+		var n = rightsIn(low).length;
+		return n >= 2 && (AGAINST.test(low) || RIGHTS_WORD.test(low) || (n >= 3 && SILENT_ANY.test(low)));
+	}
 	var GRANT = rx('<(право|права|вправе|можете|можешь|положен@|разрешен@)>');
 	var NUM_WORD = rx('^(перв@|втор@|трет@|четверт@|пят@|шест@|седьм@|восьм@|девят@|десят@|один@|одна|два@|две@|три@|четыре@|сем@|восем@|девя@|деся@|сорок@|сто|точка|стать@|част@|кодекс@|уголовн@|административн@)>');
 	var RIGHTS_TAIL = rx('^(и|а также|также|еще|плюс|ну и)( еще)?( право)? на>');
@@ -670,7 +696,7 @@
 					rank: s.rank != null ? s.rank : i,
 					action: need.length > 0 && ACTION[need[0]] === true,
 					ref: s.ref || (proc.source ? (proc.source + ' п.' + s.key) : 'общий порядок'),
-					done: false, at: null, src: '', manual: false, got: {}
+					done: false, at: null, src: '', manual: false, got: {}, late: {}
 				};
 			}),
 			timers: withDefaultTimers(proc.timers || []).concat(GOV ? GOV.timers : []).map(function (t) {
@@ -685,6 +711,7 @@
 				ref: mir ? (mir.ref || (mir.short + ' ст.' + mir.num)) : '',
 				points: pts.map(function (p) { return { text: p, done: false, at: null }; })
 			},
+			charges: [],     // статьи, которые назвал офицер: {short, num, part, title, missing, at, said, src}
 			hits: [],
 			questions: [],
 			trace: [],
@@ -692,14 +719,15 @@
 			pins: []      // закреплённые офицером реплики — в тайм-коды {n, t, end, who, text}
 		};
 
-		var seenText = '', gistSaid = {};   // накопленная речь офицера и что из прав в ней прозвучало — для сверки Миранды
+		var seenText = '', gistSaid = {}, gistAt = null;   // накопленная речь офицера и что из прав в ней прозвучало — для сверки Миранды
 		var hitSeq = 0;
 		var mirBase = { ref: st.miranda.ref, pts: pts };
 
 		// ── голоса и роли ──
-		function learnVoice(spk, low, at, raw) {
+		function learnVoice(spk, low, at, raw, track) {
 			var fresh = !st.voices[spk];
 			var v = st.voices[spk] || (st.voices[spk] = { spk: spk, no: 0, n: 0, score: {}, ev: {}, about: 0, first: at, replies: 0, turns: 0, hint: '', manual: '' });
+			if (track) v.track = track;   // запись с ПК: офицер в ней — сам офицер, а не напарник — и в реплике, и в «Голосах»
 			v.n += 1;
 			// Номер — со второй реплики (14.11.2026): одиночки (выкрик прохожего,
 			// мегафон, шум) тратили номера, и на записи в 16 минут выходило
@@ -879,7 +907,7 @@
 			return Object.keys(st.voices).map(function (k) {
 				var v = st.voices[k], w = whoOf('around', k), last = '';
 				for (var i = st.line.length - 1; i >= 0 && !last; i--) if (st.line[i].spk === k) last = st.line[i].text;
-				return { spk: k, no: v.no, n: v.n, label: w.label, role: w.role, how: w.how, c: w.c, last: last };
+				return { spk: k, track: v.track, no: v.no, n: v.n, label: w.label, role: w.role, how: w.how, c: w.c, last: last };
 			}).sort(function (x, y) { return y.n - x.n || x.no - y.no; });
 		}
 
@@ -949,7 +977,7 @@
 			if (!spk) return { role: '', label: track === 'mix' ? 'Запись' : 'Вокруг' };
 			spk = aliasOf(spk);
 			var ri = voiceRoleInfo(spk), r = ri.role, v = st.voices[spk];
-			var label = r === 'officer' && track !== 'mix' ? 'Напарник' : ROLE_LABEL[r];
+			var label = r === 'officer' && (v && v.track || track) !== 'mix' ? 'Напарник' : ROLE_LABEL[r];
 			// номер — по порядку появления в сцене: служба нумерует и голоса,
 			// которые так и не прозвучали репликой, и выходило «Неизвестный 13»
 			var no = v ? v.no : Number(String(spk).replace(/^S/, '')) || 0;
@@ -1033,14 +1061,158 @@
 			});
 		}
 
+		// ── «Что это было?» — офицер объясняет свою реплику (27.12.2026) ──
+		var phrases = [], TEACH_EVENTS = { call: 1, lawyerCalled: 1 };
+		function setPhrases(list) { phrases = learnModule().clean(list); }
+		/** Чему можно научить на этом сервере: темы его порядка, звонок, вызов адвоката. */
+		function teachable() {
+			var out = [];
+			['cuffs', 'badge', 'search', 'qualify', 'miranda', 'ident', 'deliver', 'rights'].forEach(function (t) {
+				if (st.steps.some(function (s) { return s.need.indexOf(t) !== -1; })) out.push({ k: t, t: TEACH_NAME[t] });
+			});
+			return out.concat([{ k: 'call', t: TEACH_NAME.call }, { k: 'lawyerCalled', t: TEACH_NAME.lawyerCalled }]);
+		}
+		function lineOf(n) { return st.line.filter(function (x) { return x.n === n; })[0] || null; }
+		function keep(l, label) {
+			mark([l.n, label]);
+		}
+		/** Реплика n значит topic: этап отмечается временем самой реплики. '' — отмечено, 'already' — уже было, 'no' — реплики нет. */
+		function teach(n, topic) {
+			var l = lineOf(n), label = 'вы: ' + (TEACH_NAME[topic] || topic).toLowerCase();
+			if (!l || !TEACH_NAME[topic]) return 'no';
+			if (TEACH_EVENTS[topic]) {
+				if (st.seen[topic] != null) return 'already';
+				keep(l, label); startTimers(topic, l.t0, l.text);
+			} else {
+				if (!st.steps.some(function (s) { return !s.done && s.need.indexOf(topic) !== -1 && s.got[topic] == null; })) return 'already';
+				keep(l, label); onTopic(topic, l.t0, l.text);
+				if (topic === 'qualify' && !st.fabula) st.fabula = { text: l.text.slice(0, 160), at: l.t0, said: l.text };
+			}
+			l.marks.push({ type: 'step', label: label });
+			trace(l.t0, '«' + TEACH_NAME[topic] + '» — вы показали по фразе: ' + l.text, 'ok');
+			return '';
+		}
+		/** «12.8», «5.1 АК» — статья, которую Bodycam не расслышал в реплике n. '' — записана, 'missing' — такой нет, 'already', 'no'. */
+		function teachArticle(n, text) {
+			var l = lineOf(n), t = String(text || '').trim().replace(',', '.');
+			if (!l || !/\d/.test(t)) return 'no';
+			var list = chargesIn('по статье ' + t + (/[а-яё]/i.test(t) ? '' : ' УК'), true, false), good = list.filter(function (a) { return !a.missing; });
+			if (!good.length) return list.length ? 'missing' : 'no';
+			if (good.every(function (a) { return st.charges.some(function (c) { return c.num === a.num && c.short === a.short; }); })) return 'already';
+			var label = 'вы: ' + good.map(function (a) { return a.short + ' ' + a.num; }).join(', ');
+			keep(l, label); addCharges(good, l.t0, l.text);
+			l.marks.push({ type: 'fabula', label: label });
+			trace(l.t0, 'статья обвинения — ' + label, 'ok');
+			return '';
+		}
+
+		/**
+		 * «Сделал» в итоге после записи: этап был, но его не услышали. Время неизвестно и не выдумывается — в тайм-коды
+		 * для видео и в ленту такая отметка не попадает.
+		 */
+		function markLate(id) {   // id — номер этапа из summary(): буква пункта у «основания» и «прав» бывает общая
+			var g = stageList[id];
+			if (!g || stageDone(g)) return false;
+			mark();
+			g.steps.forEach(function (i) {
+				var s = st.steps[i];
+				g.topics.forEach(function (t) { if (s.got[t] == null) { s.got[t] = clock; s.late[t] = 1; } });
+				if (!s.done && s.need.every(function (t) { return s.got[t] != null; })) { s.done = true; s.manual = true; s.at = null; s.src = 'отмечено после записи'; }
+			});
+			trace(clock, '«' + g.title + '» — отмечено после записи, без времени', 'ok');
+			return true;
+		}
+		function lateStage(g) { return g.steps.some(function (i) { var s = st.steps[i]; return g.topics.length ? g.topics.some(function (t) { return s.late[t] || (s.done && s.got[t] == null); }) : s.done && s.at == null; }); }
+
 		/** Офицер сам подтверждает шаг, который голосом не узнать. */
 		function markManual(key) {
+			seal();
 			st.steps.forEach(function (s) {
 				if (s.key !== String(key) || s.done) return;
 				s.done = true; s.manual = true; s.at = clock; s.src = 'отмечено вручную';
 				s.need.forEach(function (t) { if (s.got[t] == null) s.got[t] = clock; });
 				trace(clock, s.ref + ' — «' + s.title + '» отмечено вручную', 'ok');
 			});
+		}
+
+		/**
+		 * Действие, увиденное на экране игры (game_events.js, 26.12.2026): наручники, обыск, доставка — всё, что делают через меню
+		 * молча. Отмечается как клавишей этапа: курсор «произнесённого» не двигает, тревог соседям не поднимает и снимается тем же
+		 * «назад». Уже отмечено голосом или клавишей — не повторяется: у Детройта обыск в порядке дважды, один он не закрывает оба.
+		 */
+		function gameEvent(id, at, title) {
+			at = at == null ? clock : Math.max(0, at);
+			if (at > clock) clock = at;
+			var src = 'с экрана игры: ' + title;
+			if (id === 'call' || id === 'lawyerCalled') {
+				if (st.seen[id] != null) return false;
+				mark();
+				startTimers(id, at, src);
+				trace(at, title + ' — увидено на экране игры', 'ok');
+				return true;
+			}
+			// Мегафон этапом не бывает, но время нужно: «вы требовали остановиться?» (27.12.2026)
+			// То же — маска, лицензия, уровень розыска (скрины автора 27.12.2026): этап ими не закрывается (Детройт п.8 «снять маску» —
+			// часть установления личности), кроме отдельного пункта «обновить приоритет розыска» (Детройт, Лас-Вегас, Финикс)
+			if (id === 'megaphone' || id === 'mask' || id === 'license' || id === 'level' || id === 'base') {
+				if (id !== 'megaphone' && st.startAt == null) return false;
+				if (st.seen[id] != null && id !== 'level') return false;
+				mark();
+				st.seen[id] = at;
+				if (id === 'level') st.steps.some(function (s) {
+					if (s.done || s.need.length || !/обновить\s+(?:приоритет|уровень)\s+розыска/i.test(s.text)) return false;
+					s.done = true; s.manual = true; s.at = at; s.src = src; return true;
+				});
+				trace(at, title + ' — увидено на экране игры', 'ok');
+				return true;
+			}
+			// «Сверил фоторобот» — свой пункт, где он в порядке отдельный (Детройт, Лас-Вегас, Финикс, Сан-Франциско, Сиэтл), иначе — установление личности
+			var photo = id === 'photo', PH = /^[^а-яё]*(?:свер|сопостав|сравн)[а-яё]*[^.;]{0,30}фоторобот/i;
+			if (photo) id = 'ident';
+			var own = photo ? st.steps.map(function (s, i) { return i; }).filter(function (i) { var s = st.steps[i]; return !s.done && s.need.indexOf('ident') !== -1 && PH.test(s.text); }).slice(0, 1) : [];
+			var docsLeft = id === 'ident' && !photo && st.steps.some(function (s) { return !s.done && s.need.indexOf('ident') !== -1 && !PH.test(s.text); });
+			if (!own.length && st.steps.some(function (s) { return (s.got[id] != null || (s.done && s.need.indexOf(id) !== -1)) && !(docsLeft && PH.test(s.text)); })) return false;
+			var g = own.length ? { steps: own } : stageList.filter(function (x) { return x.topics.indexOf(id) !== -1 && !stageDone(x); })[0], marks = g ? g.steps : [];
+			// необязательного шага («при необходимости наденьте наручники», Бостон) среди этапов клавиши нет, а в порядке он есть
+			if (!g) st.steps.some(function (s, i) { return !s.done && s.need.indexOf(id) !== -1 && (marks = [i]); });
+			if (!marks.length && (!START_TOPICS[id] || st.seen[id] != null)) return false;
+			mark();
+			if (START_TOPICS[id] && st.startAt == null) {
+				st.startAt = at;
+				trace(at, 'началось задержание — дальше порядок по ' + (st.proc.source || 'общему порядку'), '');
+			}
+			marks.forEach(function (i) {
+				var s = st.steps[i];
+				if (s.need.indexOf(id) !== -1) s.got[id] = at;
+				if (!s.done && s.need.every(function (t) { return s.got[t] != null; })) { s.done = true; s.manual = true; s.at = at; s.src = src; }
+			});
+			startTimers(id, at, src);
+			trace(at, title + ' — увидено на экране игры', 'ok');
+			if (st.miranda.available && marks.length) closeMiranda(at, marks.map(function (i) { return { type: 'step', topic: id, key: st.steps[i].key }; }));
+			return true;
+		}
+
+		/**
+		 * «[Фракция] <вы> объявил <кого> в розыск (Уровень: 4). Причина: 15.6ч1 ук» — статью обвинения офицер пишет, а не говорит
+		 * (26.12.2026). Берётся, только когда задержание уже идёт, вслух номера не было и статья есть в кодексе сервера: цифры на
+		 * экране читаются с ошибками. Снимается «назад», как и другие отметки с экрана.
+		 */
+		function gameWanted(ev, at) {
+			at = at == null ? clock : Math.max(0, at);
+			var R = refsModule();
+			if (!R || st.startAt == null || st.charges.some(function (c) { return !c.missing; })) return '';
+			var list = (ev.arts || []).map(function (n) {
+				var hit = rows.filter(function (r) { return String(r.a.num) === n && R.kindOf(r.law.title) === ev.code; })[0];
+				return hit ? { short: hit.law.short || '', num: n, title: cleanTitle(hit.a.title) } : null;
+			}).filter(Boolean).slice(0, 4);
+			if (!list.length) return '';
+			if (at > clock) clock = at;
+			mark();
+			var nums = list.map(function (a) { return a.num; }).join(', ');
+			if (!st.fabula) st.fabula = { text: '', at: at, auto: true };
+			addCharges(list, at, 'объявление в розыск', 'screen');
+			trace(at, 'статья обвинения — из объявления в розыск: ' + list[0].short + ' ' + nums, 'ok');
+			return 'статья ' + nums + ' ' + list[0].short;
 		}
 
 		/**
@@ -1121,7 +1293,8 @@
 		function mirandaStartedAt() {
 			var t = null;
 			st.miranda.points.forEach(function (p) { if (p.done && (t == null || p.at < t)) t = p.at; });
-			return t;
+			// «молчать, звонок, адвокат» — ни один пункт целиком не прозвучал, а читать начали
+			return t == null && RIGHTS4.filter(function (k) { return gistSaid[k]; }).length >= 2 ? gistAt : t;
 		}
 		function mirandaStep() {
 			for (var i = 0; i < st.steps.length; i++) {
@@ -1134,19 +1307,37 @@
 		 * Что из прав прозвучало в реплике. Слушаем, только пока права читают: реплика сама похожа на
 		 * них («вы имеете право…», «можете хранить молчание») или чтение уже начато и ещё не закончено.
 		 */
-		function hearGist(low, raw, reading, begun) {
+		function hearGist(low, raw, reading, begun, at) {
 			var over = st.steps.some(function (x) { return x.got.miranda != null; });
 			begun = begun || Object.keys(gistSaid).length > 0;
 			if (!reading && !YOU_MAY.test(low) && (!begun || over)) return;
 			if (offTopic(low)) return;
-			var grant = GRANT.test(low);
+			if (READING.test(low) && reading) gistSaid.reading = true;
+			if (gistAt == null) gistAt = at;
+			if (reading && rightsIn(low).length) begun = true;   // «…и один звонок. Понял?» — одной фразой
+			var grant = GRANT.test(low) || (reading && rightsIn(low).length >= 2);
 			Object.keys(GIST).forEach(function (k) {
-				if (!GIST[k].test(low) && !(k === 'silence' && silentPlain(low))) return;
+				if (!GIST[k].test(low) && !(k === 'silence' && (silentPlain(low) || ((reading || begun) && SILENT_ANY.test(low))))) return;
 				if ((k === 'call' || k === 'lawyer') && !grant && !begun) return;
 				if (k === 'clear' && !(/\?/.test(raw) && begun) && !/(?:^| )права(?: |$)/.test(low)) return;
 				if (k === 'state' && !/адвокат|защитник/.test(low) && !gistSaid.lawyer) return;
 				gistSaid[k] = true;
 			});
+		}
+
+		/**
+		 * Прочитали своими словами до конца: спросили «права понятны?» или назвали главное одной фразой. Раньше такая
+		 * Миранда висела непрочитанной до следующего этапа. Пункты без галочки остаются видны, а сам шаг сделан.
+		 */
+		function ownDone(low, at, found) {
+			if (st.steps.some(function (x) { return x.got.miranda != null; }) || (st.miranda.points.length && st.miranda.points.every(function (p) { return p.done; }))) return;
+			var said = RIGHTS4.filter(function (k) { return gistSaid[k]; }).length;
+			var asked = gistSaid.clear && GIST.clear.test(low) && (said >= 2 || (said && RIGHTS_WORD.test(low)));
+			// молчание, звонок и адвокат одной фразой — сказано всё главное
+			var brief = ['silence', 'call', 'lawyer'].every(function (k) { return gistSaid[k] && rightsIn(low).indexOf(k) !== -1; });
+			if (!asked && !brief) return;
+			// время — когда начали: его называют адвокату
+			if (onTopic('miranda', mirandaStartedAt() != null ? mirandaStartedAt() : at, 'права зачитаны своими словами')) found.push({ type: 'miranda', own: true });
 		}
 
 		function closeMiranda(at, found) {
@@ -1210,6 +1401,7 @@
 			var found = [];
 			var raw = String(u.text || '').trim();
 			if (!raw || HALLU.test(raw)) return found;
+			seal();
 			var sl = deslang(raw);
 			var low = sl.text;
 			var item = {
@@ -1218,7 +1410,7 @@
 			};
 			// роль голоса копится по каждой реплике — до разбора, чтобы уже эта
 			// фраза («я адвокат задержанного») разбиралась с правильной ролью
-			var role = item.spk ? learnVoice(item.spk, low, u.t0, raw) : null;
+			var role = item.spk ? learnVoice(item.spk, low, u.t0, raw, u.track) : null;
 			// известный офицер (напарник) сам себе не «отвечает»
 			if (item.spk && u.track !== 'you' && item.sure && !(role === 'officer' && isSure(item.spk))) noteReply(st.voices[item.spk], u.t0);
 			// заговорил прокурор — значит, приехал
@@ -1269,10 +1461,18 @@
 				// «Желаете реализовать свои права?» похоже на «Вы понимаете свои права?» — но это уже предложение
 				var isRights = (looksLikeRights(low) && !/(?:^| )(?:реализ|желаете|хотите)/.test(low)
 					&& !st.steps.some(function (x) { return x.got.miranda != null; })) || MIRANDA_LOOSE.test(low) || silentPlain(low)
+					|| (ownWords(low, raw) && !st.steps.some(function (x) { return x.got.miranda != null; }))
 					// «И на адвоката.» — права дочитывают по кускам
 					|| (Object.keys(gistSaid).length > 0 && RIGHTS_TAIL.test(low) && !offTopic(low));
 				var MUTED = { rights: 1, lawyer: 1, call: 1, lawyerCalled: 1, lawyerMeet: 1 };
 				var hs = speechModule().heard(heardAs(raw), { norm: function (x) { return deslang(x).text; }, started: st.startAt != null, seen: st.seen, mic: u.track === 'you' });
+				// свои фразы офицера (voice_learn.js); до задержания — только те, с которых оно начинается
+				(phrases.length ? learnModule().match(phrases, raw) : []).forEach(function (k) {
+					if (TEACH_EVENTS[k]) { if (!hs.events[k] && st.startAt != null) hs.events[k] = raw; return; }
+					if (hs.topics[k] || (st.startAt == null && !START_TOPICS[k])) return;
+					hs.topics[k] = raw;
+					if (k === 'qualify' && !hs.fabula && !chargesIn(raw, true, false).length) hs.fabula = raw.slice(0, 160);
+				});
 				Object.keys(hs.topics).forEach(function (topic) {
 					if (isRights && MUTED[topic]) return;
 					var s = onTopic(topic, u.t0, raw);
@@ -1292,23 +1492,32 @@
 					}
 				});
 				// фабула — из объявленного вслух основания
-				if (!st.fabula && hs.fabula) {
-					st.fabula = { text: hs.fabula, at: u.t0, said: raw, named: namedArticle(raw) };
-					st.fabula.articles = fabulaArticles(hs.fabula, st.fabula.named);
+				var isCharge = !!(hs.topics.qualify || hs.fabula);
+				if ((!st.fabula || st.fabula.auto) && hs.fabula) {
+					var CM = chargesModule();
+					st.fabula = { text: hs.fabula, at: u.t0, said: raw, nums: !!(CM && CM.onlyNums(hs.fabula)) };
+					if (/^\d/.test(hs.fabula) && st.fabula.nums) st.fabula.auto = true;   // «17.1 УК» — основание соберётся из статей
+					syncCharges(u.t0);
 					item.marks.push({ type: 'fabula', label: 'основание' });
 					trace(u.t0, 'обстоятельства взяты из объявленного основания', 'ok');
 					found.push({ type: 'fabula' });
 				}
+				// статьи обвинения — и в этой фразе, и в соседних
+				if (!isRights || isCharge) hearCharges(raw, u.t0, isCharge).forEach(function (a) {
+					item.marks.push({ type: 'fabula', label: a.short + ' ' + a.num });
+					trace(u.t0, 'статья обвинения: ' + a.short + ' ' + a.num + (a.title ? ' — ' + a.title : ''), 'ok');
+				});
 				// права — по накопленной речи, фразы часто рвутся между репликами
 				if (st.miranda.available) {
 					if (!offTopic(low)) seenText = (seenText + ' ' + raw).slice(-2500);
 					var before = st.miranda.points.filter(function (p) { return p.done; }).length;
-					hearGist(low, raw, isRights, before > 0);
+					hearGist(low, raw, isRights, before > 0, u.t0);
 					st.miranda.points.forEach(function (p) {
 						if (p.done) return;
 						var g = pointGist(p.text);
 						if (pointScore(p.text, seenText, wt) >= POINT_OK || (g.length && g.every(function (x) { return gistSaid[x]; }))) { p.done = true; p.at = u.t0; }
 					});
+					ownDone(low, u.t0, found);
 					var after = st.miranda.points.filter(function (p) { return p.done; }).length;
 					if (after > before) {
 						item.marks.push({ type: 'right', label: 'права ' + after + '/' + st.miranda.points.length });
@@ -1412,56 +1621,63 @@
 		 * трети случаев — замер 07.11.2026 на 18 фразах × 3 сервера; офицер
 		 * прочитал бы вслух чужую статью и чужое наказание.
 		 */
-		function namedArticle(raw) {
-			raw = speechModule().fix(raw);
-			var list = namedByDigits(raw);
-			if (list && !list.some(function (a) { return a.missing; })) return list;
-			// «двенадцать восемь», «12 8», «12 точка 8», «12.08» (17.12.2026)
-			var sp = refs().map(function (f) { return f.find(raw); }).filter(function (x) { return x.length; })[0];
-			if (!sp) return list;
-			return sp.slice(0, 4).map(function (x) {
-				var hit = rows.filter(function (r) { return r.law.short === x.s && String(r.a.num) === x.n; })[0];
-				return { short: x.s, num: x.n, title: hit ? cleanTitle(hit.a.title) : x.t || '' };
+		function namedArticle(raw) { return chargesIn(raw, true, false); }
+		var chIdx = null;
+		function chargesIn(raw, qualify, more) {
+			var C = chargesModule(), R = refsModule();
+			if (!C || !R) return [];
+			if (!chIdx) chIdx = C.index(rows, R.kindOf);
+			return C.read(raw, chIdx, { qualify: qualify, more: more }).map(function (x) {
+				var sh = { uk: 'УК', ak: 'АК', dk: 'ДК' }[x.code] || 'ст.';
+				return x.row ? { short: x.row.law.short || sh, num: x.num, part: x.part, title: cleanTitle(x.row.a.title) } : { missing: true, short: sh, num: x.num, title: '' };
 			});
 		}
-		// сначала по всем кодексам сервера, потом только УК и АК: номер, который есть в трёх
-		// кодексах, без названия кодекса неоднозначен, но основание почти всегда из этих двух
-		var refList = null;
-		function refs() {
-			if (refList) return refList;
-			var R = refsModule();
-			if (!R) return (refList = []);
-			var all = rows.map(function (r) { return { s: r.law.short || '', k: R.kindOf(r.law.title), n: String(r.a.num), t: r.a.title }; });
-			return (refList = [R.make(all), R.make(all.filter(function (a) { return a.k === 'uk' || a.k === 'ak'; }))]);
-		}
-		function namedByDigits(raw) {
-			var low = String(raw).toLowerCase();
-			var m = low.match(/(?:стать[а-яё]*|ст\.)\s*(\d+(?:\.\d+)*)|(?:^|[^а-яё])(ук|ак|дк|пк)\s*(?:ст\.?\s*)?(\d+(?:\.\d+)*)/);
-			if (!m) return null;
-			// все номера после первого маркера: «по статье 12.8 УК и статье 17.6», «по ст. 10.5, 12.8»
-			var nums = [], seen = {};
-			(low.slice(m.index).match(/(?:стать[а-яё]*|ст\.|ук|ак|дк|пк)\s*\d+(?:\.\d+)*|\d+(?:\.\d+)+/g) || []).forEach(function (x) {
-				var v = (x.match(/\d+(?:\.\d+)*/) || [''])[0];
-				if (v && !seen[v]) { seen[v] = 1; nums.push(v); }
+		/**
+		 * Обвинение — все статьи, которые офицер назвал номером, а не только та, что прозвучала вместе с «вы задержаны» (27.12.2026,
+		 * жалоба автора). «Вы задержаны за нападение… Статья 17.1 УК… а также 12.8» — фразы разные, а обвинение одно.
+		 */
+		var pend = [], lastCharge = null;
+		var PEND = 40, MORE = 15;       // секунд: «вы нарушили статью 17.1» до слов задержания; «и двенадцать восемь» следом
+		function addCharges(list, at, said, src) {
+			var fresh = list.filter(function (a) { return !st.charges.some(function (c) { return c.num === a.num && (c.short === a.short || a.missing); }); });
+			fresh.forEach(function (a) {
+				// «статья 10» — недослышанная 10.5: названа целиком — огрызок уходит
+				if (!a.missing) st.charges = st.charges.filter(function (c) { return !(c.missing && a.num.indexOf(c.num + '.') === 0); });
+				else if (st.charges.some(function (c) { return c.num.indexOf(a.num + '.') === 0; })) return;
+				if (st.charges.length < 12) st.charges.push({ short: a.short, num: a.num, part: a.part || '', title: a.title, missing: !!a.missing, at: at, said: said, src: src || '' });
 			});
-			var list = nums.slice(0, 4).map(function (v) { return oneNamed(low, m, v); });
-			return list.length ? list : null;
+			// та же статья ещё раз, но уже с частью
+			list.forEach(function (a) { if (a.part) st.charges.forEach(function (c) { if (c.num === a.num && c.short === a.short && !c.part) c.part = a.part; }); });
+			if (fresh.length) syncCharges(at);
+			return fresh;
 		}
-		function oneNamed(low, m, num) {
-			// кодекс — где угодно во фразе: «по ст. 5.1 АК» (раньше уходило в УК 5.1)
-			var mc = m[2] ? null : low.match(/(?:^|[^а-яё])(ук|ак|дк|пк)(?![а-яё])/);
-			var code = m[2] ? m[2].toUpperCase() : mc ? mc[1].toUpperCase()
-				: /административн/.test(low) ? 'АК' : /дорожн/.test(low) ? 'ДК' : /уголовн/.test(low) ? 'УК' : '';
-			var hit = rows.filter(function (r) { return String(r.a.num) === num; });
-			// номер назван, но такой статьи в кодексе сервера нет — так и скажем
-			var miss = { missing: true, short: code || 'ст.', num: num, title: '' };
-			if (!hit.length) return miss;
-			// названный кодекс — он; не назван — УК, потом АК: основание задержания
-			// почти всегда из них
-			var pick = null, prefer = code ? [code] : ['УК', 'АК'];
-			prefer.forEach(function (c) { if (!pick) pick = hit.filter(function (r) { return (r.law.short || '').toUpperCase().indexOf(c) === 0; })[0] || null; });
-			if (!pick) return miss;
-			return { short: pick.law.short || '', num: num, title: cleanTitle(pick.a.title) };
+		function syncCharges(at) {
+			var named = st.charges.map(function (c) { var o = { short: c.short, num: c.num, title: c.title }; if (c.part) o.part = c.part; if (c.missing) o.missing = true; return o; });
+			var good = named.filter(function (a) { return !a.missing; });
+			if ((!st.fabula || st.fabula.auto) && !good.length) { st.fabula = null; return; }
+			if (!st.fabula || st.fabula.auto) st.fabula = { text: 'по ст. ' + good.map(function (a) { return a.num + ' ' + a.short; }).join(', '), at: st.fabula ? st.fabula.at : at, auto: true };
+			st.fabula.named = named.length ? named : null;
+			st.fabula.articles = fabulaArticles(st.fabula.text, st.fabula.named);
+		}
+		/** Офицер убрал статью: ослышались. */
+		function dropCharge(short, num) {
+			seal();
+			var n = st.charges.length;
+			st.charges = st.charges.filter(function (c) { return !(c.num === num && c.short === short); });
+			if (st.charges.length === n) return false;
+			if (st.fabula && st.fabula.nums) st.fabula.auto = true;      // основание было одними номерами — собрать заново
+			syncCharges(clock); trace(clock, 'статья убрана из обвинения: ' + short + ' ' + num, 'warn');
+			return true;
+		}
+		function hearCharges(raw, at, qualify) {
+			var list = chargesIn(raw, qualify, lastCharge != null && at - lastCharge <= MORE);
+			if (st.startAt == null) { if (list.length) { pend.push({ at: at, list: list, raw: raw }); lastCharge = at; } return []; }
+			var got = [];
+			// считаем до начала задержания, а не до этой реплики: сковали молча, следующие слова — через минуту
+			pend.forEach(function (p) { if (st.startAt - p.at <= PEND) got = got.concat(addCharges(p.list, p.at, p.raw)); });
+			pend = [];
+			if (list.length) { lastCharge = at; got = got.concat(addCharges(list, at, raw)); }
+			return got.filter(function (a) { return !a.missing; });
 		}
 
 		// Названа статья — показываем её, а не похожую по словам. Назван только номер, и такого в базе
@@ -1533,7 +1749,7 @@
 		function topicAt(topic) {
 			var t = null;
 			st.steps.forEach(function (s) {
-				var v = s.got[topic];
+				var v = s.late[topic] ? null : s.got[topic];   // «сделал, не услышано» — без времени
 				if (v != null && (t == null || v < t)) t = v;
 			});
 			if (t == null && st.seen[topic] != null) t = st.seen[topic];
@@ -1706,7 +1922,7 @@
 			});
 			return (searchMemo[kind] = hit);
 		}
-		function searchTip(sr) { return sr.only ? 'Нет ордера — не обыскивайте: такой обыск оспорят.' : 'Назовите, какой из этих случаев ваш. Ни одного — обыск без ордера оспорят.'; }
+		function searchTip(sr) { return sr.only ? 'Нет ордера — не обыскивайте.' : 'Назовите ваш случай. Нет такого — нужен ордер.'; }
 		function answerWarrant(q) {
 			var sr = searchRule(q);
 			if (sr) return [(st.mode.warrant ? '' : 'Ордер в сцене не отмечен. ') + sr.ref + ': «' + cut(sr.text, 230) + '».'];
@@ -1889,7 +2105,7 @@
 		var MEDIC_PAST = /(?:^| )(?:вызвали|вызывали|вызвал|вызывал|приезжал[аи]?|приехал[аи]?|осматривал[аи]?|осмотрел[аи]?|оказали|оказывали)(?: |$)/;
 		function answerBribe() {
 			var r = bribeRow();
-			return [r ? 'Нет. Предложить деньги сотруднику — дача взятки, ' + mirRef(r) + '.' : 'Нет, деньги я не возьму.'];
+			return [r ? 'Нет. Это дача взятки — ' + mirRef(r) + '.' : 'Нет, деньги я не возьму.'];
 		}
 		// «Мой отец — губернатор»: должность чужая, удостоверение спрашивать не у кого
 		var KIN = /(?:^| )(?:мо[йя]|у меня)(?: [а-я]+)? (?:отец|папа|батя|мать|мама|брат|сестра|жена|муж|дядя|тетя|друг|подруга|кореш|родственник)(?: |$)/;
@@ -1966,35 +2182,35 @@
 		function advice(q) {
 			if (!q) return '';
 			var g = gaps(), role = q.spk ? voiceRole(q.spk) : '', t;
-			var miss = g.length ? 'Не слышно: ' + g.join(', ') + '. Сделали — отметьте, нет — сделайте сейчас.' : '';
+			var miss = g.length ? 'Не слышно: ' + g.join(', ') + ' — сделайте или отметьте.' : '';
 			switch (q.topic) {
-				case 'claim': t = claimSearch(q); if (t) return searchTip(t); return miss || 'Порядок соблюдён: назовите факты, не спорьте и продолжайте процедуру.';
-				case 'complaint': return (miss ? miss + ' ' : '') + 'Не спорьте и не угрожайте в ответ, сохраните запись задержания.';
+				case 'claim': t = claimSearch(q); if (t) return searchTip(t); return miss || 'Порядок соблюдён — назовите факты и продолжайте.';
+				case 'complaint': return (miss ? miss + ' ' : '') + 'Не спорьте, сохраните запись.';
 				case 'release':
 					if (st.mode.gov || role === 'prosecutor') return '';
-					return st.fabula ? 'По требованию отпускать не обязаны: назовите основание и продолжайте.' : 'Нет основания — отпустите. Есть — объявите его сейчас.';
+					return st.fabula ? 'Отпускать по требованию не обязаны.' : 'Назовите основание сейчас. Нет его — отпустите.';
 				case 'bail':
 					t = bailRow();
 					t = t && (t.a.parts || []).slice(1).filter(function (p) { return /не вправе|не применяется|судимост|запрет/i.test(p.t || ''); })[0];
 					return t ? 'Проверьте: «' + cut(String(t.t).replace(/[.\s]+$/, ''), 130) + '».' : '';
 				case 'warrant': t = searchRule(q); return t ? searchTip(t) : '';
-				case 'proof': return 'Назовите, что видели сами, и предложите запись. Чего нет — не придумывайте.';
-				case 'events': return st.hits.some(function (h) { return h.status !== 'dropped'; }) ? '' : 'Силу и травмы Bodycam не видит — скажите сами, как было.';
+				case 'proof': return 'Скажите, что видели сами, и предложите запись.';
+				case 'events': return st.hits.some(function (h) { return h.status !== 'dropped'; }) ? '' : 'Силу и травмы Bodycam не видит — скажите сами.';
 				case 'call': return st.seen.call == null && topicAt('rights') == null && !(st.mode.warrant && WAR.rules.noCall) ? rightsWhen() : '';
-				case 'medic': return medicAt() != null ? '' : 'Вызовите медика по рации сейчас и скажите об этом вслух — останется в записи.';
-				case 'bribe': return 'Откажитесь вслух и не торгуйтесь: это на записи.' + (bribeRow() ? ' Статью о взятке можно добавить к обвинению.' : '');
-				case 'immune': if (isKin(q)) return 'Чужая должность задержания не отменяет: не спорьте и продолжайте процедуру.'; return st.mode.gov ? '' : 'Не верьте на слово: посмотрите удостоверение.' + (GOV ? ' Подтвердится — порядок другой: ' + GOV.source + '.' : '');
-				case 'force': return 'Силу и травмы Bodycam не видит: скажите сами, что сделали и почему. Есть травмы — вызовите медика.';
+				case 'medic': return medicAt() != null ? '' : 'Вызовите медика по рации.';
+				case 'bribe': return 'Не торгуйтесь — идёт запись.' + (bribeRow() ? ' Статью можно добавить.' : '');
+				case 'immune': if (isKin(q)) return 'Не спорьте — продолжайте процедуру.'; return st.mode.gov ? '' : 'Проверьте удостоверение.' + (GOV ? ' Подтвердится — порядок по ' + GOV.source + '.' : '');
+				case 'force': return 'Скажите сами, что сделали и почему. Есть травмы — вызовите медика.';
 				case 'lawyer':
-					if (role === 'detainee' && REFUSE.test(norm(q.text))) return 'Дождитесь «да»: отказ останется в записи.';
+					if (role === 'detainee' && REFUSE.test(norm(q.text))) return 'Дождитесь «да» — отказ нужен на записи.';
 					t = st.seen.lawyerCalled != null && st.seen.lawyerMeet == null && role !== 'lawyer' && (timerOf('lawyerWait') || timerOf('lawyerAnswer'));
 					if (t && clock > st.seen.lawyerCalled + t.minutes * 60) return 'Срок ожидания вышел.' + (lawyerLate() && !/^По /.test(draftAnswer(q)) ? ' ' + lawyerLate().ref + ': «' + cut(lawyerLate().text, 150) + '».' : '');
-					if (/вызываю\.$/.test(draftAnswer(q))) return 'Вызовите адвоката сейчас и скажите об этом вслух — останется в записи.';
+					if (/вызываю\.$/.test(draftAnswer(q))) return 'Вызовите адвоката сейчас.';
 					return st.seen.lawyerCalled == null && st.seen.lawyerMeet == null && role !== 'lawyer' && topicAt('rights') == null && !(st.mode.warrant && WAR.rules.noLawyer) ? rightsWhen() : '';
 				case 'time':
 					t = timerOf('detention');
 					var from = t && detFrom(t);
-					return t && from != null && clock > from + t.minutes * 60 + detentionPause(clock, from).sec ? 'Срок вышел: завершите оформление или отпустите.' : '';
+					return t && from != null && clock > from + t.minutes * 60 + detentionPause(clock, from).sec ? 'Срок вышел — завершите оформление или отпустите.' : '';
 			}
 			return '';
 		}
@@ -2047,12 +2263,12 @@
 		function summary() {
 			var view = stepsView(), pos = position(), rows = [];
 			if (st.startAt != null) rows.push({ k: 'Задержан', v: clockOf(st.startAt, true), tone: 'ok' });
-			stageList.forEach(function (g) {
+			stageList.forEach(function (g, gi) {
 				var topic = g.topics[0], status = stageStatus(g, view, pos);
 				var at = topic ? topicAt(topic) : null;
 				if (at == null) g.steps.forEach(function (i) { var s = st.steps[i]; if (s.done && s.at != null && (at == null || s.at < at)) at = s.at; });
 				var v = '—', tone = 'mute';
-				if (status === 'done') { v = at != null ? clockOf(at) : 'да'; tone = 'ok'; }
+				if (status === 'done') { v = lateStage(g) ? 'сделано, не услышано' : at != null ? clockOf(at) : 'да'; tone = 'ok'; }
 				else if (status === 'missed') { v = 'не прозвучало'; tone = 'bad'; }
 				else if (status === 'incomplete') { v = 'не закончено'; tone = 'warn'; }
 				else if (status === 'passed') { v = 'молча'; tone = ''; }
@@ -2060,7 +2276,7 @@
 					var dn = st.miranda.points.filter(function (p) { return p.done; }).length;
 					if (dn) { v = dn + ' из ' + st.miranda.points.length; tone = 'warn'; }
 				}
-				rows.push({ k: SUM_LABEL[topic] || g.title, v: v, tone: tone });
+				rows.push({ k: SUM_LABEL[topic] || g.title, v: v, tone: tone, id: gi, st: status, late: lateStage(g), ref: st.steps[stagePrimary(g)].ref, opt: g.steps.every(function (i) { return st.steps[i].optional; }) });
 			});
 			var S = st.seen;
 			if (st.mode.warrant) rows.push({ k: 'Ордер', tone: S.warrantRead != null ? 'ok' : '', v: S.warrantRead != null ? 'назван ' + clockOf(S.warrantRead) : 'задержание по ордеру' });
@@ -2077,9 +2293,9 @@
 					(st.seen.lawyerMeet != null ? ', прибыл ' + clockOf(st.seen.lawyerMeet) : '') });
 			}
 			if (st.fabula) {
-				var a = st.fabula.articles && st.fabula.articles[0];
+				var good = st.charges.filter(function (c) { return !c.missing; }), a = st.fabula.articles && st.fabula.articles[0];
 				rows.push({ k: 'Обстоятельства', wide: true, tone: '',
-					v: st.fabula.text + (a ? ' — ' + a.short + ' ст.' + a.num : '') });
+					v: st.fabula.text + (st.fabula.auto ? '' : good.length ? ' — ' + good.map(function (c) { return c.short + ' ст.' + c.num; }).join(', ') : a ? ' — ' + a.short + ' ст.' + a.num : '') });
 			}
 			var heard = st.hits.filter(function (h) { return h.status !== 'dropped'; });
 			if (heard.length) {
@@ -2102,7 +2318,8 @@
 			deliver: 'Доставка в участок', rights: 'Реализация прав: звонок, адвокат', search: 'Обыск', investigate: 'Следственные действия' };
 		var TC_EVENT = { warrantRead: 'Назван ордер', prosCalled: 'Вызван прокурор', prosAccepted: 'Прокурор принял вызов',
 			prosArrived: 'Прибыл прокурор', bossCalled: 'Уведомлено начальство', bossArrived: 'Прибыло начальство',
-			lawyerCalled: 'Вызван адвокат', lawyerMeet: 'Прибыл адвокат' };
+			lawyerCalled: 'Вызван адвокат', lawyerMeet: 'Прибыл адвокат',
+			mask: 'Снята маска', license: 'Изъята лицензия на оружие', level: 'Обновлён уровень розыска' };
 		function lineByN(n) {
 			for (var i = st.line.length - 1; i >= 0; i--) if (st.line[i].n === n) return st.line[i];
 			return null;
@@ -2132,7 +2349,7 @@
 			if (st.startAt != null) add('start', st.startAt, null, 'Начало задержания', 'stage', true);
 			var view = stepsView(), pos = position();
 			stageList.forEach(function (g) {
-				if (stageStatus(g, view, pos) !== 'done') return;
+				if (stageStatus(g, view, pos) !== 'done' || lateStage(g)) return;
 				var topic = g.topics[0], at = topic ? topicAt(topic) : null, manual = false;
 				if (at == null) g.steps.forEach(function (i) {
 					var s = st.steps[i];
@@ -2408,17 +2625,26 @@
 				hint: 'всё, что требует кодекс, прозвучало или отмечено', lines: [], text: '' };
 		}
 
-		// Отмена ошибочного нажатия: состояние до него целиком. Голос мог что-то
-		// отметить после нажатия — отмена снимет и это, но отменяют сразу, а не
-		// через пять минут.
+		// Отмена последней отметки. У каждой — сцена до неё и сразу после: снимается только разница, а то, что голос отметил
+		// позже, остаётся. До 27.12.2026 возвращался снимок «до» целиком: наручники, увиденные «Очевидцем» на пятой секунде,
+		// через три минуты уносили с собой все услышанные этапы, начало задержания и сроки.
 		var undo = [];
 		function snapshot() {
 			return JSON.stringify({
-				startAt: st.startAt, seen: st.seen,
-				steps: st.steps.map(function (s) { return { done: s.done, at: s.at, src: s.src, manual: s.manual, got: s.got }; }),
+				startAt: st.startAt, seen: st.seen, fabula: st.fabula || null, charges: st.charges,
+				steps: st.steps.map(function (s) { return { done: s.done, at: s.at, src: s.src, manual: s.manual, got: s.got, late: s.late }; }),
 				timers: st.timers.map(function (t) { return { startedAt: t.startedAt, stoppedAt: t.stoppedAt, cause: t.cause }; })
 			});
 		}
+
+		/** Перед отметкой: запомнить сцену. taught — [реплика, метка] у «Что это было?». */
+		function mark(taught) {
+			seal();
+			undo.push({ b: snapshot(), a: '', taught: taught });
+			if (undo.length > 40) undo.shift();
+		}
+		/** Отметка закончена, дальше сцену меняет уже не она. */
+		function seal() { var u = undo[undo.length - 1]; if (u && !u.a) u.a = snapshot(); }
 
 		/**
 		 * Клавиша этапа: «сделано то, что сейчас в „Сейчас“». Возвращает, что
@@ -2429,8 +2655,7 @@
 			if (at > clock) clock = at;
 			var n = nextAction();
 			if (n.kind === 'done') return null;
-			undo.push(snapshot());
-			if (undo.length > 40) undo.shift();
+			mark();
 			var src = 'клавиша этапа';
 			if (st.startAt == null) {
 				st.startAt = at;
@@ -2443,7 +2668,7 @@
 			}
 			var g = null;
 			stageList.forEach(function (x) { if (x.id === n.id && !stageDone(x) && !g) g = x; });
-			if (!g) return null;
+			if (!g) { undo.pop(); return null; }
 			g.steps.forEach(function (i) {
 				var s = st.steps[i];
 				g.topics.forEach(function (t) { if (s.got[t] == null) s.got[t] = at; });
@@ -2458,13 +2683,50 @@
 
 		function stageBack() {
 			if (!undo.length) return false;
-			var p = JSON.parse(undo.pop());
-			st.startAt = p.startAt; st.seen = p.seen;
-			p.steps.forEach(function (x, i) {
-				var s = st.steps[i];
-				s.done = x.done; s.at = x.at; s.src = x.src; s.manual = x.manual; s.got = x.got;
+			seal();
+			var u = undo.pop(), b = JSON.parse(u.b), a = JSON.parse(u.a);
+			function eq(x, y) { return JSON.stringify(x == null ? null : x) === JSON.stringify(y == null ? null : y); }
+			/** Поля, изменённые отметкой и с тех пор не тронутые, — как были. Возвращает, вернулось ли что-нибудь. */
+			function back(o, was, now) {
+				var hit = false;
+				Object.keys(Object.assign({}, was, now)).forEach(function (k) {
+					if (eq(was[k], now[k]) || !eq(o[k], now[k])) return;
+					hit = true;
+					if (was[k] == null) delete o[k]; else o[k] = was[k];
+				});
+				return hit;
+			}
+			if (u.taught) { var tl = lineOf(u.taught[0]); if (tl) tl.marks = tl.marks.filter(function (m) { return m.label !== u.taught[1]; }); }
+			back(st.seen, b.seen, a.seen);
+			st.steps.forEach(function (s, i) {
+				var x = b.steps[i], y = a.steps[i], lost = back(s.got, x.got, y.got);
+				back(s.late, x.late, y.late);
+				var own = !eq([x.done, x.at, x.src, x.manual], [y.done, y.at, y.src, y.manual]) && eq([s.done, s.at, s.src, s.manual], [y.done, y.at, y.src, y.manual]);
+				if (own) { s.done = x.done; s.at = x.at; s.src = x.src; s.manual = x.manual; }
+				// вторую половину пункта досказал голос, а первую только что сняли — пункт снова не закончен
+				else if (lost && s.done && !s.need.every(function (t) { return s.got[t] != null; })) { s.done = false; s.at = null; s.src = ''; s.manual = false; }
 			});
-			p.timers.forEach(function (x, i) { st.timers[i].startedAt = x.startedAt; st.timers[i].stoppedAt = x.stoppedAt; st.timers[i].cause = x.cause; });
+			if (!eq(b.startAt, a.startAt) && eq(st.startAt, a.startAt)) {
+				st.startAt = b.startAt;
+				// задержание начали и слова офицера: наручники сняты с учёта, а «вы задержаны» прозвучало
+				if (st.startAt == null) Object.keys(START_TOPICS).forEach(function (t) { var v = st.seen[t]; if (v != null && (st.startAt == null || v < st.startAt)) st.startAt = v; });
+			}
+			st.timers.forEach(function (t, i) {
+				var x = b.timers[i], y = a.timers[i], hit = false;
+				if (!eq(x.startedAt, y.startedAt) && eq(t.startedAt, y.startedAt)) { t.startedAt = x.startedAt; t.cause = x.cause; hit = true; }
+				if (!eq(x.stoppedAt, y.stoppedAt) && eq(t.stoppedAt, y.stoppedAt)) { t.stoppedAt = x.stoppedAt; hit = true; }
+				if (!hit) return;
+				// срок пускает и останавливает не одно событие: осталось другое — идёт от него
+				function first(ids, from) { var v = null; ids.forEach(function (e) { var w = st.seen[e]; if (w != null && w >= from && (v == null || w < v)) v = w; }); return v; }
+				if (t.startedAt == null) { t.startedAt = first(t.startsOn, -Infinity); t.stoppedAt = null; if (t.startedAt != null) t.cause = 'по словам'; }
+				if (t.startedAt != null && t.stoppedAt == null) t.stoppedAt = first(t.stopsOn, t.startedAt);
+			});
+			if (!eq(b.charges, a.charges) || !eq(b.fabula, a.fabula)) {
+				var clean = eq(st.charges, a.charges);
+				if (eq(st.fabula, a.fabula)) st.fabula = b.fabula;
+				st.charges = clean ? b.charges : st.charges.filter(function (c) { function me(z) { return z.num === c.num && z.short === c.short; } return !a.charges.some(me) || b.charges.some(me); });
+				if (!clean) syncCharges(clock);
+			}
 			trace(clock, 'последнее нажатие отменено', 'warn');
 			return true;
 		}
@@ -2562,11 +2824,10 @@
 				detainedAt: st.startAt != null ? clockOf(st.startAt, true) : '',
 				summary: summary(),
 				fabula: st.fabula ? st.fabula.text : '',
-				fabulaAt: st.fabula ? mmss(st.fabula.at) : '',
 				source: st.proc.source || '',
 				steps: stepsView().map(function (s) {
 					return { id: s.id, title: s.title, done: s.done, status: s.status,
-						at: s.done ? mmss(s.at) : '' };
+						at: s.done && s.at != null ? mmss(s.at) : '' };
 				}),
 				stages: stagesView(),
 				missed: missed().map(function (s) {
@@ -2679,6 +2940,10 @@
 			// о них не знает (ИИ отвечал «Да, обыск проводился» — стенд 07.11.2026)
 			// без «зафиксировано» и «Bodycam»: модель повторяла слова справки в ответе вслух
 			L.push('Обыск, изъятие, применение силы и другие действия вне этого списка не отмечаются — о них отвечай «не отмечено».');
+			if (st.seen.megaphone != null) L.push('Офицер обращался через мегафон в ' + clockOf(st.seen.megaphone) + ' (что сказал — не записано).');
+			if (st.seen.mask != null) L.push('Маска с задержанного снята в ' + clockOf(st.seen.mask) + '.');
+			if (st.seen.license != null) L.push('Лицензия на оружие у задержанного изъята в ' + clockOf(st.seen.license) + '.');
+			if (st.seen.level != null) L.push('Уровень розыска задержанного обновлён в ' + clockOf(st.seen.level) + '.');
 			if (st.fabula) {
 				L.push('Основание, объявленное офицером: ' + st.fabula.text + '.');
 				// статья — только названная офицером номером: догадка поиска по
@@ -2830,6 +3095,14 @@
 		// начинается в разные моменты. Реплики и вопросы сюда не входят: текст
 		// чужой речи с ПК не уходит (решение автора 13.11.2026).
 		var duoSeenKeys = {};
+		// Откуда отметка — словами программы. Услышанная фраза сюда не попадает: до 27.12.2026 src шага и причина срока были
+		// дословной репликой офицера, и она уходила напарнику, хотя обещано «без реплик».
+		var DUO_SRC = /^(?:клавиша этапа|отмечено вручную|отмечено после записи|отмечено|голос прокурора|голос адвоката|права зачитаны полностью|права зачитаны своими словами|по словам|с экрана игры: [а-яёA-Z -]{3,40}(?:: \d)?)$/;
+		function duoSrc(s) {
+			s = String(s || '');
+			var mate = /^напарник(?:: |$)/.test(s), t = s.replace(/^напарник(?:: )?/, '');
+			return !s ? '' : (mate ? 'напарник: ' : '') + (DUO_SRC.test(t) ? t : 'по словам');
+		}
 		function duoFacts() {
 			var w = st.wall0;
 			if (w == null) return null;
@@ -2837,12 +3110,12 @@
 			var f = { start: T(st.startAt), mode: { gov: !!st.mode.gov, warrant: !!st.mode.warrant } };
 			st.steps.forEach(function (x) {
 				var g = {};
-				Object.keys(x.got).sort().forEach(function (k) { g[k] = T(x.got[k]); });
-				f['s:' + x.key] = { done: !!x.done, at: T(x.at), manual: !!x.manual, src: x.src || '', got: g };
+				Object.keys(x.got).sort().forEach(function (k) { if (!x.late[k]) g[k] = T(x.got[k]); });
+				f['s:' + x.key] = { done: !!x.done, at: T(x.at), manual: !!x.manual, src: duoSrc(x.src), got: g };
 			});
 			Object.keys(st.seen).forEach(function (k) { duoSeenKeys[k] = 1; });
 			Object.keys(duoSeenKeys).sort().forEach(function (k) { f['e:' + k] = T(st.seen[k]); });
-			st.timers.forEach(function (t, i) { f['t:' + i] = { a: T(t.startedAt), b: T(t.stoppedAt), c: t.cause || '' }; });
+			st.timers.forEach(function (t, i) { f['t:' + i] = { a: T(t.startedAt), b: T(t.stoppedAt), c: duoSrc(t.cause) }; });
 			st.miranda.points.forEach(function (x, i) { f['m:' + i] = { done: !!x.done, at: T(x.at) }; });
 			return f;
 		}
@@ -2856,8 +3129,7 @@
 			// последний отмеченный этап, кто бы его ни отметил, а не откатывает
 			// сцену к своему нажатию вместе со всем, что напарник сделал после
 			if (Object.keys(fields).some(function (k) { return k === 'start' || k.slice(0, 2) === 's:'; })) {
-				undo.push(snapshot());
-				if (undo.length > 40) undo.shift();
+				mark();
 			}
 			Object.keys(fields).forEach(function (name) {
 				var v = fields[name];
@@ -2872,7 +3144,7 @@
 						x.src = v.done ? (/^напарник/.test(v.src || '') ? v.src : 'напарник: ' + (v.src || 'отмечено')) : '';
 						var g = {};
 						Object.keys(v.got || {}).forEach(function (t) { if (v.got[t] != null) g[t] = S(v.got[t]); });
-						x.got = g;
+						x.got = g; x.late = {};
 						if (x.at != null && x.at > clock) clock = x.at;
 					});
 				} else if (kind === 'e:') {
@@ -2892,9 +3164,10 @@
 
 		function reset() {
 			st.fabula = null; st.startAt = null; st.seen = {}; st.voices = {}; st.wall0 = null; undo = []; duoSeenKeys = {};
-			st.steps.forEach(function (s) { s.done = false; s.at = null; s.src = ''; s.manual = false; s.got = {}; });
+			st.steps.forEach(function (s) { s.done = false; s.at = null; s.src = ''; s.manual = false; s.got = {}; s.late = {}; });
 			st.timers.forEach(function (t) { t.startedAt = null; t.stoppedAt = null; t.cause = ''; });
 			st.miranda.points.forEach(function (p) { p.done = false; p.at = null; });
+			st.charges = []; pend = []; lastCharge = null; gistAt = null;
 			st.hits = []; st.questions = []; st.trace = []; st.line = []; st.pins = [];
 			seenText = ''; gistSaid = {}; hitSeq = 0; clock = 0; lastOfficerAt = null; lastOfficerSaid = null;
 			// новая сцена — новый задержанный: режимы прошлой не переносятся
@@ -2981,6 +3254,11 @@
 			missed: missed,
 			timers: timersAt,
 			markManual: markManual,
+			markLate: markLate,
+			teach: teach, teachArticle: teachArticle, teachable: teachable, setPhrases: setPhrases, TEACH_NAME: TEACH_NAME,
+			gameEvent: gameEvent,
+			gameWanted: gameWanted,
+			dropCharge: dropCharge,
 			summary: summary,
 			timecodes: timecodes,
 			pin: pin,

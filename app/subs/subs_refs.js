@@ -130,7 +130,7 @@
     if (!/кодекс/.test(t) || /^приложени/.test(t)) return '';
     return /процессуальн/.test(t) ? 'pk' : /уголовн/.test(t) ? 'uk' : /административн/.test(t) ? 'ak' : /дорожн/.test(t) ? 'dk' : '';
   }
-  var api = { make: make, kindOf: kindOf };
+  var api = { make: make, kindOf: kindOf, word: word };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SubsRefs = api;
 })(typeof window !== 'undefined' ? window : this);
