@@ -50,7 +50,7 @@ const SM = process.env.PROTOCOL_NO_MEANING ? null : require(path.join(__dirname,
 require(path.join(__dirname, '..', 'ai_engine.js'));
 const ProtocolAI = global.window.ProtocolAI;
 
-const { SITS, FRESH, clean } = require('./sits19.js');   // ситуации и чистка названий — общие с tools/base_check.js
+const { SITS, FRESH, NEARLAW, clean } = require('./sits19.js');   // ситуации и чистка названий — общие с tools/base_check.js
 
 // Без смысла — пороги до 19.12.2026 (так ищет окно, пока модель не загружена, и без файла)
 const MIN = SM ? { A: { r8: 0.97, r30: 0.98 }, B: { r8: 0.89, r30: 0.94 }, F1: { r8: 0.82, r30: 0.96 }, F2: { r8: 0.78, r30: 0.88 } }
@@ -110,5 +110,33 @@ for (const set of SETS) {
   if (r8 < MIN[set].r8 || r30 < MIN[set].r30) { ok = false; console.log(`    ПРОВАЛ: ниже порога ${MIN[set].r8 * 100}% / ${MIN[set].r30 * 100}%`); }
   if (V) Object.keys(missBy[set]).sort((a, b) => missBy[set][b].length - missBy[set][a].length).forEach((q) => console.log('      ' + String(missBy[set][q].length).padStart(2) + '  ' + q));
 }
+// «Почти словами закона»: строку поиска читает человек, поэтому считаются первое место и тройка
+const near = [[0, 0, 0], [0, 0, 0]], NEAR_MIN = SM ? [[0.68, 0.88], [0.62, 0.83]] : [[0.61, 0.83], [0.56, 0.78]];
+for (const sv of servers) {
+  const laws = JSON.parse(fs.readFileSync(path.join(DATA, sv + '.json'), 'utf8')), codes = {};
+  const ukId = Object.keys(laws).find((k) => String(laws[k].short || '').toUpperCase() === 'УК');
+  if (!ukId) continue;
+  Object.keys(laws).forEach((k) => { codes['law:' + k] = laws[k]; });
+  Object.keys(rules).forEach((k) => { codes['rules:' + k] = rules[k]; });
+  const idx = new ProtocolAI.ServerIndex(sv, codes), arts = [];
+  laws[ukId].parts.forEach((p) => p.chapters.forEach((c) => c.articles.forEach((a) => arts.push({ num: String(a.num), t: clean(a.title) }))));
+  NEARLAW.forEach((s) => {
+    const want = arts.filter((a) => s[2].test(a.t) && !(s[3] && s[3].test(a.t))).map((a) => a.num);
+    if (want.length) [0, 1].forEach((k) => {
+      const at = idx.searchBalanced(s[k], 8, 2).findIndex((h) => (h.doc.code_short || '').toUpperCase() === 'УК' && want.includes(String(h.doc.num)));
+      near[k][0]++; if (at === 0) near[k][1]++; if (at >= 0 && at < 3) near[k][2]++;
+    });
+  });
+}
+near.forEach((x, k) => {
+  const r1 = x[1] / x[0], r3 = x[2] / x[0], bad = r1 < NEAR_MIN[k][0] || r3 < NEAR_MIN[k][1];
+  console.log(`  почти словами закона ${k + 1}  ${x[0]} пар   первой ${Math.round(r1 * 100)}%   в тройке ${Math.round(r3 * 100)}%` + (bad ? '   ПРОВАЛ: ниже порога' : ''));
+  if (bad) ok = false;
+});
+// Кто нападает, а кто жертва: у «напал сотрудник» слов о насилии к власти быть не должно
+[['сотрудник напал на гражданина', 0], ['напал на гражданина сотрудник', 0], ['нападение на сотрудника полиции', 1]].forEach(([q, want]) => {
+  const has = ProtocolAI.expandTerms(q)[ProtocolAI.stem('представителя')] >= 0.9;
+  if (has !== !!want) { ok = false; console.log('  ПРОВАЛ: «' + q + '» — ' + (want ? 'не понято как насилие к сотруднику' : 'сотрудник принят за жертву')); }
+});
 console.log(ok ? 'OK: поиск на всех серверах не хуже замера.' : 'ПРОВАЛ: поиск на всех серверах откатился.');
 process.exit(ok ? 0 : 1);

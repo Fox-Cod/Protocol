@@ -70,7 +70,7 @@
 		return m ? +m[1] : 0
 	}
 	// Наказание одной части: срок, штраф, залог
-	var RE_TERM = /(?:(до)\s+)?(\d+(?:[.,]\d+)?)\s*(год|года|лет|месяц[а-яё]*|мес(?![а-яё])\.?)/i
+	var RE_TERM = /(?:(до)\s+)?(?<![\d.,])(\d+(?:[.,]\d+)?)\s*(год|года|лет|месяц[а-яё]*|мес(?![а-яё])\.?)/i
 	var RE_MONEY = /\$\s?(\d[\d.,\s]*\d|\d)|(\d[\d.,\s]*\d|\d)\s?(?:\$|долл)/g
 	function punish(text) {
 		var t = String(text || '').replace(/\s+/g, ' ')
@@ -79,7 +79,8 @@
 		var m = RE_TERM.exec(t)
 		if (m && (jail || !/штраф/i.test(t.slice(0, m.index + 1)))) {
 			var v = num(m[2]), months = /^мес/i.test(m[3])
-			if (v != null) out.term = { y: months ? v / 10 : v, unit: months ? 'm' : 'y', upTo: !!m[1] }
+			if (v != null && v < 1900) out.term = {   // «16.05.2026 года» — дата, а не срок (Денвер, УК 19.2)
+				 y: months ? v / 10 : v, unit: months ? 'm' : 'y', upTo: !!m[1] }
 		}
 		var fi = t.search(/штраф/i)
 		if (fi !== -1) {

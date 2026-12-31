@@ -30,6 +30,8 @@ function listFiles(dir, base, out) {
 	return out;
 }
 
+const HELPER = /^resources[\\/]mouse[\\/][^\\/]+\.exe$/i;
+
 function cacheKey(app, version) {
 	const h = crypto.createHash('sha256');
 	h.update(fs.readFileSync(path.join(app, 'resources', 'app.asar')));
@@ -80,8 +82,10 @@ async function build(opts) {
 		// запуск будет распаковкой заново. Не пускаем такую сборку вовсе.
 		const bad = files.filter((f) => !/^[\x20-\x7e]+$/.test(f));
 		if (bad.length) throw new Error('имена файлов сборки должны быть латиницей: ' + bad.join(', '));
+		// Помощники (мышь, рация, «Очевидец») — не обязательны для запуска: антивирус может унести их в карантин. Числились
+		// обязательными — обёртка считала распаковку неполной, и Protocol не запускался вовсе (31.12.2026, жалоба автора на Bitdefender)
 		// extraList — только для проверки: файл, которого нет в архиве, = «распаковалось не всё»
-		fs.writeFileSync(path.join(work, '.files'), files.concat(opts.extraList || []).join('\r\n') + '\r\n');
+		fs.writeFileSync(path.join(work, '.files'), files.filter((f) => !HELPER.test(f)).concat(opts.extraList || []).join('\r\n') + '\r\n');
 		// те же настройки, что у electron-builder для portable (compute7zCompressArgs, «normal»)
 		const z = ['a', '-bd', '-mx=' + (opts.level || 9), '-mtc=off', '-mtm=off', '-mta=off', arch];
 		execFileSync(za, z.concat(['.' + path.sep + '*']), { cwd: app, stdio: 'ignore' });

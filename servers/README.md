@@ -43,7 +43,7 @@ wrangler secret put APP_SECRET         # длинный случайный па�
 wrangler deploy
 ```
 
-`wrangler deploy` напишет адрес вида `https://protocol-ai.<ваш-аккаунт>.workers.dev`.
+`wrangler deploy` напишет адрес вида `https://my-ai.<ваш-аккаунт>.workers.dev`.
 Дальше — в приложение:
 
 1. Скопируйте `app/ai_config.example.js` в `app/ai_config.js`.

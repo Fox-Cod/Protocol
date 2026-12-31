@@ -19,6 +19,12 @@ const kinds = (a) => a.map((x) => x.k).join();
   ok(kinds(c.view(rd, T0 + 600000)) === 'read', 'права держатся, пока этап не отмечен');
   ok(c.view(base(), T0 + 601000).length === 0, 'этап отметили — текст ушёл');
 }
+{ const c = SC.cue(), q = { quiet: true, eyes: { id: T0 + 900, text: 'обыск' }, questions: [{ id: 'q', text: 'Кто вы?', answer: 'Офицер.' }], next: { id: 'mir', title: 'Права', lines: ['Вы имеете право хранить молчание'] }, timers: [{ id: 'call', left: 20, minutes: 5 }] };
+  ok(c.view(base(Object.assign({ starting: true }, q)), T0).length === 0 && c.view(base(q), T0 + 1000).length === 0 && SC.dot(base(q)) === 'rec', 'подсказки поверх игры выключены — пусто, точка записи остаётся');
+  ok(kinds(c.view(base(Object.assign({}, q, { fault: 'микрофон закрыт' })), T0 + 2000)) === 'bad', '«не слышит» — всё равно видно');
+  ok(kinds(c.view(base(Object.assign({}, q, { quiet: false })), T0 + 3000)) === 'info,time,ask,read', 'включили посреди записи — снова всё');
+  c.view(base(q), T0 + 4000); ok(c.view(base(Object.assign({}, q, { running: false })), T0 + 5000).length === 0, 'и после «Стоп» — ничего');
+}
 { const c = SC.cue(); c.view(base(), T0); const at = (ms, back) => c.view(base({ eyes: { id: T0 + 1000, text: 'наручники надеты', back } }), T0 + ms);
   ok(at(1500, 'Alt+Shift+E').map((x) => x.t + '|' + x.s).join() === 'Отмечено: наручники надеты|ошибка — Alt+Shift+E' && at(1500, '')[0].s === '' && !at(6500, '').length, '«Очевидец» отметил — на 5 секунд и чем снять');
 }

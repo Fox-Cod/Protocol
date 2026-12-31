@@ -1,5 +1,5 @@
 /**
- * Знакомство с Bodycam за три шага: пример сцены, проверка звука, чем отмечать молчаливое (27.12.2026).
+ * Знакомство с Bodycam: пример сцены, проверка звука, чем отмечать молчаливое (27.12.2026), что после «Стоп» (28.12.2026).
  *   npm run test:guide   (настоящий main.js, невидимый рабочий стол; реплики подложены, микрофон не открывается; SHOT=<папка>)
  */
 'use strict';
@@ -46,7 +46,7 @@ app.whenReady().then(async () => { try {
   await click('.bcg button', 'Ещё раз'); ok((await ui("document.querySelectorAll('.bcgl > div').length")) < 2, '«Ещё раз» — сначала');
   ok(await click('.bcg button', 'Подробно') && await has('.bci') && !(await has('.bcg')), '«Подробно» — полный текст');
   await click('.bci button', 'Закрыть'); ok(await has('.bcg') && await ui("localStorage.getItem('lumenBodycamIntro')") === null, 'закрыли — снова знакомство; согласия ещё нет');
-  await esc(); ok(!(await has('.bcg')) && await ui("localStorage.getItem('lumenBodycamIntro')") === null, 'Escape закрывает знакомство');
+  await esc(); ok(await until(async () => !(await has('.bcg')), 3000) && await ui("localStorage.getItem('lumenBodycamIntro')") === null, 'Escape закрывает знакомство');
   await click('.cxstart', ''); ok(await has('.bcg') && !starts.length, 'запись без согласия не начинается — опять знакомство');
   await click('.bcg .modalft button', 'Понятно, дальше'); ok(await ui("localStorage.getItem('lumenBodycamIntro')") === '1' && /Слышно ли/.test(await T('.bcg h3')) && !starts.length, 'шаг 2; микрофон сам не включился');
   await okFit('шаг 2');
@@ -59,7 +59,13 @@ app.whenReady().then(async () => { try {
   ok(/Ник сохранён/.test(await T('.bcg .bxsetnote')), 'ник принят'); await okFit('шаг 3'); await shot('3');
   if (await click('.bcg button', 'Назначить')) ok(/прямо в игре/.test(await T('.bcg .bxsetnote')), 'клавиша назначена здесь же'); else ok(/прямо в игре/.test(await T('.bcg .bxsetnote')), 'клавиша уже есть');
   await click('.bcg .modalft button', 'Назад'); ok(/Слышно ли/.test(await T('.bcg h3')), '«Назад»'); await click('.bcg .modalft button', 'Дальше');
-  await click('.bcg .modalft button', 'Готово'); ok(!(await has('.bcg')) && await has('.cxready'), '«Готово» — обычная вкладка');
+  ok(!(await click('.bcg .modalft button', 'Готово')) && await click('.bcg .modalft button', 'Дальше') && /После «Стоп»/.test(await T('.bcg h3')) && (await ui("document.querySelectorAll('.bcgn i.on').length")) === 4, 'шаг 4 — что после записи');
+  ok(/Наручники.*Удостоверение.*Обыск.*Основание.*Права/.test(await T('.bcgvr button')) && /Показать запись.*Обрезать.*Тайм-коды/.test(await T('.bcgw b')) && /OBS/.test(await T('.bcg .bxsetnote')), 'окно с отметками и три кнопки', await T('.bcgvr button'));
+  await okFit('шаг 4');
+  ok(await until(async () => /Удостоверение/.test(await T('.bcgvr .on')), 4000), 'запись идёт сама');
+  await click('.bcgvr button', '0:20'); ok(/^0:20Основание.*УК 10\.5 — /.test(await T('.bcgvr .on')) && /угон/.test(await T('.bcgvs p')) && /^0:20 /.test(await T('.bcgvs small')), 'щелчок по отметке — это место и статья', await T('.bcgvr .on'));
+  await wait(2300); ok(/Основание/.test(await T('.bcgvr .on')), 'после щелчка сама не убегает'); await okFit('статья раскрыта'); await shot('5');
+  await click('.bcg .modalft button', 'Готово'); ok(await until(async () => !(await has('.bcg')) && await has('.cxready'), 3000), '«Готово» — обычная вкладка');
   await click('.navitem', 'Избранное'); await click('.navitem', 'Bodycam'); await wait(400); ok(!(await has('.bcg')), 'второй раз само не открывается'); await shot('4-tab');
   await ui("document.querySelector('.bcgq').click();1"); await wait(300);
   ok(await ui("(function(){var q=document.querySelector('.bcgq').getBoundingClientRect(),h=document.querySelector('.bxhowlink:not(.bcgq):not(.subsb)').getBoundingClientRect();return q.left>=h.right-1&&Math.abs((q.top+q.bottom)/2-(h.top+h.bottom)/2)<2&&q.width>=20})()"), '«?» — справа от «Как это работает», на одной линии');

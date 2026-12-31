@@ -3,12 +3,13 @@
 <head>
 <meta charset="UTF-8"/>
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https:; form-action 'none'; base-uri 'none'; frame-src 'none'; object-src 'none'" />
+<link rel="stylesheet" href="fonts/ui.css" />
 <style>
   *{margin:0;padding:0;box-sizing:border-box}
   /* цвета всплывающих панелей — как у окон главного приложения (тёмная тема lumen.html:
      --surface/--card на --app-bg, --line, --accent, --ink*) — 11.12.2026, просьба пользователя */
   :root{--pop:#16161f;--pop2:#1d1d28;--pline:rgba(255,255,255,.09);--pchip:rgba(255,255,255,.07);--acc:#7c74ff;--acc-soft:rgba(124,116,255,.18);--acc-ink:#bcb7ff;--ink:#f2f0f8;--ink2:#cbc9d8;--muted:#918fa4}
-  html,body{height:100%;overflow:hidden;font-family:'Inter',system-ui,-apple-system,'Segoe UI',sans-serif;background:transparent}
+  html,body{height:100%;overflow:hidden;font-family:Manrope,system-ui,-apple-system,'Segoe UI',sans-serif;background:transparent}
   #card{height:100%;display:flex;flex-direction:column;border:1px solid rgba(124,116,255,.45);border-radius:13px;box-shadow:0 8px 28px rgba(0,0,0,.45);position:relative;transition:border-color .2s,box-shadow .2s}
   /* «Фокус игры»: рамка уходит, внизу — синяя чёрточка (focus_mark.js) */
   #card.nofocus{border-color:transparent} #card.nofocus #bg{inset:-1px}

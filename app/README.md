@@ -60,12 +60,11 @@ npm run dist       # собрать dist/Protocol.exe (portable, один фай
 | `law_loader.js` | загрузка законов: скачанная база из профиля, иначе встроенная `data/` |
 | `windows/ai-overlay.html` | быстрый ИИ поверх игры (Alt+Q) |
 | `windows/selector.html`, `windows/selector_views.js`, `ui/selector_look.js`, `system/selector.js` | Селектор поверх игры: окно, шесть видов, действия и оформление, поведение |
-| `mouse/`, `system/mouse_hold.js`, `system/ptt.js` | помощники на C#: колёсико мыши для Селектора (`protocol_mouse.cs`) и рация, макросы, отпускание клавиши (`protocol_ptt.cs`). `.exe` собираются сами компилятором .NET Framework, который есть в Windows (`tools/build-mouse.js`) |
+| `mouse/`, `system/mouse_hold.js`, `system/ptt.js` | помощники на C#: колёсико мыши и отпускание клавиши для Селектора (`protocol_mouse.cs`); `ptt.js` — подсказка о рации для Voice, клавиш не нажимает. `.exe` собираются сами компилятором .NET Framework, который есть в Windows (`tools/build-mouse.js`) |
 | `mouse/protocol_eyes.cs`, `system/game_eyes.js`, `bodycam/game_events.js` | «Очевидец» в Bodycam: чат и уведомления игры читает распознавание текста Windows на этом ПК, только во время записи и если включён |
 | `windows/selector_pad.js`, `windows/selector_notes.js` | ввод имени и статика прямо в Селекторе (Tab) и «Мои заметки» |
 | `system/net_gate.js` | «Полная приватность»: ни одного соединения наружу |
 | `system/soft_show.js` | окна поверх игры появляются без мигания |
-| `system/macro.js`, `system/clip_keep.js` | макросы: строки в чат игры; буфер обмена возвращается как был |
 | `windows/scene-overlay.html`, `windows/scene-cue.html`, `ui/scene_cue.js` | Bodycam поверх игры: окно (по настройке) и строка-подсказка |
 | `bodycam/voice_brain.js`, `bodycam/voice_procedure.js` | разбор сцены задержания: этапы, права, сроки, вопросы адвоката — по процессуальному кодексу сервера |
 | `bodycam/voice_speech.js`, `bodycam/voice_others.js`, `bodycam/voice_model.js`, `bodycam/voice_meaning.js` | речь своими словами: правила, чужие реплики, обученная модель, близость по смыслу |
@@ -148,7 +147,6 @@ npm run test:data        # свежесть наборов базы
 npm run test:portable    # обёртка Protocol.exe и кэш распаковки
 npm run test:selector    # Селектор (Electron); test:selviews — шесть видов, test:selset — настройки
 npm run test:mouse       # помощник колёсика мыши
-npm run test:macro       # макросы в чат
 npm run test:lawtext     # закон ↔ текст; test:lawedits — раздел «Мои правки» (Electron)
 npm run test:wipe        # копия данных и оба сброса (Electron)
 npm run test:privacy     # «Полная приватность» и выключатели сети (Electron)

@@ -7,6 +7,7 @@
 //   M<TAB>x<TAB>y                 где курсор — только пока колёсико зажато или Селектор на экране, не чаще раза в 15 мс
 //   C<TAB>x<TAB>y                 щелчок левой кнопкой (отпущена) — только пока Селектор на экране
 //   B                             правая кнопка нажата — тоже (отмена)
+//   K<TAB>1 | 0                   клавишу Селектора отпустили | к вопросу она уже была отпущена
 //   H<TAB>раз                     курсор двигался, а перехват молчал: поставлен заново (раз — сколько подряд)
 // В «D» четыре поля: процесс и заголовок окна впереди, процесс и заголовок окна под курсором (24.12.2026).
 // Команды Protocol — строками в stdin (24.12.2026: в игре щелчок по Селектору был ещё и ударом):
@@ -15,13 +16,17 @@
 //                                 каждую секунду; замолчал дольше чем на 2,5 с — помощник сам перестаёт
 //   S                             Селектор закрыт: мышь снова вся у игры
 //   P<TAB>x<TAB>y                 поставить курсор (середина круга), физические точки экрана
+//   K<TAB>клавиша                 Селектор открыли этой клавишей (код Windows): сказать, когда её отпустят; 0 — больше не нужно
 //   F<TAB>окно                    вывести окно Селектора вперёд. Ответ: F<TAB>1 — впереди, F<TAB>0 — не вышло
 // Зачем F: игра читает мышь мимо перехвата (raw input), и забранный щелчок всё равно был ударом. Raw input Windows шлёт только
 // программе, которая впереди, — значит, на время Селектора впереди должен быть он. Передний план Windows даёт тому, кто получил
 // последнее нажатие, поэтому (приём Chromium, foreground_helper.cc) помощник занимает F22, сам её нажимает — один раз, если Electron
 // не справился, — и, получив своё же нажатие, выводит окно. Других нажатий он не шлёт.
-// Клавиатуру не видит. Без Селектора на экране нажатия не глотает: игра получает мышь как раньше. Остальное движение мыши,
+// Клавиатуру не слушает: по K спрашивает у Windows про одну названную клавишу, зажата ли она. Без Селектора на экране нажатия не глотает: игра получает мышь как раньше. Остальное движение мыши,
 // другие щелчки и колесо прокрутки не передаются никуда. Закрылся Protocol (stdin кончился) — помощник выходит.
+//
+// Запущен со словом front (31.12.2026) — другая работа: мышь не слушает вовсе, а говорит, чьё окно впереди, когда оно меняется:
+//   W<TAB>процесс<TAB>заголовок   по нему Protocol занимает клавишу Селектора только в игре, а в других программах отдаёт
 //
 // Собирается компилятором C# из .NET Framework, который есть в каждой Windows 10/11: node tools/build-mouse.js.
 using System;
@@ -40,6 +45,7 @@ static class ProtocolMouse
     [DllImport("user32.dll")] static extern bool UnhookWindowsHookEx(IntPtr hook);
     [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr hook, int nCode, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] static extern int GetMessage(out MSG msg, IntPtr hwnd, uint min, uint max);
+    [DllImport("user32.dll")] static extern IntPtr DispatchMessage(ref MSG msg);
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr hwnd, StringBuilder text, int max);
@@ -181,6 +187,21 @@ static class ProtocolMouse
         hook = h; installs++; renewedAt = Environment.TickCount;
         return true;
     }
+    // ── клавиша Селектора: ждём, когда отпустят (31.12.2026; раньше это делал помощник рации) ──
+    const uint WM_APP_KEY = 0x8002;
+    static int upVk;
+    static UIntPtr upTimer;
+    static bool IsDown(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
+    static void KeyAsk(int vk)
+    {
+        if (upTimer != UIntPtr.Zero) { KillTimer(IntPtr.Zero, upTimer); upTimer = UIntPtr.Zero; }
+        upVk = 0;
+        if (vk < 8 || vk > 254) return;   // кнопки мыши и мусор — нет
+        if (!IsDown(vk)) { Say("K\t0"); return; }
+        upVk = vk; upTimer = SetTimer(IntPtr.Zero, UIntPtr.Zero, 15, IntPtr.Zero);
+    }
+    static void KeyStep() { if (upVk != 0 && !IsDown(upVk)) { KeyAsk(0); Say("K\t1"); } }
+
     static void Health()
     {
         POINT p; bool ok = GetCursorPos(out p);
@@ -224,6 +245,31 @@ static class ProtocolMouse
         return Clean(proc) + "\t" + Clean(title);
     }
 
+    // ── front: чьё окно впереди ──
+    delegate void WinEventProc(IntPtr hook, uint ev, IntPtr hwnd, int obj, int child, uint thread, uint time);
+    [DllImport("user32.dll")] static extern IntPtr SetWinEventHook(uint min, uint max, IntPtr mod, WinEventProc fn, uint pid, uint thread, uint flags);
+    static readonly WinEventProc FrontProc = delegate { TellFront(); };   // держим ссылку, как у перехвата
+    static string frontWas;
+    static void TellFront()
+    {
+        string s = Whose(GetForegroundWindow());
+        if (s == frontWas) return;
+        frontWas = s; Say("W\t" + s);
+    }
+    static int FrontMain()
+    {
+        MSG msg;
+        Thread c = new Thread(delegate() { try { while (Console.In.ReadLine() != null) { } } catch (Exception) { } Environment.Exit(0); });
+        c.IsBackground = true; c.Start();
+        Thread w = new Thread(Writer); w.IsBackground = true; w.Start();
+        Say("R");
+        SetWinEventHook(3, 3, IntPtr.Zero, FrontProc, 0, 0, 0);          // EVENT_SYSTEM_FOREGROUND: Windows сама скажет о смене окна
+        SetTimer(IntPtr.Zero, UIntPtr.Zero, 700, IntPtr.Zero);           // и на случай, если не сказала или у окна сменился заголовок
+        TellFront();
+        while (GetMessage(out msg, IntPtr.Zero, 0, 0) > 0) if (msg.message == WM_TIMER) TellFront(); else DispatchMessage(ref msg);
+        return 0;
+    }
+
     static void Writer()
     {
         Stream raw = Console.OpenStandardOutput();
@@ -258,6 +304,7 @@ static class ProtocolMouse
                 if (f[0] == "G") { guardAt = Environment.TickCount; guard = true; }
                 else if (f[0] == "I") Say("I\t" + seen + "\t" + installs);
                 else if (f[0] == "S") { guard = false; PostThreadMessage(mainThread, WM_APP_FRONT, IntPtr.Zero, IntPtr.Zero); }
+                else if (f[0] == "K" && f.Length > 1 && int.TryParse(f[1], out x)) PostThreadMessage(mainThread, WM_APP_KEY, (IntPtr)x, IntPtr.Zero);
                 else if (f[0] == "F" && f.Length > 1 && int.TryParse(f[1], out x)) PostThreadMessage(mainThread, WM_APP_FRONT, (IntPtr)x, IntPtr.Zero);
                 else if (f[0] == "P" && f.Length > 2 && int.TryParse(f[1], out x) && int.TryParse(f[2], out y)) SetCursorPos(x, y);
             }
@@ -266,8 +313,9 @@ static class ProtocolMouse
         Environment.Exit(0);
     }
 
-    static int Main()
+    static int Main(string[] args)
     {
+        if (args.Length > 0 && args[0] == "front") return FrontMain();
         // точки — физические, как и у перехвата: иначе при масштабе экрана курсор встал бы не туда
         try { if (!SetProcessDpiAwarenessContext((IntPtr)(-4))) SetProcessDPIAware(); } catch (Exception) { try { SetProcessDPIAware(); } catch (Exception) { } }
         // выше обычного: через перехват идёт каждое движение мыши, и под нагрузкой игры Windows иначе снимает его за опоздание
@@ -288,6 +336,8 @@ static class ProtocolMouse
         while (GetMessage(out msg, IntPtr.Zero, 0, 0) > 0)   // перехват работает, пока у потока есть очередь сообщений
         {
             if (msg.message == WM_APP_FRONT) Front(msg.wParam);
+            else if (msg.message == WM_APP_KEY) KeyAsk((int)msg.wParam);
+            else if (msg.message == WM_TIMER && upTimer != UIntPtr.Zero && msg.wParam == (IntPtr)(long)upTimer.ToUInt64()) KeyStep();
             else if (msg.message == WM_TIMER && msg.wParam == (IntPtr)(long)health.ToUInt64()) Health();
             else if (msg.message == WM_TIMER && msg.wParam == (IntPtr)(long)timer.ToUInt64()) FrontStep();
             else if (msg.message == WM_HOTKEY && target != IntPtr.Zero) SetForegroundWindow(target);

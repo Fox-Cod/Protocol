@@ -60,11 +60,12 @@ const FAKE_NSI = [
 			{ stdio: 'ignore', env: Object.assign({}, process.env, nsis.env || {}) });
 		fs.writeFileSync(path.join(app, 'resources', 'app.asar'), 'asar');
 		fs.writeFileSync(path.join(app, 'locales', 'ru.pak'), 'ru');
+		fs.mkdirSync(path.join(app, 'resources', 'mouse')); fs.writeFileSync(path.join(app, 'resources', 'mouse', 'protocol_mouse.exe'), 'помощник');
 		fs.writeFileSync(path.join(app, 'bulk.bin'), crypto.randomBytes(24 * 1048576));   // чтобы распаковка шла заметное время
 
 		const KEY = '1.0.0-0123456789';
 		const r = await build({ app, out: exe, key: KEY, version: '1.0.0', level: 1, quiet: true });
-		ok(fs.existsSync(exe) && r.files === 4, 'обёртка собрана: ' + (r.size / 1048576).toFixed(1) + ' МБ, файлов ' + r.files);
+		ok(fs.existsSync(exe) && r.files === 5, 'обёртка собрана: ' + (r.size / 1048576).toFixed(1) + ' МБ, файлов ' + r.files);
 
 		const root = path.join(TEMP, 'Protocol'), dir = path.join(root, KEY);
 		const env = Object.assign({}, process.env, { TEMP, TMP: TEMP, FAKE_LOG: log });
@@ -95,6 +96,13 @@ const FAKE_NSI = [
 		const ready0 = fs.statSync(path.join(dir, '.ready')).mtimeMs;
 		x = await run();
 		ok(x.code === 0 && fs.existsSync(path.join(dir, 'метка')) && fs.statSync(path.join(dir, '.ready')).mtimeMs === ready0, 'второй запуск — готовое, без распаковки (' + x.ms + ' мс)');
+
+		// 2а. антивирус унёс помощника в карантин (31.12.2026: тогда Protocol не запускался вовсе) — работает из той же распаковки
+		const hlp = path.join(dir, 'resources', 'mouse', 'protocol_mouse.exe');
+		ok(fs.existsSync(hlp), 'помощник распакован');
+		fs.unlinkSync(hlp);
+		x = await run();
+		ok(x.code === 0 && fs.existsSync(path.join(dir, 'метка')) && !fs.existsSync(hlp), 'помощника убрал антивирус — запускается, заново не распаковывает');
 
 		// 3. код выхода приложения — код обёртки
 		x = await run(['/code=7']);

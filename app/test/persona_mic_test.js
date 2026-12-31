@@ -20,18 +20,6 @@ fs.writeFileSync(path.join(UD, 'privacy.json'), JSON.stringify({ autoUpdate: fal
 process.env.PROTOCOL_USER_DATA = UD;
 process.env.PROTOCOL_BODYCAM_DIR = path.join(UD, 'Bodycam');
 process.env.PROTOCOL_MIC_SINK = 'none';
-// Рация в игре: поддельный помощник вместо protocol_ptt.exe — пишет полученное в журнал, клавиш не жмёт и не читает
-const PTT_LOG = path.join(UD, 'ptt.log'), PTT_DOWN = path.join(UD, 'ptt.down');
-fs.writeFileSync(path.join(UD, 'ptt_fake.js'), [
-  "const fs=require('fs');const L=" + JSON.stringify(PTT_LOG) + ",D=" + JSON.stringify(PTT_DOWN) + ";",
-  "const say=(s)=>process.stdout.write(s+'\\n');say('R');let b='';",
-  "process.stdin.setEncoding('utf8');process.stdin.on('data',(c)=>{b+=c;let i;while((i=b.indexOf('\\n'))>=0){const l=b.slice(0,i);b=b.slice(i+1);",
-  "fs.appendFileSync(L,l+'\\n');const f=l.split('\\t');",
-  "if(f[0]==='W')say(fs.existsSync(D)?'D':'U');else if(f[0]==='P')say('P');else if(f[0]==='L')say('L');else if(f[0]==='F')say('F\\tGTA5\\tMajestic Multiplayer');}});",
-  "process.stdin.on('end',()=>{fs.appendFileSync(L,'EOF\\n');process.exit(0)});",
-].join('\n'));
-process.env.PROTOCOL_PTT_FAKE = path.join(UD, 'ptt_fake.js');
-const pttLog = () => { try { return fs.readFileSync(PTT_LOG, 'utf8').split('\n').filter(Boolean); } catch (e) { return []; } };
 delete process.env.PROTOCOL_VOICE_ENV;
 const M = require(path.join(__dirname, '..', 'main.js'));
 const MIC = M._mic;
@@ -207,7 +195,7 @@ app.whenReady().then(async () => {
     const idleWait = async (ms) => { const t = Date.now(); while (Date.now() - t < (ms || 6000)) { if (await goIdle()) return true; await wait(100); } return false; };
     const say = async () => { await idleWait(); const k = said.length; await ui("document.querySelector('.pvgo').click(); 1"); await until(() => said.length > k, 1500); };
     await idleWait(6000);
-    ok(await ui("document.querySelectorAll('.pvptt .pvpm').length === 4 && document.querySelectorAll('.pvptt .pvpm')[0].classList.contains('on')"), 'четыре режима, выбрана «Подсказка»');
+    ok(await ui("document.querySelectorAll('.pvptt .pvpm').length === 2 && document.querySelectorAll('.pvptt .pvpm')[0].classList.contains('on') && !document.querySelector('#pvPttWas')"), 'два режима, выбрана «Подсказка»');
     ok(await ui("/Зажмите N/.test(document.querySelector('.pvptt .pvhint').textContent) && document.querySelector('.pvkc').textContent === 'N'"), 'объяснение режима и клавиша N');
     ok(M._mic.cfg().ptt === 'hint', 'главный процесс знает режим: ' + M._mic.cfg().ptt);
     await say();
@@ -222,7 +210,6 @@ app.whenReady().then(async () => {
     ok(/Отпустите N/.test(ht2) || !hud() || !hud().isVisible(), 'в конце — «Отпустите N»: «' + ht2 + '»');
     await ui("(function(){var e=document.querySelector('.pvptt');if(e)e.scrollIntoView({block:'center'});return 1})()");
     if (SHOT) { await wait(200); try { fs.writeFileSync(path.join(SHOT, 'ptt-card.png'), (await main.webContents.capturePage()).toPNG()); } catch (e) {} }
-    ok(pttLog().length === 0, 'в режиме подсказки помощник не запускался');
     await shot('pmic-ptt');
 
     await ui("document.querySelectorAll('.pvptt .pvpm')[1].click(); 1"); await wait(400);
@@ -249,30 +236,6 @@ app.whenReady().then(async () => {
     await ui("document.querySelector('.pvkc').click(); 1"); await wait(150);
     await ui("window.dispatchEvent(new KeyboardEvent('keydown',{key:'n',code:'KeyN',keyCode:78,bubbles:true})); 1"); await wait(300);
 
-    await ui("document.querySelectorAll('.pvptt .pvpm')[3].click(); 1"); await wait(400);
-    ok(await ui("/не пишите в чат/.test(document.querySelector('.pvptt .pvhint').textContent)"), '«Нажимать за меня» — предупреждение про чат');
-    await say();
-    ok(await until(() => pttLog().includes('P\t78'), 3000), 'помощник получил «зажать N»: ' + pttLog().join(' '));
-    ok(await until(() => MIC.state().playing, 1500), 'фраза идёт, пока клавиша зажата');
-    await hudShot('ptt-hud-press');
-    await until(() => !MIC.state().playing, 4000);
-    ok(await until(() => pttLog().includes('L'), 1500), 'после фразы — «отпустить»');
-    const nL = pttLog().filter((l) => l === 'L').length;
-    await say(); await until(() => MIC.state().playing, 1500); await wait(150);
-    await ui("document.querySelector('.pvgo').click(); 1");
-    ok(await until(() => pttLog().filter((l) => l === 'L').length > nL, 1000) && await until(() => !MIC.state().playing, 800), '«Стоп» посреди — фраза оборвана, клавиша отпущена');
-
-    await ui("document.querySelectorAll('.pvptt .pvpm')[2].click(); 1"); await wait(400);
-    await say(); await wait(500);
-    ok(/Зажмите N/.test(await hudText()) && !MIC.state().playing && pttLog().includes('W\t78'), 'ждать клавишу — фраза ждёт, помощник смотрит N');
-    fs.writeFileSync(PTT_DOWN, '1');
-    await ui("document.querySelector('.pvgo').click(); 1"); await wait(300);   // «Стоп» во время ожидания
-    ok(!MIC.state().playing && (!hud() || !hud().isVisible() || !/Зажмите/.test(await hudText())), '«Стоп» во время ожидания — фразы нет');
-    await say();
-    ok(await until(() => MIC.state().playing, 1500), 'клавиша уже зажата — фраза сразу');
-    await until(() => !MIC.state().playing, 4000);
-    fs.unlinkSync(PTT_DOWN);
-    if (process.env.DBG) console.log('журнал помощника:', pttLog().join(' | '));
     await idleWait(6000);
     await ui("document.querySelectorAll('.pvptt .pvpm')[0].click(); 1"); await wait(300);
 
@@ -285,10 +248,13 @@ app.whenReady().then(async () => {
     ok(ls3.voice === 'aidar' && ls3.mic && ls3.mic.micVol === 0.4, 'выбор голоса и настройки микрофона хранятся рядом, не затирают друг друга');
 
     console.log('после перезапуска окна:');
+    await ui("var o=JSON.parse(localStorage.getItem('lumenPersona'));o.mic.ptt='press';localStorage.setItem('lumenPersona',JSON.stringify(o));1");
     await main.loadFile(path.join(__dirname, '..', 'lumen.html')); await wait(1500);
     ok(await until(() => MIC.state().ready, 8000), 'включённый микрофон поднялся сам, без захода на страницу');
     await open(); await wait(800);
     const after = await ui("(function(){var c=document.querySelector('.pvmic');return {on:c.querySelector('.pvmh .sw').classList.contains('on'),vol:document.querySelectorAll('.pvvol input')[0].value}})()");
+    ok(M._mic.cfg().ptt === 'hint' && await ui("/«Нажимать за меня» убран в 6\\.4\\.1/.test((document.querySelector('#pvPttWas')||{}).textContent)"), 'был режим «Нажимать за меня» — теперь подсказка, и сказано почему');
+    await shot('pmic-was');
     ok(after.on && Math.abs(Number(after.vol) - 0.4) < 0.001, 'на странице: включено, громкость 40 %');
 
     console.log('нет кабеля и ошибки (состояние подставлено):');
@@ -311,11 +277,11 @@ app.whenReady().then(async () => {
     // проверяется в миг закрытия окна: дальше Protocol выходит сам, и выход здесь придержан до итога
     let atClose = null, pttAt = null;
     const pttBefore = !!M._pttWin();
-    main.once('closed', () => { atClose = !!bridgeAny(); pttAt = { win: !!M._pttWin(), helper: M._ptt.running() }; });
+    main.once('closed', () => { atClose = !!bridgeAny(); pttAt = { win: !!M._pttWin() }; });
     app.on('will-quit', (e) => e.preventDefault());
     main.close();
     ok(await until(() => atClose !== null, 3000) && atClose === false, 'закрыли Protocol — мост закрыт вместе с окном');
-    ok(pttBefore && pttAt && !pttAt.win && !pttAt.helper, 'и окошко рации с помощником — иначе спрятанное окошко держало бы Protocol запущенным (' + JSON.stringify(pttAt) + ')');
+    ok(pttBefore && pttAt && !pttAt.win, 'и окошко рации — иначе спрятанное окошко держало бы Protocol запущенным (' + JSON.stringify(pttAt) + ')');
   } catch (e) { bad++; console.log('ОШИБКА', e && e.stack || e); }
   console.log(bad ? '\nПРОВАЛОВ: ' + bad : '\nвсё прошло');
   try { fs.rmSync(UD, { recursive: true, force: true }); } catch (e) {}

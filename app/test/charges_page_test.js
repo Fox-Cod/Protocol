@@ -27,6 +27,8 @@ app.whenReady().then(async () => { try {
   const full = await ui('window.winAPI.bodycamStatus()');
   hook('voice-available', () => ({ ok: true, supported: true })); hook('bodycam-status', () => Object.assign({}, full, { installed: true, bytes: 900e6, models: ['gigaam-v3'] }));
   hook('voice-start', async () => ({ ok: true, device: 'cpu', known: {} })); hook('voice-stop', () => ({ ok: true }));
+  // база «вышла» — докачается, когда скажет проверка: посреди записи
+  let baseDone = null; hook('data-check-update', () => ({ ok: true, hasUpdate: true, stale: ['orlando'], remoteDate: 'x', localDate: 'y' })); hook('data-download', () => new Promise((r) => { baseDone = () => r({ ok: true }); }));
   await ui("localStorage.setItem('lumenBodycamIntro','1');localStorage.setItem('lumenDevHooks','1');localStorage.setItem('lumenServer','orlando');1");
   main.setSize(1040, 720); await main.loadFile(path.join(__dirname, '..', 'lumen.html')); await until(() => ui("!!document.querySelector('.navitem')"), 8000);
   await ui("[].filter.call(document.querySelectorAll('.navitem'),function(b){return b.textContent.trim().indexOf('Bodycam')===0})[0].click();1");
@@ -43,6 +45,7 @@ app.whenReady().then(async () => { try {
   await say('А также по статье 99.9 УК.');
   await say('Лучше молчите, всё что скажете, будет против вас. Адвокат вам положен, звонок тоже. Поняли права?');
   await say('Да ты мусор продажный!', 'around');
+  ok(await until(() => !!baseDone, 5000), 'новая база нашлась'); baseDone && baseDone(); await wait(1200); ok(await T('.bxfab .bxart') !== '' && /база обновлена/.test(await ui('document.body.textContent')), 'база обновилась посреди записи — сцена цела', await T('.bxfab .bxart'));
   ok(await tab('Подробнее') && await until(() => ui("!!document.querySelector('.cxshtabs')"), 2000) && await tab('Услышано'), 'вкладка «Услышано»');
   f = await T('.bxchi .schh'); ok(/17\.1/.test(f) && /12\.8 ч\.3/.test(f) && /99\.9/.test(f), 'в ней — всё обвинение, и чего нет в кодексе', f);
   ok(/такой статьи нет/.test(await T('.bxchi.miss')), 'несуществующая подписана', await T('.bxchi.miss'));

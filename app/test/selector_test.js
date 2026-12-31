@@ -25,16 +25,14 @@ fs.writeFileSync(path.join(UD, 'privacy.json'), JSON.stringify({ autoUpdate: fal
 app.setPath('userData', UD);
 process.chdir(APP); app.setAppPath(APP);
 process.env.PROTOCOL_SELECTOR_IDLE = '2500';   // спрятанный селектор освобождает память через 2,5 с, а не через 5 минут
-// поддельный помощник клавиш для макросов: пишет, что просили нажать, в файл; впереди всегда «игра»
-const PLOG = path.join(UD, 'ptt.log'), PFAKE = path.join(UD, 'ptt_fake.js');
 const PKEY = path.join(UD, 'key_down');   // файл есть — клавиша Селектора «зажата»
-fs.writeFileSync(PFAKE, `const fs=require('fs');process.stdout.write('R\\n');let b='';process.stdin.on('data',c=>{b+=c;let i;while((i=b.indexOf('\\n'))>=0){const f=b.slice(0,i).split('\\t');b=b.slice(i+1);
-  if(f[0]==='F')process.stdout.write('F\\tGTA5\\t\\n');else if(f[0]==='N')process.stdout.write('N\\t0\\n');
-  else if(f[0]==='H'){const K=${JSON.stringify(PKEY)};clearInterval(global.h);if(f[1]!=='0'){if(!fs.existsSync(K))process.stdout.write('H\\t0\\n');else global.h=setInterval(()=>{if(!fs.existsSync(K)){clearInterval(global.h);process.stdout.write('H\\t1\\n');}},15);}}
-  else{fs.appendFileSync(${JSON.stringify(PLOG)},f[0]+(f[0]==='T'?Buffer.from(f[1],'base64').toString():f[1]||'')+'\\n');process.stdout.write(f[0]+(f[0]==='T'?'\\t1':'')+'\\n');}}}).on('end',()=>process.exit(0));`);
-process.env.PROTOCOL_PTT_FAKE = PFAKE;
 process.env.PROTOCOL_MOUSE_DRY = '1';   // курсор и щелчки человека не трогаем: команды помощнику только записываются
 const M = require(path.join(APP, 'main.js'));
+// помощник мыши: команды только записываются, а про клавишу Селектора (K) отвечает файл — зажата ли она
+{ const send0 = M._mouse.send; let t = null;
+  M._mouse.send = (s) => { send0(s); const f = s.split('\t'); if (f[0] !== 'K') return; clearInterval(t); if (f[1] === '0') return;
+    if (!fs.existsSync(PKEY)) { setTimeout(() => M._mouseEv.onKeyUp(false), 20); return; }
+    t = setInterval(() => { if (!fs.existsSync(PKEY)) { clearInterval(t); M._mouseEv.onKeyUp(true); } }, 15); }; }
 const SHOT = process.env.SHOT || '';
 
 const log = []; let fails = 0;
@@ -220,20 +218,12 @@ app.whenReady().then(async () => {
       ok(seen.xs.mt >= 24 && seen.s.mt >= 24 && seen.xs.seg >= 28, 'у XS и S название и кружки читаются: ' + Math.round(seen.xs.mt) + ' / ' + Math.round(seen.xs.seg) + ' px');
       await key('keyDown', 'Escape'); await wait(150); ipcMain.emit('set-selector-cfg', {}, null); }
 
-    // макрос в круге: щелчок — строки ушли помощнику по порядку; закрытие на нём — нет
-    ipcMain.emit('set-selector-macros', {}, { list: [{ id: 'zz', name: 'Жетон', icon: 'badge', color: '#ffd35c', lines: [{ t: '/me достал жетон', wait: 0.3 }, { t: '/do LSPD', wait: 1 }] }, { id: 'pp', name: 'Пустой', lines: [] }] });
-    ok(M._selector.items().length === 3, 'макрос есть, но в круг не выбран — в круге прежние три');
-    ipcMain.emit('set-selector-items', {}, ['main', 'm:zz', 'm:pp']);
-    ok(M._selector.items().map((x) => x.id).join() === 'main,m:zz,m:pp' && !!M._selector.items()[2].off, 'макросы в круге, пустой — недоступен');
-    const plog = () => { try { return fs.readFileSync(PLOG, 'utf8').trim().split('\n').join('|'); } catch (e) { return ''; } };
-    await open(); await toward(1);
-    ok(await title() === 'Жетон', 'название макроса под кругом');
-    await shot('macro');
-    await key('keyUp', 'G'); await wait(600);
-    ok(plog() === '', 'отпустили клавишу на макросе — ничего не отправлено');
-    await open(); await clickOn(1); await wait(1800);
-    ok(plog() === 'K84|T/me достал жетон|K13|K84|T/do LSPD|K13', 'щелчок по макросу — чат, строка, Enter, по порядку: ' + plog());
-    ipcMain.emit('set-selector-items', {}, null); ipcMain.emit('set-selector-macros', {}, null);
+    // набор от прежней версии: макросов больше нет (6.4.1) — остальное на месте, остались одни макросы — круг по умолчанию
+    ipcMain.emit('set-selector-items', {}, ['memo', 'm:zz', 'main']);
+    ok(M._selector.items().map((x) => x.id).join() === 'memo,main', 'макросы прежней версии из круга ушли, порядок остального прежний');
+    ipcMain.emit('set-selector-items', {}, ['m:zz']);
+    ok(M._selector.items().map((x) => x.id).join() === 'main,memo,cam', 'в круге были одни макросы — действия по умолчанию, не пусто');
+    ipcMain.emit('set-selector-items', {}, null);
 
     // 7. щелчок по кружку: памятка
     await open(150);
@@ -521,13 +511,6 @@ app.whenReady().then(async () => {
     const wheelClick = async (i) => { await wheelTo(i); const a = ang(i), p = phys(Math.round(160 * Math.cos(a)), Math.round(160 * Math.sin(a))); EV.onClick(p.x, p.y); await wait(700); EV.onUp(); await wait(200); };
     EV.onDown('GTA5', ''); await wait(700); await wheelClick(1);
     ok(!shown() && byUrl(/memo\.html/).some((w) => w.isVisible()), 'колёсико зажато, щелчок по «Памятке» — открылась');
-    // макрос через колёсико — путь автора 24.12.2026 («в чате ничего не происходит»)
-    try { fs.unlinkSync(PLOG); } catch (e) {}
-    ipcMain.emit('set-selector-macros', {}, { list: [{ id: 'my1fpec1fy', name: '', lines: [{ t: '/me достал жетон' }] }] }); ipcMain.emit('set-selector-items', {}, ['main', 'm:my1fpec1fy']);
-    EV.onDown('GTA5', ''); await wait(700);
-    { const p = phys(0, 120); EV.onMove(p.x, p.y - 30); EV.onMove(p.x, p.y); await wait(80); EV.onClick(p.x, p.y); await wait(1500); EV.onUp(); }
-    ok(fs.readFileSync(PLOG, 'utf8').trim().split('\n').join('|') === 'K84|T/me достал жетон|K13' && sent.some((x) => x && x.type === 'macro-done' && x.ok), 'колёсико, щелчок по макросу — строка ушла в чат, итог — в настройки');
-    ipcMain.emit('set-selector-items', {}, null); ipcMain.emit('set-selector-macros', {}, null);
     ipcMain.emit('set-selector-cfg', {}, { mode: 'press' });
     EV.onDown('GTA5', ''); await wait(500); EV.onUp(); await wait(300);
     ok(visibleNow(), '«Нажать» колёсиком: отпустили — остаётся');

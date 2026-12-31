@@ -2,14 +2,15 @@
 <html lang="ru">
 <head>
 <meta charset="UTF-8" />
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'" />
 <title>Protocol — подсказка Bodycam</title>
+<link rel="stylesheet" href="fonts/ui.css" />
 <style>
   /* Подсказка Bodycam (24.12.2026): текст внизу экрана, как субтитры, — без кнопок, мышь и фокус не берёт. Пусто — окна на
      экране нет. Что и когда показать — ui/scene_cue.js; место и размер — настройки → «Селектор».
      Вид (26.12.2026, просьба автора «кратко и по факту»): карточка = полоска цвета смысла, значок и не больше трёх строк.
      Белое крупно — сказать вслух; жёлтое с лампочкой — совет себе; серое — на что ответ и статья. */
-  html,body{margin:0;background:transparent;overflow:hidden;font-family:'Inter','Segoe UI Variable Text','Segoe UI',system-ui,sans-serif;-webkit-user-select:none;user-select:none;color:#fff}
+  html,body{margin:0;background:transparent;overflow:hidden;font-family:Manrope,'Segoe UI Variable Text','Segoe UI',system-ui,sans-serif;-webkit-user-select:none;user-select:none;color:#fff}
   #box{display:flex;flex-direction:column;align-items:center;gap:.4em;padding:4px 6px;font-size:var(--fs,17px);opacity:0;transition:opacity .18s}
   #box.on{opacity:1}
   .c{--k:#b9adff;position:relative;display:flex;gap:.62em;align-items:flex-start;max-width:min(100%,38em);box-sizing:border-box;padding:.55em .95em .6em .8em;border-radius:.72em;

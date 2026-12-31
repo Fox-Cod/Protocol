@@ -11,28 +11,29 @@
   «УК 12.8», «статья 12.8») и, если номеров нет, по смыслу. Карточки — рядом с
   выделением; щелчок открывает статью в Protocol. Enter — весь экран, Esc — закрыть.
 -->
+<link rel="stylesheet" href="fonts/ui.css" />
 <style>
   *{margin:0;padding:0;box-sizing:border-box}
   :root{--ink:#eeecf8;--ink2:#c9c5e2;--muted:#8f8bb0;--faint:#625f80;--accent:#8b7dff;--ok:#4ee0a0;--warn:#f2b545}
   html,body{width:100%;height:100%;overflow:hidden;background:#000;cursor:crosshair;
-    font-family:'Inter',system-ui,-apple-system,'Segoe UI',sans-serif;color:var(--ink);-webkit-user-select:none;user-select:none}
+    font-family:Manrope,system-ui,-apple-system,'Segoe UI',sans-serif;color:var(--ink);-webkit-user-select:none;user-select:none}
   #shot{position:fixed;inset:0;width:100%;height:100%;object-fit:fill;pointer-events:none}
   /* затемнение вокруг выделения: тень рамки закрывает всё, кроме неё */
   #dim{position:fixed;inset:0;background:rgba(6,5,14,.45);pointer-events:none}
   #sel{position:fixed;display:none;border:2px solid var(--accent);border-radius:4px;box-shadow:0 0 0 100vmax rgba(6,5,14,.5);pointer-events:none}
   body.selecting #dim{display:none}
   #hint{position:fixed;top:18px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:9px 14px;border-radius:12px;
-    background:rgba(16,15,26,.94);border:1px solid rgba(124,116,255,.45);font:600 12.5px/1 'Inter',sans-serif;color:var(--ink2);white-space:nowrap;pointer-events:none}
+    background:rgba(16,15,26,.94);border:1px solid rgba(124,116,255,.45);font:600 12.5px/1 Manrope,sans-serif;color:var(--ink2);white-space:nowrap;pointer-events:none}
   #hint b{color:var(--ink);font-weight:800}
   kbd{font:700 10.5px/1 Consolas,monospace;color:var(--ink);background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);border-radius:4px;padding:2px 5px}
   #panel{position:fixed;display:none;width:380px;max-height:70vh;overflow-y:auto;cursor:default;border-radius:14px;padding:12px;
     background:rgba(16,15,26,.97);border:1px solid rgba(124,116,255,.45);box-shadow:0 18px 50px rgba(0,0,0,.55)}
   #panel::-webkit-scrollbar{width:6px} #panel::-webkit-scrollbar-thumb{background:rgba(255,255,255,.14);border-radius:3px}
-  .ph{display:flex;align-items:center;gap:8px;margin-bottom:9px;font:800 10px/1 'Inter',sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--faint)}
+  .ph{display:flex;align-items:center;gap:8px;margin-bottom:9px;font:800 10px/1 Manrope,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--faint)}
   .ph span{flex:1}
-  .ph button{border:0;background:none;color:var(--muted);font:600 11px/1 'Inter',sans-serif;letter-spacing:0;text-transform:none;cursor:pointer;padding:3px 5px;border-radius:6px}
+  .ph button{border:0;background:none;color:var(--muted);font:600 11px/1 Manrope,sans-serif;letter-spacing:0;text-transform:none;cursor:pointer;padding:3px 5px;border-radius:6px}
   .ph button:hover{color:#fff;background:rgba(255,255,255,.07)}
-  .busy{display:flex;align-items:center;gap:9px;font:600 12.5px/1.4 'Inter',sans-serif;color:var(--ink2);padding:4px 2px 6px}
+  .busy{display:flex;align-items:center;gap:9px;font:600 12.5px/1.4 Manrope,sans-serif;color:var(--ink2);padding:4px 2px 6px}
   .spin{width:14px;height:14px;border-radius:50%;border:2px solid rgba(139,125,255,.3);border-top-color:var(--accent);animation:spin .8s linear infinite}
   @keyframes spin{to{transform:rotate(360deg)}}
   .card{display:block;width:100%;text-align:left;cursor:pointer;border-radius:11px;padding:9px 11px 9px 13px;margin-bottom:7px;position:relative;overflow:hidden;
@@ -44,17 +45,17 @@
   .ch{display:flex;align-items:flex-start;gap:8px}
   .art{flex:none;font:800 12px/1 ui-monospace,'Cascadia Mono',Consolas,monospace;color:#b8f6da;border:1px solid rgba(78,224,160,.5);background:rgba(78,224,160,.14);border-radius:7px;padding:4px 7px}
   .card.sem .art{color:#cfc9ff;border-color:rgba(139,125,255,.5);background:rgba(139,125,255,.14)}
-  .tt{font:700 13px/1.35 'Inter',sans-serif;padding-top:1px}
-  .pun{margin-top:6px;font:500 11.5px/1.45 'Inter',sans-serif;color:#f6cf86;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
-  .sub{font:800 9.5px/1 'Inter',sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--faint);margin:10px 0 7px}
-  .none{font:600 12.5px/1.5 'Inter',sans-serif;color:var(--ink2);padding:2px 2px 8px}
-  .err{font:600 12px/1.5 'Inter',sans-serif;color:#ffc9c4;background:rgba(224,85,78,.12);border:1px solid rgba(224,85,78,.4);border-radius:10px;padding:8px 10px;margin-bottom:8px}
-  .txt{font:500 11.5px/1.5 'Inter',sans-serif;color:var(--muted);background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.07);border-radius:9px;padding:7px 9px;
+  .tt{font:700 13px/1.35 Manrope,sans-serif;padding-top:1px}
+  .pun{margin-top:6px;font:500 11.5px/1.45 Manrope,sans-serif;color:#f6cf86;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+  .sub{font:800 9.5px/1 Manrope,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--faint);margin:10px 0 7px}
+  .none{font:600 12.5px/1.5 Manrope,sans-serif;color:var(--ink2);padding:2px 2px 8px}
+  .err{font:600 12px/1.5 Manrope,sans-serif;color:#ffc9c4;background:rgba(224,85,78,.12);border:1px solid rgba(224,85,78,.4);border-radius:10px;padding:8px 10px;margin-bottom:8px}
+  .txt{font:500 11.5px/1.5 Manrope,sans-serif;color:var(--muted);background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.07);border-radius:9px;padding:7px 9px;
     max-height:120px;overflow-y:auto;white-space:pre-wrap;-webkit-user-select:text;user-select:text;cursor:text}
   .acts{display:flex;gap:7px;margin-top:9px}
-  .acts button{flex:1;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.05);color:var(--ink2);border-radius:9px;padding:7px 8px;font:700 11.5px/1 'Inter',sans-serif;cursor:pointer}
+  .acts button{flex:1;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.05);color:var(--ink2);border-radius:9px;padding:7px 8px;font:700 11.5px/1 Manrope,sans-serif;cursor:pointer}
   .acts button:hover{border-color:var(--accent);color:#fff}
-  .foot{margin-top:9px;font:500 10.5px/1.4 'Inter',sans-serif;color:var(--faint)}
+  .foot{margin-top:9px;font:500 10.5px/1.4 Manrope,sans-serif;color:var(--faint)}
 </style>
 </head>
 <body>

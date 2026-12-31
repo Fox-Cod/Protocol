@@ -1,5 +1,4 @@
-// Собирает помощников: мыши для Селектора (mouse/protocol_mouse.cs → protocol_mouse.exe) и рации для Voice
-// (mouse/protocol_ptt.cs → protocol_ptt.exe, 23.12.2026), глаз Bodycam (mouse/protocol_eyes.cs → protocol_eyes.exe, 26.12.2026).
+// Собирает помощников: мыши для Селектора (mouse/protocol_mouse.cs → protocol_mouse.exe) и глаз Bodycam (mouse/protocol_eyes.cs → protocol_eyes.exe, 26.12.2026).
 // Компилятор C# из .NET Framework есть в каждой Windows 10/11 — ставить ничего не нужно.
 // Запускается сам перед сборкой (predist) и проверками; exe в git не хранится (.gitignore).
 'use strict';
@@ -7,7 +6,6 @@ const path = require('path'), fs = require('fs'), { execFileSync } = require('ch
 
 const dir = path.join(__dirname, '..', 'mouse');
 const src = path.join(dir, 'protocol_mouse.cs'), out = path.join(dir, 'protocol_mouse.exe');
-const pttSrc = path.join(dir, 'protocol_ptt.cs'), pttOut = path.join(dir, 'protocol_ptt.exe');
 const eyesSrc = path.join(dir, 'protocol_eyes.cs'), eyesOut = path.join(dir, 'protocol_eyes.exe');
 
 function csc() {
@@ -40,13 +38,12 @@ function make(s, o, force, extra) {
   return o;
 }
 function build({ force } = {}) { return make(src, out, force); }
-function buildPtt({ force } = {}) { return make(pttSrc, pttOut, force); }
 function buildEyes({ force } = {}) { return make(eyesSrc, eyesOut, force, winrt); }
 
-module.exports = { build, buildPtt, buildEyes, out, pttOut, eyesOut };
+module.exports = { build, buildEyes, out, eyesOut };
 if (require.main === module) {
   const force = process.argv.includes('--force');
-  for (const [name, f] of [['помощник мыши', build], ['помощник рации', buildPtt], ['глаза Bodycam', buildEyes]]) {
+  for (const [name, f] of [['помощник мыши', build], ['глаза Bodycam', buildEyes]]) {
     try { const p = f({ force }); console.log(name + ': ' + p + ' (' + fs.statSync(p).size + ' байт)'); }
     catch (e) { console.error(name + ' не собран: ' + (e.stdout ? String(e.stdout) : e.message)); process.exit(1); }
   }

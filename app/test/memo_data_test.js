@@ -148,6 +148,15 @@ SERVERS.forEach((s) => {
 	ok(long < 60, 'длинных названий почти не осталось: ' + long);
 })();
 
+// ── правила проекта в «Моих статьях» (27.12.2026): лежат отдельно от законов сервера ──
+(function () {
+	const RU = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, '..', 'data', 'rules.json'), 'utf8'));
+	const rules = Object.keys(RU).map((k) => RU[k]), pgo = RU.pgo, a = pgo.parts[0].chapters.filter((c) => c.articles.length)[0].articles[0];
+	const pin = [{ law: 'pgo', num: a.num, short: pgo.short }];
+	const row = sec(MD.build({ server: 'orlando', laws: load('orlando'), rules: rules, pins: pin }), 'pins').items[0];
+	ok(!row.gone && row.full, 'правило проекта — с текстом, а не «нет в базе» (' + row.ref + ')');
+})();
+
 // ── пустой ввод ──
 ok(build('x', [], []).sections.length === 0, 'без законов — пустая памятка, без сбоя');
 

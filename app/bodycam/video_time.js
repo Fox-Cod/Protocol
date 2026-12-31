@@ -29,7 +29,8 @@
 	 * файл: moov/mvex/mehd). moov бывает и в конце файла, поэтому обход идёт по
 	 * верхним коробкам чтением с места. null — не mp4 или длительности нет.
 	 */
-	function mp4Duration(readAt, size) {
+	function mp4Duration(readAt, size) { var m = mp4Moov(readAt, size); return m ? moovDuration(m) : null; }
+	function mp4Moov(readAt, size) {
 		var pos = 0, guard = 0;
 		while (pos + 8 <= size && guard++ < 10000) {
 			var h = readAt(pos, 16);
@@ -40,8 +41,7 @@
 			if (len < hdr) return null;
 			if (guard === 1 && type !== 'ftyp' && type !== 'moov' && type !== 'free' && type !== 'mdat' && type !== 'wide' && type !== 'skip') return null;
 			if (type === 'moov') {
-				var body = readAt(pos + hdr, Math.min(len - hdr, 64 * 1024 * 1024));
-				return moovDuration(body);
+				return readAt(pos + hdr, Math.min(len - hdr, 64 * 1024 * 1024));
 			}
 			pos += len;
 		}
@@ -121,6 +121,85 @@
 			p = body + sz.v;
 		}
 		return null;
+	}
+
+	// ── что внутри файла: длительность, сколько звуковых дорожек, чем сжато видео (28.12.2026) ──
+	// OBS и NVIDIA умеют писать микрофон отдельной дорожкой — плеер играет первую, и офицера не слышно
+	function moovTracks(b) {
+		var o = { audio: 0, codec: '' };
+		boxes(b, 0, b.length, function (type, s, e) {
+			if (type !== 'trak') return;
+			boxes(b, s, e, function (t2, s2, e2) {
+				if (t2 !== 'mdia') return;
+				var kind = '', fmt4 = '';
+				boxes(b, s2, e2, function (t3, s3, e3) {
+					if (t3 === 'hdlr') kind = str4(b, s3 + 8);
+					else if (t3 === 'minf') boxes(b, s3, e3, function (t4, s4, e4) {
+						if (t4 === 'stbl') boxes(b, s4, e4, function (t5, s5, e5) { if (t5 === 'stsd' && e5 - s5 >= 16) fmt4 = str4(b, s5 + 12); });
+					});
+				});
+				if (kind === 'soun') o.audio++; else if (kind === 'vide' && !o.codec) o.codec = fmt4;
+			});
+		});
+		return o;
+	}
+	function mkvTracks(b) {
+		var o = { audio: 0, codec: '' };
+		if (!(b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3)) return o;
+		function walk(from, to, cb) {
+			var p = from, guard = 0;
+			while (p < to && guard++ < 10000) {
+				var id = vint(b, p, true), sz = id && vint(b, p + id.n);
+				if (!sz) return;
+				var body = p + id.n + sz.n, end = sz.unknown ? to : Math.min(to, body + sz.v);
+				if (cb(id.v, body, end) === false) return;
+				p = end;
+			}
+		}
+		walk(0, b.length, function (id, s, e) {
+			if (id !== 0x18538067) return;                      // Segment
+			walk(s, e, function (id2, s2, e2) {
+				if (id2 === 0x1f43b675) return false;               // Cluster — дорожки описаны раньше
+				if (id2 !== 0x1654ae6b) return;                     // Tracks
+				walk(s2, e2, function (id3, s3, e3) {
+					if (id3 !== 0xae) return;                         // TrackEntry
+					var type = 0, codec = '';
+					walk(s3, e3, function (id4, s4, e4) { if (id4 === 0x83) type = b[s4]; else if (id4 === 0x86) { for (var i = s4; i < e4; i++) if (b[i]) codec += String.fromCharCode(b[i]); } });
+					if (type === 2) o.audio++; else if (type === 1 && !o.codec) o.codec = codec;
+				});
+				return false;
+			});
+			return false;
+		});
+		return o;
+	}
+	/** Чем сжато видео — словом для человека. */
+	function codecName(c) {
+		c = String(c || '');
+		return /^(avc|V_MPEG4\/ISO\/AVC)/.test(c) ? 'H.264' : /^(hvc|hev|V_MPEGH)/.test(c) ? 'HEVC (H.265)' : /^(av01|V_AV1)/.test(c) ? 'AV1' : /^(vp09|V_VP9)/.test(c) ? 'VP9' : /^V_VP8/.test(c) ? 'VP8' : '';
+	}
+	function mediaInfo(readAt, size) {
+		var head = readAt(0, 1024 * 1024), duration = mkvDuration(head), t;
+		if (head[0] === 0x1a && head[1] === 0x45) t = mkvTracks(head);
+		else { var m = mp4Moov(readAt, size); duration = m ? moovDuration(m) : null; t = m ? moovTracks(m) : { audio: 0, codec: '' }; }
+		return { duration: duration, audio: t.audio, codec: codecName(t.codec) };
+	}
+
+	/**
+	 * Видео этой сцены среди файлов папки: сколько секунд сцены попало в видео.
+	 * infos — [{name, mtimeMs, duration, …}], scene — {wall0, end}. Лучшее — первым; не совпавшие по времени отброшены.
+	 */
+	function matchScene(infos, scene) {
+		var len = Math.max(1000, scene.end - scene.wall0);
+		return infos.map(function (f) {
+			var st = videoStart(f, scene);
+			if (!st || st.overlap !== true || !(f.duration > 0)) return null;
+			var cover = Math.min(scene.end, st.start + f.duration * 1000) - Math.max(scene.wall0, st.start);
+			return { info: f, start: st, cover: Math.max(0, Math.min(1, cover / len)) };
+		}).filter(function (x) { return x && x.cover > 0; }).sort(function (a, b) {
+			// почти поровну — свежее: повтор, сохранённый после сцены, человек и хотел показать
+			return Math.abs(a.cover - b.cover) > 0.05 ? b.cover - a.cover : b.info.mtimeMs - a.info.mtimeMs;
+		});
 	}
 
 	/**
@@ -208,7 +287,7 @@
 	}
 
 	var api = { mp4Duration: mp4Duration, mkvDuration: mkvDuration, nameTime: nameTime,
-		videoStart: videoStart, fmt: fmt, clock: clock, parse: parse, text: text };
+		videoStart: videoStart, mediaInfo: mediaInfo, matchScene: matchScene, fmt: fmt, clock: clock, parse: parse, text: text };
 	if (typeof module !== 'undefined' && module.exports) module.exports = api;
 	else root.VideoTime = api;
 })(typeof window !== 'undefined' ? window : this);

@@ -21,7 +21,7 @@ net.Socket.prototype.connect = function (...a) {
 };
 const APP = path.join(__dirname, '..'), UD = path.join(os.tmpdir(), 'protocol_privacy_userdata');
 fs.rmSync(UD, { recursive: true, force: true }); fs.mkdirSync(UD, { recursive: true });
-fs.writeFileSync(path.join(UD, 'privacy.json'), JSON.stringify({ offline: true }));
+fs.writeFileSync(path.join(UD, 'privacy.json'), JSON.stringify({ offline: true, stats: false }));
 app.setPath('userData', UD); process.chdir(APP); app.setAppPath(APP);
 const LOG = path.join(UD, 'net.json');
 app.whenReady().then(() => netLog.startLogging(LOG, { captureMode: 'default' }));
@@ -49,6 +49,7 @@ app.whenReady().then(async () => {
     console.log('запуск с включённой приватностью (хранилище окна пустое — как после сбоя или сброса):');
     await main.loadFile(path.join(APP, 'lumen.html')); await wait(1500);
     await wait(Math.max(0, 13500 - (Date.now() - T0)));   // счётчик запусков уходит на 12-й секунде
+    ok(priv().stats === false, 'счётчик был выключен — сам не включился');
     ok(!seen.length, 'за 13 секунд после запуска — ни одного запроса' + (seen.length ? ': ' + seen.join() : ''));
     // мимо кнопок окна — прямо в главный процесс и из страницы
     const r = await ui(`(async function(){var o={};var t=async function(n,f){try{o[n]=JSON.stringify(await f())}catch(e){o[n]='отказ '+e.message}};
@@ -75,7 +76,7 @@ app.whenReady().then(async () => {
 
     console.log('выключили:');
     hold = false; await sw('Полная приватность'); await wait(700);
-    { const b = []; for (const t of auto.concat(ask)) b.push(await st(t)); ok(b.every((x) => x === 'вкл') && priv().offline === false, 'прежний выбор вернулся: ' + b.join()); }
+    { const b = []; for (const t of auto.concat(ask)) b.push(await st(t)); ok(b.every((x, i) => x === (i === 3 ? 'выкл' : 'вкл')) && priv().offline === false, 'прежний выбор вернулся: ' + b.join()); }
     await wait(4600); await shot('priv-off'); if (SHOT) { await ui("(function(){var r=document.querySelectorAll('.setpage .swrow');r[r.length-1].scrollIntoView({behavior:'instant',block:'end'});return 1})()"); await shot('priv-low'); } seen.length = 0;
     await ui('winAPI.checkUpdate();1'); await wait(400); ok(seen.includes('api.github.com'), 'сеть снова есть: проверка обновлений ушла');
     await sw('Скачивание Bodycam'); await sw('«Сцена на двоих»'); await sw('Отправка автору'); seen.length = 0;

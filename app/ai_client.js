@@ -166,7 +166,7 @@
   }
 
   // «Плохой ответ» (01.12.2026): по нажатию человека — этот вопрос и ответ автору.
-  // На воркере хранится 30 дней (worker-ai, KV), к ИИ не идёт и ничего не тратит.
+  // На воркере хранится 30 дней (server.js, KV), к ИИ не идёт и ничего не тратит.
   // fb = {q, a, server, kind, where, ver, note}. Итог: {ok} или {ok:false, error}.
   async function feedback(fb) {
     var cfg = window.AI_CONFIG || {};

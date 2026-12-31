@@ -15,7 +15,7 @@ ok(/%USERPROFILE%\\AppData/.test(c), 'вместо пути — %USERPROFILE%');
 ok(D.clean('C:\\Users\\Иван Петров\\Desktop\\a.txt').indexOf('Иван') < 0, 'чужой профиль тоже');
 ok(D.clean('D:\\Пользователи\\vasya\\x').indexOf('vasya') < 0, 'русская папка профилей');
 ok(D.clean('ошибка https://secret-proxy.example.workers.dev/v1?key=abc').indexOf('secret') < 0, 'адрес убран');
-ok(D.clean('wss://protocol-duo.example.dev/room').indexOf('protocol-duo') < 0, 'адрес WebSocket убран');
+ok(D.clean('wss://my-duo.example.dev/room').indexOf('my-duo') < 0, 'адрес WebSocket убран');
 ok(D.clean('id 0123456789abcdef0123456789abcdef').indexOf('0123456789abcdef0123') < 0, 'длинный хеш убран');
 ok(D.clean('connect 10.0.0.5:443').indexOf('10.0.0.5') < 0 && D.clean('127.0.0.1:8777').indexOf('127.0.0.1') >= 0, 'внешний ip убран, свой оставлен');
 ok(D.clean('драйвер 32.0.21036.18').indexOf('32.0.21036.18') >= 0, 'версия драйвера не путается с ip');

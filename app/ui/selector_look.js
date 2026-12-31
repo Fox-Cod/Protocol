@@ -27,35 +27,10 @@
     report: ['M6.500 3.500h11A1.500 1.500 0 0 1 19 5v14a1.500 1.500 0 0 1-1.500 1.500h-11A1.500 1.500 0 0 1 5 19V5a1.500 1.500 0 0 1 1.500-1.500z', 'M8.500 8h7', 'M8.500 12h7', 'M8.500 16h4'],
     voice: ['M4 10.500v3', 'M8 7.500v9', 'M12 4.500v15', 'M16 7.500v9', 'M20 10.500v3'],
     law: ['M5 4.500h5.500A1.500 1.500 0 0 1 12 6v14a2 2 0 0 0-2-1.500H5z', 'M19 4.500h-5.500A1.500 1.500 0 0 0 12 6v14a2 2 0 0 1 2-1.500h5z'],
-    // значки макросов
     chat: ['M5 4.5h14A1.5 1.5 0 0 1 20.5 6v9a1.5 1.5 0 0 1-1.5 1.5h-7L7.5 20v-3.5H5A1.5 1.5 0 0 1 3.5 15V6A1.5 1.5 0 0 1 5 4.5z', 'M8 9h8', 'M8 12.3h5'],
     badge: ['M12 3l7 2.6v5.2c0 4.6-2.9 8.2-7 10.2-4.1-2-7-5.6-7-10.2V5.6z', 'M9 11.8l2.1 2.1 4-4.2'],
-    doc: ['M4.5 5.5h15A1.5 1.5 0 0 1 21 7v10a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17V7a1.5 1.5 0 0 1 1.5-1.5z', 'M8.3 12a1.9 1.9 0 1 0 0-3.8 1.9 1.9 0 0 0 0 3.8z', 'M5.7 15.5c.4-1.4 1.4-2 2.6-2s2.2.6 2.6 2', 'M14 10h4', 'M14 13.5h4'],
-    radio: ['M8 8h8a1.5 1.5 0 0 1 1.5 1.5V19a1.5 1.5 0 0 1-1.5 1.5H8A1.5 1.5 0 0 1 6.5 19V9.5A1.5 1.5 0 0 1 8 8z', 'M9 8V3.5', 'M9.5 11.5h5', 'M9.5 14h5', 'M12 17.5h.01'],
-    cuffs: ['M7.5 19a4 4 0 1 0 0-8 4 4 0 0 0 0 8z', 'M16.5 19a4 4 0 1 0 0-8 4 4 0 0 0 0 8z', 'M7.5 11V7.5A2.5 2.5 0 0 1 10 5h4a2.5 2.5 0 0 1 2.5 2.5V11'],
-    car: ['M4 16.5v-4l2-5A1.8 1.8 0 0 1 7.700 6.300h8.6A1.800 1.800 0 0 1 18 7.500l2 5v4z', 'M4.500 12h15', 'M6.500 16.500v2', 'M17.500 16.500v2', 'M7.500 14.300h.01', 'M16.500 14.300h.01'],
-    med: ['M9.500 4h5v5.500H20v5h-5.500V20h-5v-5.500H4v-5h5.500z'],
     star: ['M12 3.500l2.600 5.400 5.900.8-4.300 4.100 1 5.900L12 16.900l-5.200 2.800 1-5.900-4.300-4.100 5.900-.8z'],
-    hand: ['M8 12V6.300a1.400 1.400 0 0 1 2.800 0V11', 'M10.800 11V4.800a1.400 1.400 0 0 1 2.800 0V11', 'M13.600 11V6.300a1.400 1.400 0 0 1 2.800 0V14c0 4-2.200 6.500-5.500 6.500-2.700 0-4-1.200-5.300-3.700l-1.800-3.400a1.400 1.400 0 0 1 2.400-1.400L8 14'],
-    bolt: ['M13 3L5 13.500h6L10 21l8-10.500h-6z']
   };
-  var MACRO_ICONS = ['chat', 'badge', 'doc', 'radio', 'cuffs', 'car', 'med', 'hand', 'star', 'bolt'];
-  // Команды чата Majestic RP — список автора (24.12.2026): [команда, что вписать после неё, зачем]. Только подсказка в редакторе
-  // макросов: отправляется то, что написано в строке, и любая другая команда тоже подойдёт
-  var CMDS = [
-    ['Отыгровка', [['/me', 'действие', 'что делает ваш персонаж: /me надел наручники'], ['/do', 'описание', 'что происходит вокруг: /do Наручники на поясе.'], ['/try', 'действие', 'попытка, которая может сорваться']]],
-    ['Чаты', [['/b', 'текст', 'нонРП чат'], ['/s', 'текст', 'крик, слышно дальше обычного'], ['/w', 'ID текст', 'шёпот одному игроку'], ['/f', 'текст', 'фракция'], ['/fb', 'текст', 'фракция, нонРП'],
-      ['/c', 'текст', 'семья'], ['/cb', 'текст', 'семья, нонРП'], ['/g', 'текст', 'группа'], ['/gb', 'текст', 'группа, нонРП']]],
-    ['Госструктуры', [['/m', 'текст', 'мегафон'], ['/dep', 'текст', 'общая волна всех госорганизаций'], ['/gnews', 'текст', 'гос. волна на весь сервер'], ['/su', 'ID количество причина', 'розыск, без него не арестовать'],
-      ['/put', 'ID', 'посадить в машину, только силовики'], ['/pull', 'ID', 'вытащить из машины, только силовики'], ['/mark', '', 'подкрепление от своих'], ['/mark2', '', 'код всем силовым структурам'],
-      ['/spawncars', '', 'вернуть фракционные машины на место'], ['/wnews', 'текст', 'волна Weazel News'], ['/adv', 'текст', 'объявление Weazel News на телефоны игроков']]],
-    ['Общие', [['/report', 'текст', 'жалоба админам'], ['/vmute', 'static', 'заглушить игрока только у себя'], ['/promo', 'промокод', 'промокод']]]
-  ];
-  function cmdOf(t) {   // известная команда в начале строки: [команда, что вписать, зачем] или null
-    var m = /^\s*(\/\S+)/.exec(String(t || '')), got = null;
-    if (m) CMDS.forEach(function (g) { g[1].forEach(function (c) { if (c[0] === m[1].toLowerCase()) got = c; }); });
-    return got;
-  }
   // Все действия Protocol, какие можно поставить в круг: [id, название, группа, значок, где работает]. Первые три — по умолчанию,
   // остальные добавляет человек (решение автора 24.12.2026). voice — нужна служба речи. Выполняет selectorRun в main.js
   var ACTIONS = [
@@ -109,7 +84,7 @@
     if (v === 'list') return { up: n * 25 + (cam ? cam + 10 : 6), dn: n * 25 + 96, side: 352 };
     return { up: 290, dn: 390, side: 0 };   // edge
   }
-  var DEF = { view: 'ring', mode: 'hold', pick: 'click', wheel: 'game', at: 'center', idle: 15, size: 'auto', alpha: 100, bg: '', color: '', nums: true, name: true, hint: true, anim: true, cam: 'in', cue: 'bottom', cueSize: 's', pad: true, padKey: 'tab' };
+  var DEF = { view: 'ring', mode: 'hold', pick: 'click', wheel: 'game', keyAt: '', at: 'center', idle: 15, size: 'auto', alpha: 100, bg: '', color: '', nums: true, name: true, hint: true, anim: true, cam: 'in', cue: 'bottom', cueSize: 's', pad: true, padKey: 'tab' };
   // размеры круга (XL — сколько пускает экран) и текста подсказки Bodycam, точек при экране 1080
   var SCALE = { xs: 0.36, s: 0.5, m: 0.85, l: 1.2, xl: 1.9 }, CUE = { xs: 11, s: 13, m: 17, l: 21, xl: 26 };
   var VSCALE = { xs: 0.68, s: 0.8, m: 0.95, l: 1.2, xl: 1.9 };   // дуга, полоса, список, край: надписи внутри — мельче 0,68 не прочесть
@@ -129,6 +104,10 @@
     if ((m = /^NUM(\d)$/.exec(k))) return 96 + +m[1];
     return VK[k] || 0;
   }
+  // Клавиша, которой печатают (N, 5, Shift+N): занятая везде, она не печаталась бы ни в браузере, ни в самом Protocol
+  function typing(accel) { return !!accel && accel !== 'MouseMiddle' && !/(ctrl|control|cmd|command|alt|super|meta)\w*\+/i.test(accel) && !/(^|\+)F\d{1,2}$/i.test(accel); }
+  // Где работает клавиша Селектора (31.12.2026, просьба автора). Не выбирали: печатная — только в игре, сочетание — везде, как раньше
+  function keyAt(cfg, accel) { return cfg && cfg.keyAt || (typing(accel) ? 'game' : 'any'); }
   function isHex(c) { return typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c); }
   function clean(c) {
     c = c && typeof c === 'object' ? c : {};
@@ -139,6 +118,7 @@
       mode: one(c.mode, ['hold', 'press'], DEF.mode),      // hold — открыт, пока держат; press — нажать, чтобы открыть и закрыть
       pick: one(c.pick, ['click', 'release'], DEF.pick),    // чем выполнять при «Зажать»: щелчком или отпусканием на действии
       wheel: one(c.wheel, ['game', 'any'], DEF.wheel),      // колёсико: только в игре (и в самом Protocol) или в любой программе
+      keyAt: one(c.keyAt, ['game', 'any'], ''),             // клавиша: только в игре или везде; '' — не выбирали, см. keyAt()
       at: one(c.at, ['center', 'cursor'], DEF.at),
       idle: one(c.idle, IDLES, DEF.idle),
       size: one(c.size, ['auto'].concat(Object.keys(SCALE)), DEF.size),
@@ -182,5 +162,5 @@
     var p = n > 1 ? i / (n - 1) * (HUES.length - 1) : 0, k = Math.min(HUES.length - 2, Math.floor(p)), f = p - k, x = rgb(HUES[k]), y = rgb(HUES[k + 1]);
     return 'rgb(' + x.map(function (v, j) { return Math.round(v + (y[j] - v) * f); }).join(',') + ')';
   }
-  return { ICONS: ICONS, MACRO_ICONS: MACRO_ICONS, HUES: HUES, CMDS: CMDS, ACTIONS: ACTIONS, cmdOf: cmdOf, vkOf: vkOf, DEF: DEF, MAX: MAX, NOTES: NOTES, digit: digit, keys: keys, writeKey: writeKey, SCALE: SCALE, VSCALE: VSCALE, CUE: CUE, VIEWS: VIEWS, EDGE: EDGE, round: round, fixed: fixed, place: place, hit: hit, extent: extent, IDLES: IDLES, clean: clean, hue: hue, ink: ink, skin: skin, contrast: contrast, BG: BG, light: light, isHex: isHex };
+  return { ICONS: ICONS, HUES: HUES, ACTIONS: ACTIONS, vkOf: vkOf, typing: typing, keyAt: keyAt, DEF: DEF, MAX: MAX, NOTES: NOTES, digit: digit, keys: keys, writeKey: writeKey, SCALE: SCALE, VSCALE: VSCALE, CUE: CUE, VIEWS: VIEWS, EDGE: EDGE, round: round, fixed: fixed, place: place, hit: hit, extent: extent, IDLES: IDLES, clean: clean, hue: hue, ink: ink, skin: skin, contrast: contrast, BG: BG, light: light, isHex: isHex };
 });

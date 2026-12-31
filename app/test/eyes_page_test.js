@@ -117,10 +117,10 @@ app.whenReady().then(async () => { try {
   ok(await btnT('Без Очевидца') && await until(() => starts === 3, 3000) && await ui("localStorage.getItem('lumenBodycamEyes')==='0'"), '«Без Очевидца» — выключен, обычная запись пошла');
   await bcpage(1040, 720); await ui("localStorage.setItem('lumenVoiceSplit','full');1"); await bcpage(1040, 720);
   await ui("[].filter.call(document.querySelectorAll('.bcpage .cxghost'),function(b){return /^Настройки/.test(b.textContent)})[0].click();1"); await until(() => ui("!!document.querySelector('.bxrecs')"), 3000); await shot('9-rec');
-  ok(await ui("/по голосам · Очевидец/.test(document.querySelector('.bxrecs').textContent)"), 'в настройках — чего не хватает до рекомендуемого');
+  ok(await ui("(function(t){return /Очевидец/.test(t)&&!/голосам/.test(t)})(document.querySelector('.bxrecs').textContent)"), 'в настройках — чего не хватает до рекомендуемого; деление реплик не советуем');
   await ui("document.querySelector('.bxrecs button').click();1"); await wait(300);
-  ok(await ui("localStorage.getItem('lumenVoiceSplit')==='voice'&&localStorage.getItem('lumenBodycamEyes')==='1'&&document.querySelector('.bxrecs').className==='bxrecs ok'"), '«Включить» — всё рекомендуемое включено'); await shot('10-rec-on');
-  const over9 = await ui("(function(){var b=document.querySelector('.cxshb');return b.scrollHeight-b.clientHeight})()"); ok(over9 <= 1, 'и всё без прокрутки в 1040×720', over9);
+  ok(await ui("localStorage.getItem('lumenVoiceSplit')==='full'&&localStorage.getItem('lumenBodycamEyes')==='1'&&document.querySelector('.bxrecs').className==='bxrecs ok'"), '«Включить» — всё рекомендуемое включено, деление реплик — как выбрал человек'); await shot('10-rec-on');
+  const over9 = await ui("(function(){var b=document.querySelector('.cxshb');return b.scrollHeight-b.clientHeight})()"); ok(over9 <= 1, 'и всё без прокрутки в 1040×720' + (over9 > 1 ? ": лишних " + over9 : ""));
   ok(!errs.length, 'ошибок в окне нет' + (errs.length ? ': ' + errs.slice(0, 2).join(' | ').slice(0, 300) : ''));
   } catch (e) { bad++; console.log('ОШИБКА', e && e.stack || e); }
   console.log(bad ? 'ПРОВАЛОВ: ' + bad : '«Очевидец» в окне: всё в порядке'); app.exit(bad ? 1 : 0);

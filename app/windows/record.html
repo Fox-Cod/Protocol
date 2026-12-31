@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; media-src 'self' file:; form-action 'none'; base-uri 'none'; frame-src 'none'; object-src 'none'" />
+<title>Запись задержания</title>
+<!--
+  «Запись задержания» (28.12.2026, bodycam/record_show.js): видео человека и отметки сцены рядом. Окно показывают в Discord
+  адвокату, прокурору или начальству — поэтому здесь НЕТ подсказок офицеру, ответов ИИ и заметок, а то, в чём Bodycam
+  не уверен (услышанные статьи, вопросы), видно только в «Править».
+-->
+<link rel="stylesheet" href="fonts/ui.css" />
+<style>
+  *{margin:0;padding:0;box-sizing:border-box}
+  [hidden]{display:none !important}   /* иначе display кнопки сильнее */
+  :root{color-scheme:dark;--bg:#0c0c12;--bar:#12121a;--card:#181823;--line:#282836;--ink:#f1f0f8;--ink2:#cbc9da;--muted:#9c9ab0;--accent:#7d74ff;--soft:rgba(125,116,255,.16);--warn:#e9b04f;--ok:#5fc48d}
+  html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--ink);font:500 13px/1.45 Manrope,'Segoe UI',system-ui,sans-serif;-webkit-user-select:none;user-select:none}
+  body{display:flex;flex-direction:column}
+  button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+  button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex:none}
+  header{-webkit-app-region:drag;height:40px;flex:none;display:flex;align-items:center;gap:10px;padding:0 150px 0 14px;background:var(--bar);border-bottom:1px solid var(--line)}
+  header b{font-weight:800;font-size:13px;white-space:nowrap} header span{color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 318px}
+  .left{min-width:0;min-height:0;display:flex;flex-direction:column}
+  .stage{flex:1;min-height:0;position:relative;background:#000;display:flex;align-items:center;justify-content:center}
+  video{width:100%;height:100%;object-fit:contain;display:block;cursor:pointer}
+  .now{position:absolute;left:16px;top:14px;max-width:70%;padding:7px 12px;border-radius:9px;background:rgba(12,12,18,.82);font-weight:700;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none}
+  .now.on{opacity:1}
+  .fail{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:30px;text-align:center;background:var(--bg)}
+  .fail.on{display:flex} .fail h2{font-size:19px;font-weight:800} .fail p{max-width:480px;color:var(--ink2)}
+  .line{position:relative;height:30px;margin:0 16px;flex:none;cursor:pointer;touch-action:none}
+  .line i{position:absolute;left:0;right:0;top:13px;height:5px;border-radius:3px;background:#2b2b3a;overflow:hidden}
+  .line i u{position:absolute;left:0;top:0;bottom:0;background:var(--accent);width:0}
+  .line .tk{position:absolute;top:6px;width:4px;height:19px;margin-left:-2px;border-radius:2px;background:var(--warn);box-shadow:0 0 0 2px var(--bg)}
+  .line .tk.rng{height:5px;top:13px;margin-left:0;border-radius:3px;opacity:.75;box-shadow:none;pointer-events:none}
+  .line .tk:hover,.line .tk.cur{background:#fff}
+  .ctl{display:flex;align-items:center;gap:6px;height:50px;padding:0 12px;flex:none}
+  .ib{width:34px;height:34px;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;color:var(--ink2)} .ib:hover{background:var(--card);color:var(--ink)}
+  .ib.play{background:var(--accent);color:#fff;width:40px} .ib.play:hover{background:#8f87ff}
+  .ib.txt{width:auto;padding:0 10px;font-weight:700;font-size:12px}
+  .time{margin:0 6px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap} .time s{text-decoration:none;color:var(--muted);font-weight:500}
+  .gap{flex:1} input[type=range]{width:84px;accent-color:var(--accent)}
+  aside{min-width:0;min-height:0;display:flex;flex-direction:column;border-left:1px solid var(--line);background:var(--bar)}
+  .ah{display:flex;align-items:center;gap:8px;padding:12px 12px 10px 16px;flex:none} .ah b{font-weight:800;flex:1}
+  .btn{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 11px;border-radius:8px;background:var(--card);border:1px solid var(--line);font-weight:700;font-size:12px;color:var(--ink2);white-space:nowrap}
+  .btn:hover{color:var(--ink);border-color:#46465c} .btn.pri{background:var(--accent);border-color:var(--accent);color:#fff}
+  .btn svg{width:13px;height:13px}
+  .note{margin:0 12px 10px;padding:10px 12px;border-radius:10px;background:var(--card);border:1px solid var(--line);font-size:12px;color:var(--ink2);flex:none}
+  .note.warn{border-color:rgba(233,176,79,.5)} .note b{color:var(--ink)} .note .row{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+  .list{flex:1;min-height:0;overflow-y:auto;padding:0 8px 12px;scrollbar-width:thin;scrollbar-color:#3a3a4d transparent}
+  .mk{position:relative;border-radius:10px} .mk + .mk{margin-top:2px}
+  .mk>button.go{display:grid;grid-template-columns:auto minmax(0,1fr);gap:1px 11px;width:100%;text-align:left;padding:9px 10px;border-radius:10px}
+  .mk>button.go:hover{background:var(--card)} .mk.cur{background:var(--soft);box-shadow:inset 0 0 0 1px rgba(125,116,255,.5)} .mk.cur>button.go:hover{background:none}
+  .mk .t{font-weight:700;font-variant-numeric:tabular-nums;color:var(--warn);min-width:44px} .mk .l{font-weight:700;overflow-wrap:anywhere}
+  .mk .c{grid-column:2;font-size:11.5px;color:var(--muted)}
+  .mk .law{display:none;margin:0 10px 9px 65px;font-size:12px;color:var(--ink2);line-height:1.5;-webkit-user-select:text;user-select:text} .mk.cur .law{display:block}
+  .mk.out .t{color:var(--muted)} .mk.out>button.go{opacity:.55}
+  .ed{display:none;gap:6px;padding:0 10px 9px 65px;flex-wrap:wrap} body.edit .ed{display:flex}
+  body:not(.edit) .mk.off{display:none} .mk.off .l{text-decoration:line-through;color:var(--muted)}
+  .empty{padding:18px 12px;color:var(--muted);text-align:center}
+  @media (max-width:900px){main{grid-template-columns:minmax(0,1fr) 250px}.mk .law,.ed{margin-left:0;padding-left:10px}.mk .law{padding-left:0}.hidew{display:none}}
+</style>
+</head>
+<body>
+<header><svg viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="3"/><circle cx="12" cy="9" r="3"/><path d="M9.5 17h5"/></svg><b>Запись задержания</b><span id="sub"></span></header>
+<main>
+  <section class="left">
+    <div class="stage"><video id="v" preload="auto"></video><div class="now" id="now"></div>
+      <div class="fail" id="fail"><h2>Это видео здесь не открылось</h2><p id="failT"></p><button class="btn pri" id="player">Открыть в вашем плеере</button></div></div>
+    <div class="line" id="line"><i><u id="fill"></u></i><div id="ticks"></div></div>
+    <div class="ctl">
+      <button class="ib play" id="play" title="Пуск и пауза — пробел"></button>
+      <button class="ib" id="back" title="Назад на 5 секунд — ←"><svg viewBox="0 0 24 24"><path d="M4 5v5h5M4.6 10a8 8 0 1 1-.4 4"/></svg></button>
+      <button class="ib" id="fwd" title="Вперёд на 5 секунд — →"><svg viewBox="0 0 24 24"><path d="M20 5v5h-5M19.4 10a8 8 0 1 0 .4 4"/></svg></button>
+      <span class="time"><span id="cur">0:00</span> <s>/ <span id="dur">0:00</span></s></span><span class="time hidew"><s id="clock"></s></span>
+      <span class="gap"></span>
+      <button class="ib txt" id="track" hidden></button>
+      <button class="ib txt" id="rate" title="Скорость">1×</button>
+      <button class="ib" id="mute" title="Звук — M"></button><input type="range" id="vol" class="hidew" min="0" max="1" step="0.02" value="1" aria-label="Громкость">
+    </div>
+  </section>
+  <aside>
+    <div class="ah"><b>Ход задержания</b><button class="btn" id="edit" title="Скрыть неверную отметку, поправить время, выбрать другое видео"></button></div>
+    <div id="notes"></div>
+    <div class="list" id="list"></div>
+  </aside>
+</main>
+<script src="../bodycam/video_time.js"></script>
+<script>
+(function () {
+  'use strict';
+  var api = window.recAPI, VT = window.VideoTime, $ = function (id) { return document.getElementById(id) }, v = $('v'), d = null, edit = false, twin = null, hint = localStorage.getItem('recHint') !== '1', curId = '', noTime = false;
+  var SVG = { play: '<svg viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z" fill="currentColor"/></svg>', pause: '<svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="3.4"/></svg>',
+    vol: '<svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></svg>', off: '<svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM16.5 9.5l5 5M21.5 9.5l-5 5"/></svg>',
+    pen: '<svg viewBox="0 0 24 24"><path d="M4 20l1-4L16 5l3 3L8 19z"/></svg>', ok: '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>' };
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e }
+  function btn(text, cls, fn) { var b = el('button', cls || 'btn', text); b.onclick = function (e) { e.stopPropagation(); fn() }; return b }
+  function dur() { return isFinite(v.duration) && v.duration > 0 ? v.duration : d && d.video.duration || 0 }
+  function at(m) { return m.t + (d.shift || 0) }
+  function out(m) { var t = at(m); return d.shift == null ? '' : t < -0.5 ? 'до начала видео' : dur() && t > dur() + 1 ? 'после конца видео' : '' }
+  function shown() { return d.marks.filter(function (m) { return m.on }) }
+
+  // ── звук: микрофон бывает отдельной дорожкой — вторая играет рядом, вторым проигрывателем того же файла ──
+  // NVIDIA пишет «игра» и «микрофон»; у OBS первая обычно уже общая, поэтому там вторая — по кнопке
+  var two = false;
+  function trackBtn() {
+    var n = d.video.audio || 0, b = $('track');
+    b.hidden = n < 2; b.textContent = two ? 'Звук: обе дорожки' : 'Звук: дорожка 1 из ' + n;
+    b.title = 'В файле несколько звуковых дорожек. Не слышно вас или игру — нажмите';
+  }
+  function setTwin(on) {
+    two = on;
+    if (twin) { twin.pause(); twin.removeAttribute('src'); twin.load(); twin = null }
+    if (on) {
+      var a = twin = document.createElement('video');
+      a.preload = 'auto'; a.src = d.url;
+      a.addEventListener('loadedmetadata', function () {
+        var t = a.audioTracks;
+        if (twin !== a) return;
+        if (!t || t.length < 2) { two = false; twin = null; trackBtn(); return }
+        t[1].enabled = true; t[0].enabled = false;
+        if (a.videoTracks && a.videoTracks[0]) a.videoTracks[0].selected = false;   // картинку второй раз не раскодировать
+        sync(true);
+      });
+    }
+    trackBtn();
+  }
+  function sync(hard) {
+    if (!twin || twin.readyState < 1) return;
+    twin.volume = v.volume; twin.muted = v.muted; twin.playbackRate = v.playbackRate;
+    if (hard || Math.abs(twin.currentTime - v.currentTime) > 0.12) twin.currentTime = v.currentTime;
+    if (v.paused || v.seeking) twin.pause(); else if (twin.paused) twin.play().catch(function () {});
+  }
+
+  // ── список отметок ──
+  function setHere(m) { d.shift = v.currentTime - m.t; api.edit({ shift: d.shift }); noTime = false; draw() }
+  function toggle(m) { m.on = !m.on; var p = {}; p[m.id] = m.on; api.edit({ pick: p }); draw() }
+  function notes() {
+    var box = $('notes'); box.textContent = '';
+    function note(cls, parts, btns) { var n = el('div', 'note ' + cls); parts.forEach(function (x) { n.appendChild(typeof x === 'string' ? document.createTextNode(x) : x) }); if (btns) { var r = el('div', 'row'); btns.forEach(function (b) { r.appendChild(b) }); n.appendChild(r) } box.appendChild(n) }
+    function files() { return d.others.slice(0, 3).map(function (o) { return btn('Видео: ' + (o.name.length > 26 ? o.name.slice(0, 25) + '…' : o.name), 'btn', function () { other(o.k) }) }).concat([btn('Другой файл…', 'btn', function () { other(null) })]) }
+    if (d.shift == null) { note('warn', [el('b', '', 'Время видео не определилось. '), 'Остановите видео на любом событии из списка и нажмите у него «Это сейчас» — остальные встанут сами.'], files()); return }
+    if (edit) {
+      note('', ['Отметка не на месте? Остановите видео на этом событии и нажмите «Это сейчас» — сдвинутся все. Зачёркнутое на показе не видно.'],
+        files());
+      return;
+    }
+    if (hint) note('', [el('b', '', 'Как показать: '), 'в Discord — «Демонстрация экрана», вкладка «Приложения», окно «Запись задержания». Включите там звук.'], [btn('Понятно', 'btn', function () { hint = false; localStorage.setItem('recHint', '1'); notes() })]);
+  }
+  function draw() {
+    document.body.classList.toggle('edit', edit);
+    $('edit').innerHTML = edit ? SVG.ok : SVG.pen; $('edit').appendChild(document.createTextNode(edit ? 'Готово' : 'Править')); $('edit').classList.toggle('pri', edit);
+    var L = $('list'); L.textContent = '';
+    d.marks.forEach(function (m) {
+      var o = out(m), row = el('div', 'mk' + (m.on ? '' : ' off') + (o ? ' out' : '')); row.dataset.id = m.id;
+      var b = el('button', 'go'); b.append(el('span', 't', d.shift == null ? '—' : o ? '—' : VT.fmt(at(m))), el('span', 'l', m.label));
+      b.appendChild(el('span', 'c', [o, VT.clock(d.wall0 + m.t * 1000), m.ref].filter(Boolean).join(' · ')));
+      b.onclick = function () { if (d.shift == null || o) return; curId = m.id; seek(Math.max(0, at(m) - 1)); mark() };
+      row.appendChild(b);
+      if (m.law) row.appendChild(el('div', 'law', m.law.length > 320 ? m.law.slice(0, 319) + '…' : m.law));
+      var e = el('div', 'ed'); e.append(btn('Это сейчас', 'btn', function () { setHere(m) }), btn(m.on ? 'Скрыть' : 'Показать', 'btn', function () { toggle(m) }));
+      row.appendChild(e); L.appendChild(row);
+    });
+    if (!d.marks.length || (!edit && !shown().length)) L.appendChild(el('div', 'empty', 'Отметок нет'));
+    ticks(); notes(); mark();
+  }
+  function ticks() {
+    var T = $('ticks'), D = dur(); T.textContent = '';
+    if (!D || d.shift == null) return;
+    shown().forEach(function (m) {
+      if (out(m)) return;
+      if (m.end != null) { var r = el('div', 'tk rng'); r.style.left = at(m) / D * 100 + '%'; r.style.width = Math.max(0, Math.min(D, m.end + d.shift) - at(m)) / D * 100 + '%'; T.appendChild(r) }
+      var k = el('div', 'tk'); k.dataset.id = m.id; k.style.left = Math.max(0, at(m)) / D * 100 + '%'; k.title = VT.fmt(at(m)) + ' — ' + m.label; T.appendChild(k);
+    });
+  }
+  // текущая отметка — последняя, что уже наступила
+  function mark() {
+    var t = v.currentTime, now = null;
+    if (d.shift != null) shown().forEach(function (m) { if (!out(m) && at(m) <= t + 1.05) now = m });
+    if (now && curId) { var c = d.marks.filter(function (m) { return m.id === curId })[0]; if (c && c.on && Math.abs(at(c) - t) < 1.3) now = c; else curId = '' }
+    var id = now ? now.id : '';
+    document.querySelectorAll('.mk,.tk').forEach(function (e) { e.classList.toggle('cur', !!id && e.dataset.id === id) });
+    var n = $('now'), on = !!now && t - at(now) < 5; n.classList.toggle('on', on); if (on) n.textContent = now.label;
+    if (id !== mark.last) { mark.last = id; var r = id && document.querySelector('.mk.cur'); if (r && !edit) r.scrollIntoView({ block: 'nearest' }) }
+  }
+
+  // ── проигрыватель ──
+  function seek(t) { v.currentTime = Math.max(0, Math.min(dur() || t, t)) }
+  function play() { if (v.paused) v.play().catch(function () {}); else v.pause() }
+  function paint() {
+    var D = dur(), t = v.currentTime;
+    $('cur').textContent = VT.fmt(t); $('dur').textContent = VT.fmt(D); $('fill').style.width = (D ? t / D * 100 : 0) + '%';
+    $('clock').textContent = d.shift != null ? VT.clock(d.wall0 + (t - d.shift) * 1000) : '';
+    $('play').innerHTML = v.paused ? SVG.play : SVG.pause; $('mute').innerHTML = v.muted || !v.volume ? SVG.off : SVG.vol;
+    mark();
+  }
+  function fail() {
+    if (!d) return;
+    var c = d.video.codec;
+    $('failT').textContent = (c && c !== 'H.264' ? 'Видео записано в формате ' + c + ', а этот ПК не может показать его внутри Protocol. ' : '') + 'Откройте его в своём плеере и покажите то окно, а время событий смотрите здесь. На будущее: выберите в программе записи формат MP4 и кодек H.264.';
+    $('fail').classList.add('on');
+  }
+  function load(x) {
+    if (!x) return;
+    d = x; noTime = d.shift == null; edit = noTime; curId = ''; mark.last = null;
+    $('fail').classList.remove('on');
+    $('sub').textContent = [d.server, new Date(d.wall0).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })].filter(Boolean).join(' · ');
+    $('sub').title = d.video.name;
+    v.src = d.url; v.load();
+    setTwin(d.video.audio === 2 && !/^20\d\d-\d\d-\d\d[ _]\d\d-\d\d-\d\d/.test(d.video.name) && !/\.mkv$/i.test(d.video.name));
+    draw(); paint();
+  }
+  function other(k) { v.pause(); api.other(k).then(function (r) { if (r && r.url) load(r); else if (r && r.error) { edit = true; draw(); $('notes').firstChild.textContent = r.error } }) }
+
+  ['timeupdate', 'durationchange', 'seeked', 'volumechange', 'ratechange', 'play', 'pause'].forEach(function (n) { v.addEventListener(n, function () { if (!d) return; if (n === 'durationchange') draw(); paint(); sync(n === 'seeked') }) });
+  v.addEventListener('waiting', function () { if (twin) twin.pause() }); v.addEventListener('playing', function () { sync(true) });
+  v.addEventListener('error', fail);
+  // звук есть, а картинки нет: кодек видео этому ПК не по силам
+  v.addEventListener('loadeddata', function () { if (!v.videoWidth) fail() });
+  v.onclick = play; $('play').onclick = play; $('back').onclick = function () { seek(v.currentTime - 5) }; $('fwd').onclick = function () { seek(v.currentTime + 5) };
+  $('rate').onclick = function () { var R = [1, 1.5, 2, 0.5], i = (R.indexOf(v.playbackRate) + 1) % R.length; v.playbackRate = R[i]; this.textContent = String(R[i]).replace('.', ',') + '×' };
+  $('mute').onclick = function () { v.muted = !v.muted }; $('vol').oninput = function () { v.muted = false; v.volume = +this.value }; $('track').onclick = function () { setTwin(!two) };
+  $('edit').onclick = function () { edit = !edit; draw() }; $('player').onclick = function () { api.player() };
+  var drag = false;
+  function to(e) { var r = $('line').getBoundingClientRect(); seek((e.clientX - r.left) / r.width * dur()) }
+  $('line').onpointerdown = function (e) { var id = e.target.dataset && e.target.dataset.id; if (id) { var m = d.marks.filter(function (x) { return x.id === id })[0]; curId = id; seek(Math.max(0, at(m) - 1)); return } drag = true; this.setPointerCapture(e.pointerId); to(e) };
+  $('line').onpointermove = function (e) { if (drag) to(e) }; $('line').onpointerup = $('line').onpointercancel = function () { drag = false };
+  function step(s) { var L = shown().filter(function (m) { return !out(m) }), t = v.currentTime + 1, m = s > 0 ? L.filter(function (x) { return at(x) > t + 0.3 })[0] : L.filter(function (x) { return at(x) < t - 1.5 }).pop(); if (m && d.shift != null) { curId = m.id; seek(Math.max(0, at(m) - 1)) } }
+  window.addEventListener('keydown', function (e) {
+    if (!d || e.ctrlKey || e.altKey || e.metaKey) return;
+    var k = e.code, f = { Space: play, ArrowLeft: function () { seek(v.currentTime - 5) }, ArrowRight: function () { seek(v.currentTime + 5) }, ArrowUp: function () { step(-1) }, ArrowDown: function () { step(1) }, KeyM: function () { v.muted = !v.muted } }[k];
+    if (!f || (e.target.tagName === 'INPUT' && k !== 'Space')) return;
+    e.preventDefault(); f();
+  });
+  api.onData(load); api.data().then(load);
+})();
+</script>
+</body>
+</html>

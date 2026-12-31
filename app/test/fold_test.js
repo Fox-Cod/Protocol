@@ -43,7 +43,7 @@ app.whenReady().then(async () => {
       }
       ok(Object.keys(all).length >= 17 && !bad.length, 'сворачиваются все группы: ' + Object.keys(all).length + (bad.length ? ' — ' + bad.slice(0, 4).join('; ') : ''));
       await main.loadFile(path.join(APP, 'lumen.html')); await wait(1500); await goSec();
-      ok((await keys()).length === 7 && await under('selector:Вид') === 0 && await under('selector:Действия') === 0, 'после перезапуска свёрнутые так и остались');
+      ok((await keys()).length === 5 && await under('selector:Вид') === 0 && await under('selector:Действия') === 0, 'после перезапуска свёрнутые так и остались');
       for (const n of ['Селектор', 'Вид и режимы', 'Горячие клавиши', 'Приватность', 'Данные', 'О программе']) { await byText('.nav .navitem', n); await wait(300); await calm(); for (const k of await keys()) { await head(k); if (await under(k) !== all[k]) bad.push(k + ': было ' + all[k] + ', вернулось ' + await under(k)); } }
       ok(!bad.length && await ls('lumenSetFold') === null, 'второй щелчок возвращает всё как было' + (bad.length ? ' — ' + bad.slice(0, 4).join('; ') : ''));
       await goSec(); await click('[data-add="ai"]'); await click('.selreset'); await calm(); ok(await under('selector:Действия') === all['selector:Действия'] && await ls('lumenSetFold') === null, '«Как было» рядом с заголовком группу не сворачивает');
@@ -55,14 +55,13 @@ app.whenReady().then(async () => {
         setTimeout(function(){var A=document.getAnimations().filter(function(a){return a.transitionProperty&&a.effect.target.closest('.setpage')});A.forEach(function(a){a.pause()});
           for(var t=0;t<=256;t+=16){A.forEach(function(a){a.currentTime=Math.min(t,a.effect.getComputedTiming().endTime-0.01)});put(t)}A.forEach(function(a){a.finish()});put(272);done(f)},40)})`);
       const jerks = [];
-      for (const [n, k, only] of [['Селектор', 'selector:Вид'], ['Селектор', 'selector:Оформление', 1], ['Селектор', 'selector:Действия'], ['Приватность', 'net:ИИ и голосовой вопрос'], ['Данные', 'data:Файлы Protocol'], ['Вид и режимы', 'view:Оформление']]) {
+      for (const [n, k, only] of [['Селектор', 'selector:Вид'], ['Селектор', 'selector:Открытие'], ['Селектор', 'selector:Оформление', 1], ['Приватность', 'net:ИИ и голосовой вопрос'], ['Данные', 'data:Файлы Protocol'], ['Вид и режимы', 'view:Оформление']]) {
         await byText('.nav .navitem', n); await wait(450); if (only) await ui(`document.querySelector('.setpage [data-fold="${k}"]').scrollIntoView();1`);
         for (const way of ['закрытие', 'открытие']) { const f = await film(k), y = f.map((x) => x[3]), all2 = Math.abs(y[y.length - 1] - y[0]), dir = Math.sign(y[y.length - 1] - y[0]); let step = 0, back = 0, mid = 0;
           for (let i = 1; i < f.length; i++) { const d = (y[i] - y[i - 1]) * dir, dt = Math.max(16, f[i][0] - f[i - 1][0]); step = Math.max(step, d / dt * 16 / all2); back = Math.max(back, -d); if (y[i] !== y[0] && y[i] !== y[y.length - 1]) mid++; }
           const w = Math.max(...f.map((x) => x[1])) - Math.min(...f.map((x) => x[1])), own = Math.max(...f.map((x) => x[2])) - Math.min(...f.map((x) => x[2])), say = `${k} ${way}: ширина ±${w.toFixed(0)}, заголовок ±${own.toFixed(0)}, шаг ${(step * 100).toFixed(0)} % из ${all2.toFixed(0)} px, назад ${back.toFixed(1)}, кадров ${mid}`;
           if (process.env.FILM) log.push('    ' + say); if (w > 0.5 || (!only && own > 0.5) || step > 0.3 || back > 1 || mid < 4) jerks.push(say); } }
-      ok(!jerks.length, 'сворачивается плавно, страница вбок не прыгает' + (jerks.length ? ':\n      ' + jerks.join('\n      ') : '')); await goSec();
-      await click('.pvkc'); await head('selector:Ввод в чат игры'); await head('selector:Ввод в чат игры'); ok(!(await ui("!!document.querySelector('.pvkc.cap')")), 'спрятали поле клавиши — нажатий оно больше не ждёт'); }
+      ok(!jerks.length, 'сворачивается плавно, страница вбок не прыгает' + (jerks.length ? ':\n      ' + jerks.join('\n      ') : '')); }
     ok(!errs.length, 'ошибок в окне нет' + (errs.length ? ': ' + errs.slice(0, 3).join(' | ') : ''));
     // страховка: отрисовка упала — не пустое окно без рамки, а понятный экран с выходом
     await ui("window.__g = SelectorLook.place; SelectorLook.place = function () { throw new Error('проверка страховки') }; var b = Array.from(document.querySelectorAll('.nav .navitem')).filter(function (x) { return /Селектор/.test(x.textContent) })[0]; b && b.click(); 1");

@@ -745,6 +745,52 @@ ok(len(_n) == 1 and _s.model is pv.DICT.get(), 'GigaAM одна на Alt+V, за
 pv.load_gigaam, pv.model_cached = _load, _ready
 pv.drop_gigaam()
 
+print('разбор готового ролика — «Найти моменты» (28.12.2026, без модели):')
+_keep = pv.load_gigaam, pv.model_cached, pv.ensure_spk_model
+pv.load_gigaam, pv.model_cached, pv.ensure_spk_model = (lambda path: types.SimpleNamespace(recognize=lambda pcm, sample_rate=0: types.SimpleNamespace(text='проверка', tokens=['про', 'верка'], timestamps=[0.1, 0.5], logprobs=[-0.1, -0.1]))), (lambda size: True), (lambda note: None)
+_dir = tempfile.mkdtemp(prefix='protocol-moments-')
+_raw, _other = os.path.join(_dir, 'sound.raw'), os.path.join(tempfile.gettempdir(), 'protocol_scan_%d.raw' % os.getpid())
+try:
+    _t = np.arange(16000 * 12) / 16000.0
+    _snd = (np.sin(2 * np.pi * 180 * _t) + 0.5 * np.sin(2 * np.pi * 700 * _t)) * 6000 * (((_t > 2) & (_t < 4)) | ((_t > 7) & (_t < 9)))
+    _snd.astype('<i2').tofile(_raw)
+    shutil.copy(_raw, _other)
+    for _bad in (_other, os.path.join(_dir, 'нет.raw'), '', None):
+        try:
+            pv.SCAN.start(_bad); ok(False, 'чужой файл не читается: %r' % _bad)
+        except ValueError:
+            pass
+    ok(True, 'читается только файл из своей временной папки')
+    pv.drop_gigaam()
+    pv.SCAN.start(_raw)
+    ok(pv.SCAN.busy(), 'разбор идёт')
+    try:
+        pv.SCAN.start(_raw); ok(False, 'второй разбор разом — отказ')
+    except ValueError:
+        ok(True, 'второй разбор разом — отказ')
+    for _ in range(300):
+        _st = pv.SCAN.state()
+        if _st['state'] != 'run':
+            break
+        time.sleep(0.05)
+    _it = [x for x in _st.get('items', []) if x['kind'] == 'utt']
+    ok(_st['state'] == 'done' and len(_it) == 2 and abs(_it[0]['t0'] - 2) < 0.6 and abs(_it[1]['t0'] - 7) < 0.6,
+       'реплики — со временем ролика: %s' % (_st.get('error') or [(x['t0'], x['text']) for x in _it]))
+    ok(pv.SCAN.state() == {'state': 'none'}, 'отданные реплики в памяти службы не остаются')
+    pv.SCAN.start(_raw); pv.SCAN.cancel()
+    for _ in range(100):
+        _st = pv.SCAN.state()
+        if _st['state'] != 'run':
+            break
+        time.sleep(0.05)
+    ok(_st['state'] in ('off', 'done'), 'отмена останавливает: %s' % _st['state'])
+finally:
+    shutil.rmtree(_dir, ignore_errors=True)
+    if os.path.exists(_other):
+        os.remove(_other)
+    pv.drop_gigaam()
+    pv.load_gigaam, pv.model_cached, pv.ensure_spk_model = _keep
+
 print('голос персонажа (22.12.2026, без модели):')
 _o = subprocess.run([sys.executable, '-c', 'import sys; sys.path.insert(0, %r); import protocol_voice; print("torch" in sys.modules)'
                      % os.path.dirname(os.path.abspath(pv.__file__))], capture_output=True, text=True).stdout.strip()

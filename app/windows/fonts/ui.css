@@ -1,0 +1,4 @@
+/* Шрифт Protocol — Manrope (OFL): один у главного окна и окон поверх игры, на любом ПК одинаковый.
+   Раньше стоял 'Inter', которого почти ни у кого нет: Windows подставляла Segoe UI, а жирность 800 — Segoe UI Black, буквы слипались. */
+@font-face{font-family:Manrope;src:url(manrope-cyr.woff2) format('woff2');font-weight:200 800;unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
+@font-face{font-family:Manrope;src:url(manrope-lat.woff2) format('woff2');font-weight:200 800}

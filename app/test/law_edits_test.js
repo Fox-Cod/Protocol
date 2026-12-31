@@ -43,7 +43,7 @@ app.whenReady().then(async () => {
     // ИИ — подмена: показывает, что дали бы модели
     const ask = async (q) => {
       await ui(`window.__ctx=null; if(!window.__ask0) window.__ask0=ProtocolAI.ask; window.makeProxyLLM=function(){return function(){return Promise.resolve('x')}}; ProtocolAI.ask=function(o){ var g=o.index.searchBalanced(o.question,20,4); window.__ctx=g.map(function(h){return o.ctxLine(h.doc)}).filter(Boolean).join('\\n'); return Promise.resolve({text:'ОТВЕТ: ок', kind:'general', cites:[], ms:{}}) }; 1`);
-      await nav('/ИИ-ассистент/'); await wait(200);
+      await ui("document.querySelector('.navtop .makenote').click();1"); await wait(200);
       await ui("(function(){var t=document.querySelector('.aibar textarea, .aiin textarea, .main textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(t," + JSON.stringify(q) + "); t.dispatchEvent(new Event('input',{bubbles:true})); return 1})()");
       await wait(120); await ui("(function(){var t=document.querySelector('.aibar textarea, .aiin textarea, .main textarea'); t.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',code:'Enter',bubbles:true})); return 1})()");
       await until(() => ui('window.__ctx!==null'), 3000); return String(await ui('window.__ctx'));

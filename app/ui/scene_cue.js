@@ -76,19 +76,22 @@
       } else {
         if (was) { stopT = now; stopD = d; }
         was = false;
-        if (stopT && now - stopT < 6000) {
+        if (stopT && now - stopT < 6000 && !stopD.quiet) {
           out.push({ k: 'info', t: 'Запись остановлена', s: (stopD.detainedAt ? 'задержан в ' + stopD.detainedAt + ' · ' : '')
             + 'этапов ' + done(stopD) + ' из ' + (stopD.stages || []).length + ' · всё записанное — во вкладке Bodycam' });
         }
         return out;
       }
       if (d.starting) {
+        if (d.quiet) return out;
         out.push(d.download ? { k: 'info', t: 'Скачивается модель ' + (d.download.label || '') + ' · ' + d.download.pct + '%', s: (d.download.got || '') + ' из ' + (d.download.total || '') + ' · один раз, микрофон ещё не включён' }
           : { k: 'info', t: 'Bodycam запускается', s: 'микрофон ещё не включён' });
         return out;
       }
       if (d.fault && fresh('f:' + d.fault, now, 15000)) out.push({ k: 'bad', t: 'Bodycam не слышит', s: d.fault });
+      if (d.video && fresh('v:' + d.video, now, 15000)) out.push({ k: 'bad', t: 'Видео не пишется', s: d.video });
       (d.warns || []).slice(0, 1).forEach(function (w) { var key = 'w:' + w.replace(/\d+/g, '#'); if (fresh(key, now, 15000)) out.push({ k: 'bad', t: 'Не слышу', s: w }); });
+      if (d.quiet) return out;   // «Подсказки поверх игры» выключены: остаются точка записи и «не слышу»
       var dn = d.duo && d.duo.note;
       if (dn && now - dn.id < 6000) out.push({ k: 'info', t: dn.text, s: '' });
 

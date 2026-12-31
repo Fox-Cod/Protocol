@@ -1,7 +1,7 @@
 # Раздача базы законов для Protocol. Деплой: npx wrangler deploy
 # Пароль (если нужен) — только командой:
 #   npx wrangler secret put APP_SECRET
-name = "protocol-data"
+name = "my-data"
 main = "worker.js"
 compatibility_date = "2026-01-01"
 

@@ -126,5 +126,18 @@ ok(VT.text(items.slice(0, 1), { mode: 'clock', wall0 }) === '18:31:14 — Объ
 const shift = (wall0 - at(2026, 12, 4, 18, 30, 12)) / 1000;
 ok(VT.text([{ t: 8, label: 'Наручники' }], { shift }) === '0:56 — Наручники', 'видео с 18:30:12, наручники в 18:31:08 → 0:56');
 
+// ── «Показать запись»: дорожки, кодек, видео этой сцены (28.12.2026) ──
+(function () {
+	const fs = require('fs'), b = fs.readFileSync(require('path').join(__dirname, 'fixtures', 'record_two_tracks.mp4'));
+	const m = VT.mediaInfo(reader(b), b.length);
+	ok(Math.abs(m.duration - 90) < 0.1 && m.audio === 2 && m.codec === 'H.264', 'mp4: 90 с, две звуковые дорожки, H.264');
+	const w0 = new Date(2026, 11, 28, 18, 30, 0).getTime(), sc = { wall0: w0, end: w0 + 300000 };
+	const f = (name, startS, durS) => ({ name, duration: durS, mtimeMs: w0 + (startS + durS) * 1000 });
+	const r = VT.matchScene([f('до сцены', -500, 400), f('хвост', 250, 300), f('вся сцена', -60, 600), f('после', 400, 60)], sc);
+	ok(r.map((x) => x.info.name).join() === 'вся сцена,хвост' && r[0].cover === 1, 'первым — видео со всей сценой, чужие отброшены');
+	ok(VT.matchScene([f('длинное', -600, 1500), f('повтор', -5, 310)], sc)[0].info.name === 'длинное', 'оба со всей сценой — то, что закончено позже');
+	ok(!VT.matchScene([{ name: 'ещё пишется', duration: null, mtimeMs: w0 + 1000 }], sc).length, 'файл без длительности не предлагается');
+})();
+
 console.log('\n' + (fails ? 'ПРОВАЛОВ: ' + fails : 'все проверки пройдены'));
 process.exit(fails ? 1 : 0);

@@ -1,6 +1,6 @@
 {
 	"name": "protokol",
-	"version": "6.2.1",
+	"version": "6.4.1",
 	"description": "Протокол — справочник по законам Majestic RP",
 	"main": "main.js",
 	"author": "Lee Meller",
@@ -41,7 +41,6 @@
 		"test:campage": "node tools/quiet.js test/bodycam_page_test.js",
 		"test:chargespage": "node tools/quiet.js test/charges_page_test.js",
 		"test:eyes": "node test/game_events_test.js && node test/game_eyes_test.js && node tools/quiet.js test/eyes_page_test.js",
-    "test:macro": "node test/macro_test.js",
     "test:selviews": "node tools/quiet.js test/selector_views_test.js",
     "test:privacy": "node tools/quiet.js test/privacy_test.js",
     "test:fold": "node tools/quiet.js test/fold_test.js",
@@ -49,7 +48,7 @@
 		"test:mouse": "node test/mouse_hold_test.js",
 		"test:focusback": "node test/game_focus_test.js && node tools/quiet.js test/focus_back_test.js",
 		"test:install": "node test/bodycam_install_test.js",
-		"test:voicedl": "node test/voice_dl_test.js",
+		"test:voicedl": "node -r ./tools/no_net.js test/voice_dl_test.js",
 		"test:cleanup": "node test/portable_cleanup_test.js",
 		"test:portable": "node test/portable_wrapper_test.js",
 		"test:diag": "node test/diag_test.js",
@@ -58,6 +57,21 @@
 		"test:subs": "node test/subs_lines_test.js && node test/subs_grid_test.js && node test/subs_refs_test.js && node test/subs_talk_test.js",
 		"test:oneboot": "node test/one_boot_test.js && node test/press_once_test.js",
 		"test:pick": "node tools/quiet.js test/screen_pick_test.js",
+		"test:favrules": "node tools/quiet.js test/fav_rules_test.js",
+		"test:razbor": "node tools/quiet.js test/art_review_test.js",
+		"test:design": "node tools/quiet.js test/design_test.js",
+		"test:record": "node tools/quiet.js test/record_show_test.js",
+		"test:obs": "node test/obs_link_test.js",
+		"test:obspage": "node tools/quiet.js test/obs_page_test.js",
+		"test:videoedit": "node tools/quiet.js test/video_edit_test.js",
+		"test:sidebar": "node tools/quiet.js test/sidebar_test.js",
+		"test:videocover": "node tools/quiet.js test/video_cover_test.js",
+		"test:videoshort": "node tools/quiet.js test/video_short_test.js",
+		"test:videomarks": "node tools/quiet.js test/video_marks_test.js",
+		"test:videolinks": "node tools/quiet.js test/video_links_test.js",
+		"test:videomenu": "node tools/quiet.js test/video_menu_test.js",
+		"test:videoframe": "node tools/quiet.js test/video_frame_test.js",
+		"test:moments": "node tools/quiet.js test/video_moments_test.js",
 		"test:listen": "node test/ask_listen_test.js",
 		"test:softshow": "node test/soft_show_test.js",
 		"test:pad": "node tools/quiet.js test/pad_test.js",
@@ -73,6 +87,8 @@
 		"test:shorts": "node test/law_shorts_test.js",
 		"test:video": "node test/video_time_test.js",
 		"test:save": "node tools/quiet.js test/save_test.js",
+		"test:quitnotes": "node tools/quiet.js test/quit_notes_test.js",
+		"test:selkey": "node tools/quiet.js test/selector_key_test.js",
 		"test:notes": "node tools/quiet.js test/note_color_test.js",
 		"bodycam-manifest": "node tools/bodycam-manifest.js",
 		"test:service": "..\\voice-env\\Scripts\\python.exe test\\voice_service_test.py"
@@ -119,7 +135,6 @@
 				"to": "mouse",
 				"filter": [
 					"protocol_mouse.exe",
-					"protocol_ptt.exe",
 					"protocol_eyes.exe"
 				]
 			}

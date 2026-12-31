@@ -2,7 +2,8 @@
 // Помощник мыши для Селектора (21.12.2026, решение автора): колёсико мыши, зажатое над игрой, открывает Селектор,
 // отпущенное — закрывает его (в режиме «Нажать» — ничего). Electron слышит из игры только клавиатурные сочетания, поэтому кнопку мыши
 // сообщает маленькая программа mouse/protocol_mouse.exe (исходник рядом с ней): перехват ТОЛЬКО мыши, наружу —
-// «нажато» (с тем, чьё окно впереди), «отпущено», а пока колёсико зажато — место курсора и щелчки левой. Клавиатуру она не видит.
+// «нажато» (с тем, чьё окно впереди), «отпущено», а пока колёсико зажато — место курсора и щелчки левой. Клавиш она не слышит;
+// Селектор открыли клавишей — спрашивает у Windows про неё одну, зажата ли она ещё (K), и только пока он открыт.
 //
 // Запущена, только пока Селектору назначено колёсико. Упала — перезапуск через 1, 3, 10 с; пять падений за две
 // минуты — больше не поднимаем, пишем в «Отчёт о проблеме» (антивирус мог её закрыть).
@@ -18,6 +19,7 @@ module.exports = function makeMouseHold(d) {
     const f = s.split('\t');
     try {
       if (f[0] === 'R') { ready = true; why = ''; if (d.onReady) d.onReady(); }
+      else if (f[0] === 'W') { if (d.onWhose) d.onWhose(f[1] || '', f[2] || ''); }
       else if (f[0] === 'D') d.onDown(f[1] || '', f[2] || '', f[3] || '', f[4] || '');
       else if (f[0] === 'H') {
         // помощник сам ставит перехват заново; в «Отчёт о проблеме» — не больше пяти раз за запуск
@@ -27,6 +29,7 @@ module.exports = function makeMouseHold(d) {
       else if (f[0] === 'C') { const x = +f[1], y = +f[2]; if (d.onClick && isFinite(x) && isFinite(y)) d.onClick(x, y); }
       else if (f[0] === 'F') { if (d.onFront) d.onFront(f[1] === '1'); }
       else if (f[0] === 'B') { if (d.onRight) d.onRight(); }
+      else if (f[0] === 'K') { if (d.onKeyUp) d.onKeyUp(f[1] === '1'); }
       else if (f[0] === 'M') { const x = +f[1], y = +f[2]; if (isFinite(x) && isFinite(y)) d.onMove(x, y); }
     } catch (e) { note('колёсико: обработка', String(e && e.message || e)); }
   }
@@ -37,7 +40,7 @@ module.exports = function makeMouseHold(d) {
     const path = typeof exe === 'function' ? exe() : exe;
     if (!path || !fs.existsSync(path)) { why = 'нет помощника мыши'; note('колёсико', why + ': ' + (path || '?')); if (d.onFail) d.onFail(why); return; }
     let p;
-    try { p = spawn(path, [], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }); }
+    try { p = spawn(path, d.args || [], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }); }
     catch (e) { why = 'помощник мыши не запустился'; note('колёсико', why + ': ' + (e && e.message || e)); if (d.onFail) d.onFail(why); return; }
     proc = p; ready = false; buf = '';
     let err = '';
@@ -55,6 +58,7 @@ module.exports = function makeMouseHold(d) {
     const gone = (code) => {
       if (proc !== p) return;
       proc = null; ready = false;
+      if (d.onGone) { try { d.onGone(); } catch (e) {} }
       if (!want) return;
       const now = Date.now();
       falls = falls.filter((t) => now - t < 120000).concat(now);

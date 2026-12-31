@@ -14,11 +14,15 @@ const S = Object.keys(base); let nums = 0;
 ok(S.length === 19, 'серверов 19', S.length);
 S.forEach((s) => {
 	const d = D.build(VB, { server: s, laws: base[s] }), F = d && d.frames, all = F ? [].concat(...F.map((f) => f.done)) : [], E = F && F[F.length - 1];
-	if (process.argv[2] === '-v') console.log(s, JSON.stringify(F.map((f) => [f.done, f.timer, f.tip])), E.rows.map((r) => (r.on ? '+' : '') + r.k).join(', '), d.more);
+	if (process.argv[2] === '-v') console.log(s, JSON.stringify(F.map((f) => f.law).filter(Boolean)), JSON.stringify(F.map((f) => [f.done, f.timer, f.tip])), E.rows.map((r) => (r.on ? '+' : '') + r.k).join(', '), d.more);
 	if (D.theft(base[s])) nums++;
 	const want = ['Наручники', 'Удостоверение', 'Основание', 'Права'].filter((k) => !all.includes(k));
 	ok(F && F.length === (s === 'denver' ? 5 : 6) && !want.length && F.slice(0, -1).every((f) => f.done.length) && (s === 'detroit' || /^пошёл срок: \d+ мин$/.test(F[0].timer)) && /угон/.test(E.tip)
 		&& E.rows.length <= 7 && E.rows.some((r) => !r.on) && !F[0].rows.slice(1).some((r) => r.on), s + ': этапы, срок и ответ на месте', { want, F });
+});
+S.forEach((s) => {
+	const F = D.build(VB, { server: s, laws: base[s] }).frames, L = F.filter((f) => f.law);
+	if (F.some((f, i) => !(f.t > (i ? F[i - 1].t : 0))) || L.length !== (D.theft(base[s]) ? 1 : 0) || L.some((f) => !f.text.includes(f.law.num) || !/^[А-ЯЁа-яё«]/.test(f.law.title) || /[★☆]/.test(f.law.title))) ok(false, s + ': время и статья для показа записи', L.map((f) => f.law));
 });
 ok(nums >= 4, 'номер статьи об угоне — где он есть в УК: ' + nums);
 ok(D.build(VB, { server: 'x', laws: [] }) === null, 'законов нет — примера нет');

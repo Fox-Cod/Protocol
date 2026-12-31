@@ -2076,6 +2076,102 @@ class Dictation:
 DICT = Dictation()
 
 
+# ── «Найти моменты» в разделе «Видео» (28.12.2026) ───────────────────────
+# Готовый ролик, а не живая речь: звук лежит файлом (int16 LE, 16 кГц, моно — его
+# достаёт и потом стирает приложение), поэтому фразы распознаются по нескольку сразу.
+# Путь тот же, что у Bodycam: Segmenter → GigaAM → голоса, реплики — теми же событиями.
+class Scan:
+    """Один разбор за раз: start → state … → state с items."""
+    FOLDER = 'protocol-moments-'      # читаем только из своей временной папки
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.stop = None
+        self.st = {'state': 'none'}
+
+    def busy(self):
+        return self.st['state'] == 'run'
+
+    def start(self, path, split='off'):
+        path = os.path.realpath(str(path or ''))
+        if not os.path.basename(os.path.dirname(path)).startswith(self.FOLDER) or not os.path.isfile(path):
+            raise ValueError('нет такого файла')
+        with self.lock:
+            if self.busy():
+                raise ValueError('разбор уже идёт')
+            self.stop = stop = threading.Event()
+            self.st = st = {'state': 'run', 'p': 0.0}
+        threading.Thread(target=self._run, args=(path, split if split in SPLIT_MODES else 'off', stop, st), daemon=True).start()
+
+    def cancel(self):
+        if self.stop is not None:
+            self.stop.set()
+
+    def state(self):
+        st = dict(self.st)
+        if st['state'] in ('done', 'error', 'off'):
+            self.st = {'state': 'none'}      # отдан — реплики в памяти службы не остаются
+        return st
+
+    def _run(self, path, split, stop, st):
+        try:
+            items = self.read(path, split, stop, st)
+            st.update({'state': 'off'} if stop.is_set() else {'items': items, 'p': 1.0, 'state': 'done'})
+        except Exception as e:
+            st.update({'error': str(e)[:200], 'state': 'error'})
+
+    def read(self, path, split, stop, st, model=None):
+        from concurrent.futures import ThreadPoolExecutor
+        from collections import deque
+        model = model or DICT.get()
+        ses = Session('gigaam-v3')
+        ses.engine, ses.mode, ses.split = 'gigaam', 'pc', split
+        note = lambda t: None    # noqa: E731
+        ensure_spk_model(note)
+        speakers = Speakers(note)
+        ses.turns = Turns(note) if split == 'full' else None
+
+        class Ready:              # utter_gigaam спрашивает модель — ответ уже готов
+            res = None
+
+            def recognize(self, aud, sample_rate=SR):
+                return self.res
+        ses.model = ready = Ready()
+        raw = np.memmap(path, dtype='<i2', mode='r') if os.path.getsize(path) >= 2 else np.zeros(0, dtype='<i2')
+        sg = Segmenter()
+        sg.KEEP_K, sg.PRE_ROLL, sg.KEEP_SOFT = 2.0, 0.25, 6.0      # как у Bodycam
+        items, wait = [], deque()
+        n = max(1, min(4, (os.cpu_count() or 4) // 4))
+
+        def take():
+            s, e, aud, fut = wait.popleft()
+            ready.res = fut.result()
+            ses.utter_gigaam('mix', s, e, aud, speakers)
+            ses.emit_merged(speakers)
+            items.extend(x for x in ses.events if x['kind'] in ('utt', 'spkmerge'))
+            ses.events = []
+            st['p'] = round(min(1.0, e * SR / max(1, raw.size)), 3)
+        with ThreadPoolExecutor(n) as pool:
+            step = SR // 10
+            for i in range(0, raw.size + SR * 2, step):
+                if stop.is_set():
+                    break
+                chunk = np.asarray(raw[i:i + step], dtype=np.float32) / 32768.0 if i < raw.size else np.zeros(step, dtype=np.float32)
+                for s, e, aud in sg.push(chunk):
+                    wait.append((s, e, aud, pool.submit(model.recognize, aud, sample_rate=SR)))
+                while wait and (len(wait) > n * 2 or wait[0][3].done()) and not stop.is_set():
+                    take()
+            while wait and not stop.is_set():
+                take()
+            for w in wait:
+                w[3].cancel()
+        del raw
+        return items
+
+
+SCAN = Scan()
+
+
 # ── Голос персонажа (22.12.2026) ─────────────────────────────────────────
 # Озвучка фраз отыгровки: Silero TTS v5 (русская, на процессоре, лицензия
 # CC BY-NC-SA 4.0 — Protocol бесплатный). Модель — архив torch.package: она
@@ -2625,7 +2721,9 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == '/health':
             return self._send({'ok': True, 'api': API, 'running': SESSION.running, 'mode': SESSION.mode,
                                'device': SESSION.device, 'model': SESSION.model_size,
-                               'loaded': SESSION.model is not None, 'tts': VOICER.model is not None})
+                               'loaded': SESSION.model is not None, 'tts': VOICER.model is not None, 'scan': SCAN.busy()})
+        if u.path == '/scan':
+            return self._send(dict(SCAN.state(), ok=True))
         if u.path == '/events':
             q = parse_qs(u.query)
             since = int((q.get('since') or ['0'])[0])
@@ -2685,6 +2783,17 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == '/live':
             SESSION.live = bool(self._body().get('on'))
             return self._send({'ok': True, 'live': SESSION.live})
+        if u.path == '/scan':
+            b = self._body()
+            try:
+                SCAN.start(b.get('path'), b.get('split') or 'off')
+                return self._send({'ok': True})
+            except Exception as e:
+                return self._send({'ok': False, 'error': str(e)[:200]})
+        if u.path == '/scan-stop':
+            self._body()
+            SCAN.cancel()
+            return self._send({'ok': True})
         if u.path == '/dictate':
             # звук — int16 LE, 16 кГц, моно, base64
             import base64
@@ -2777,7 +2886,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 # Номер договора с приложением (VOICE_API в main.js): сменились запросы — +1 в обоих местах
-API = 8
+API = 9
 
 
 def watch_parent(pid):

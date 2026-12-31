@@ -19,6 +19,7 @@ try {
 // API главного окна
 contextBridge.exposeInMainWorld('winAPI', {
   minimize: () => ipcRenderer.send('win-minimize'),
+  winWide: (on) => ipcRenderer.invoke('win-wide', !!on),
   close:    () => ipcRenderer.send('win-close'),
   setTop:   (v) => ipcRenderer.send('win-top', v),
   setNoFocus: (v) => ipcRenderer.send('win-nofocus', v),
@@ -30,6 +31,7 @@ contextBridge.exposeInMainWorld('winAPI', {
   openDevTools: () => ipcRenderer.send('open-devtools'),
   resetWindow: () => ipcRenderer.send('reset-app-state'),
   setPrivacy: (obj) => ipcRenderer.send('set-privacy', obj),
+  statsOffNow: () => { try { return ipcRenderer.sendSync('stats-off') === true; } catch (e) { return false; } },
   netOffNow: () => { try { return ipcRenderer.sendSync('net-off') === true; } catch (e) { return false; } },   // нужен до первого запроса окна
   statsPreview: () => ipcRenderer.invoke('stats-preview'),
   setHotkeys: (map) => ipcRenderer.send('set-hotkeys', map),
@@ -59,9 +61,8 @@ contextBridge.exposeInMainWorld('winAPI', {
   setVoiceAskHotkey: (accel) => ipcRenderer.invoke('set-voiceask-hotkey', accel || null),
   // «Статья с экрана»: клавиша; распознанный текст приходит сюда за поиском статей
   setScreenPickHotkey: (accel) => ipcRenderer.invoke('set-screenpick-hotkey', accel || null),
-  // вид и поведение Селектора, макросы (24.12.2026): ui/selector_look.js, system/macro.js
+  // вид и поведение Селектора (24.12.2026): ui/selector_look.js
   setSelectorCfg: (c) => ipcRenderer.send('set-selector-cfg', c || null),
-  setSelectorMacros: (m) => ipcRenderer.send('set-selector-macros', m || null),
   setSelectorItems: (ids) => ipcRenderer.send('set-selector-items', Array.isArray(ids) ? ids : null),
   // Памятка офицера: окно поверх игры (open(false) — спрятать), готовая сводка, действия из окна
   subsToggle: (on) => ipcRenderer.send('subs-toggle', on == null ? null : !!on),
@@ -100,6 +101,26 @@ contextBridge.exposeInMainWorld('winAPI', {
   bodycamRemove: (o) => ipcRenderer.invoke('bodycam-remove', o && o.forget ? { forget: true } : undefined),
   bodycamChooseDir: (reset) => ipcRenderer.invoke('bodycam-choose-dir', !!reset),
   bodycamVideoPick: () => ipcRenderer.invoke('bodycam-video-pick'),
+  recordShow: (o) => ipcRenderer.invoke('record-show', o || {}),
+  // OBS вместе с Bodycam (system/obs_link.js)
+  obsRun: (on) => ipcRenderer.send('obs-run', !!on),
+  obsCheck: (o) => ipcRenderer.invoke('obs-check', o || {}),
+  obsInfo: () => ipcRenderer.invoke('obs-info'),
+  onObsState: (cb) => ipcRenderer.on('obs-state', (e, p) => cb(p || {})),
+  recordFind: (o) => ipcRenderer.invoke('record-find', o || {}),
+  // раздел «Видео» (video/video_main.js)
+  videoOpen: (o) => ipcRenderer.invoke('video-open', o || {}),
+  videoDrop: (file) => { let p = ''; try { p = require('electron').webUtils.getPathForFile(file); } catch (e) {} return ipcRenderer.invoke('video-open', { path: p || ' ' }); },
+  videoAudio: (o) => ipcRenderer.invoke('video-audio', o || {}),
+  videoFrame: (o) => ipcRenderer.invoke('video-frame', o || {}),
+  videoRecent: (n) => ipcRenderer.invoke('video-recent', { n }),
+  videoSave: (o) => ipcRenderer.invoke('video-save', o || {}),
+  videoMoments: (o) => ipcRenderer.invoke('video-moments', o || {}),
+  videoCancel: () => ipcRenderer.send('video-cancel'),
+  videoReveal: () => ipcRenderer.send('video-reveal'),
+  videoClose: (id) => ipcRenderer.send('video-close', id),
+  onVideoProgress: (cb) => ipcRenderer.on('video-progress', (e, p) => cb(p || {})),
+  onRecordEdit: (cb) => ipcRenderer.on('record-edited', (e, p) => cb(p || {})),
   onBodycamProgress: (cb) => ipcRenderer.on('bodycam-progress', (e, p) => cb(p || null)),
   // голос персонажа: озвучка фраз (Silero, без сети)
   personaStatus: () => ipcRenderer.invoke('persona-status'),

@@ -16,6 +16,7 @@
   (щелчок — спросить); ответ — карточками «статья · суть · наказание», статья —
   кнопка: открыть её в Protocol и проверить (как ссылки Bodycam).
 -->
+<link rel="stylesheet" href="fonts/ui.css" />
 <style>
   *{margin:0;padding:0;box-sizing:border-box}
   :root{
@@ -23,7 +24,7 @@
     --accent:#8b7dff; --ok:#4ee0a0; --warn:#f2b545;
   }
   html,body{width:100%;height:100%;overflow:hidden;background:transparent;
-    font-family:'Inter',system-ui,-apple-system,'Segoe UI',sans-serif;color:var(--ink);-webkit-user-select:none;user-select:none}
+    font-family:Manrope,system-ui,-apple-system,'Segoe UI',sans-serif;color:var(--ink);-webkit-user-select:none;user-select:none}
   /* Фон и рамка — одним цветом, как у остальных окон поверх игры (Bodycam,
      заметки): без переливов — решение пользователя 03.11.2026 */
   #panel{position:relative;width:100%;display:flex;flex-direction:column;border-radius:16px;overflow:hidden;
@@ -36,11 +37,11 @@
   #spark.busy{animation:spin 1.4s linear infinite}
   @keyframes spin{to{transform:rotate(360deg)}}
   #q{-webkit-app-region:no-drag;flex:1;min-width:0;background:none;border:none;outline:none;resize:none;
-    color:var(--ink);font:600 15px/1.4 'Inter',system-ui,sans-serif;padding:5px 0 3px;max-height:66px;overflow-y:auto;scrollbar-width:none;-webkit-user-select:text;user-select:text}
+    color:var(--ink);font:600 15px/1.4 Manrope,system-ui,sans-serif;padding:5px 0 3px;max-height:66px;overflow-y:auto;scrollbar-width:none;-webkit-user-select:text;user-select:text}
   #q::-webkit-scrollbar{display:none}
   #q::placeholder{color:var(--faint);font-weight:500}
   /* режим и сервер — одна пара плашек: высота, рамка и линия общие, по середине значка слева (26.12.2026, замечено автором) */
-  #srv,#modeBtn{flex:none;box-sizing:border-box;height:22px;margin-top:4px;display:inline-flex;align-items:center;font:700 10px/1 'Inter',sans-serif;color:var(--muted);
+  #srv,#modeBtn{flex:none;box-sizing:border-box;height:22px;margin-top:4px;display:inline-flex;align-items:center;font:700 10px/1 Manrope,sans-serif;color:var(--muted);
     background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);border-radius:999px;padding:0 9px;white-space:nowrap}
   #srv{letter-spacing:.06em;text-transform:uppercase}
   #srv:empty{display:none}
@@ -62,10 +63,10 @@
   #body{-webkit-app-region:no-drag;border-top:1px solid rgba(255,255,255,.06);padding:12px 14px 4px;overflow-y:auto;max-height:520px}
   #body::-webkit-scrollbar{width:6px} #body::-webkit-scrollbar-thumb{background:rgba(255,255,255,.14);border-radius:3px}
 
-  .lead{font:500 11.5px/1.5 'Inter',sans-serif;color:var(--muted);margin-bottom:9px}
+  .lead{font:500 11.5px/1.5 Manrope,sans-serif;color:var(--muted);margin-bottom:9px}
   .ex{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
   .ex button{border:1px solid rgba(255,255,255,.10);background:rgba(255,255,255,.04);color:var(--ink2);border-radius:999px;
-    padding:5px 10px;font:600 11px/1 'Inter',sans-serif;cursor:pointer}
+    padding:5px 10px;font:600 11px/1 Manrope,sans-serif;cursor:pointer}
   .ex button:hover{border-color:var(--accent);color:#fff;background:rgba(139,125,255,.14)}
 
   /* думает: мерцающая заготовка карточки */
@@ -74,7 +75,7 @@
   .think i:nth-child(2){animation-delay:.15s} .think i:nth-child(3){animation-delay:.3s}
   .think i:nth-child(1){width:42%;height:20px} .think i:nth-child(2){width:88%} .think i:nth-child(3){width:64%}
   @keyframes blink{0%,100%{opacity:.45}50%{opacity:1}}
-  .thinkT{font:500 11px/1.4 'Inter',sans-serif;color:var(--muted);margin-top:2px}
+  .thinkT{font:500 11px/1.4 Manrope,sans-serif;color:var(--muted);margin-top:2px}
 
   /* ответ — карточка на деяние */
   .card{position:relative;border-radius:12px;padding:11px 12px 11px 14px;margin-bottom:8px;overflow:hidden;
@@ -88,9 +89,9 @@
   .art{-webkit-app-region:no-drag;flex:none;border:1px solid rgba(78,224,160,.55);background:rgba(78,224,160,.16);color:#b8f6da;
     border-radius:8px;padding:4px 9px;font:800 13px/1 ui-monospace,'Cascadia Mono',Consolas,monospace;cursor:pointer;white-space:nowrap}
   .art:hover{background:rgba(78,224,160,.32);color:#fff}
-  .ttl{font:800 14px/1.35 'Inter',sans-serif;color:#eafff4;min-width:0}
-  .pun{display:flex;gap:7px;align-items:flex-start;margin-top:8px;font:600 12px/1.5 'Inter',sans-serif;color:#f6cf86;-webkit-user-select:text;user-select:text}
-  .pun b{flex:none;font:800 8.5px/1.9 'Inter',sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--warn);
+  .ttl{font:800 14px/1.35 Manrope,sans-serif;color:#eafff4;min-width:0}
+  .pun{display:flex;gap:7px;align-items:flex-start;margin-top:8px;font:600 12px/1.5 Manrope,sans-serif;color:#f6cf86;-webkit-user-select:text;user-select:text}
+  .pun b{flex:none;font:800 8.5px/1.9 Manrope,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--warn);
     border:1px solid rgba(242,181,69,.45);border-radius:4px;padding:0 4px}
   .card.none{background:rgba(242,181,69,.09);border-color:rgba(242,181,69,.35)}
   .card.none::before{background:var(--warn)}
@@ -98,36 +99,36 @@
   /* ответ-объяснение (определение, порядок, правила) — фиолетовая карточка */
   .card.info{background:rgba(139,125,255,.09);border-color:rgba(139,125,255,.32)}
   .card.info::before{background:var(--accent)}
-  .card.info .ttl{font:700 13px/1.45 'Inter',sans-serif;color:var(--ink);-webkit-user-select:text;user-select:text}
+  .card.info .ttl{font:700 13px/1.45 Manrope,sans-serif;color:var(--ink);-webkit-user-select:text;user-select:text}
   .steps{margin:7px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:3px}
-  .steps li{display:flex;gap:7px;font:500 12px/1.45 'Inter',sans-serif;color:var(--ink2);-webkit-user-select:text;user-select:text}
+  .steps li{display:flex;gap:7px;font:500 12px/1.45 Manrope,sans-serif;color:var(--ink2);-webkit-user-select:text;user-select:text}
   .steps li::before{content:'—';color:var(--accent);font-weight:800;flex:none}
-  .base{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px;font:500 11px/1.4 'Inter',sans-serif;color:var(--muted)}
-  .base b{font:800 8.5px/1.9 'Inter',sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--faint)}
+  .base{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px;font:500 11px/1.4 Manrope,sans-serif;color:var(--muted)}
+  .base b{font:800 8.5px/1.9 Manrope,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--faint)}
   .card.info .art{border-color:rgba(139,125,255,.5);background:rgba(139,125,255,.16);color:#cfc9ff;font-size:11.5px;padding:3px 7px}
   .card.info .art:hover{background:rgba(139,125,255,.32);color:#fff}
-  .off{margin-top:8px;font:500 11px/1.45 'Inter',sans-serif;color:#f6cf86;border:1px dashed rgba(242,181,69,.4);border-radius:8px;padding:5px 8px}
+  .off{margin-top:8px;font:500 11px/1.45 Manrope,sans-serif;color:#f6cf86;border:1px dashed rgba(242,181,69,.4);border-radius:8px;padding:5px 8px}
   .off i{font-style:normal;font-weight:800;font-size:8.5px;letter-spacing:.08em;text-transform:uppercase;margin-right:5px;color:var(--warn)}
   .art.bad{border-color:rgba(224,85,78,.6);background:rgba(224,85,78,.16);color:#ffb3ad;text-decoration:line-through;cursor:default}
-  .badnote{font:700 11px/1.45 'Inter',sans-serif;color:#ffc9c4;margin:0 2px 8px}
-  .rest{font:500 11.5px/1.55 'Inter',sans-serif;color:var(--ink2);margin:0 2px 8px;-webkit-user-select:text;user-select:text}
-  .err{display:flex;gap:8px;align-items:flex-start;font:600 12px/1.5 'Inter',sans-serif;color:#ffc9c4;
+  .badnote{font:700 11px/1.45 Manrope,sans-serif;color:#ffc9c4;margin:0 2px 8px}
+  .rest{font:500 11.5px/1.55 Manrope,sans-serif;color:var(--ink2);margin:0 2px 8px;-webkit-user-select:text;user-select:text}
+  .err{display:flex;gap:8px;align-items:flex-start;font:600 12px/1.5 Manrope,sans-serif;color:#ffc9c4;
     background:rgba(224,85,78,.12);border:1px solid rgba(224,85,78,.4);border-radius:10px;padding:9px 11px;margin-bottom:8px}
 
   /* ── подвал: подсказка клавиш, модель, «Плохой ответ», прозрачность ── */
-  #foot{-webkit-app-region:drag;position:relative;display:flex;align-items:center;gap:10px;padding:7px 12px 9px 14px;font:600 10px/1 'Inter',sans-serif;color:var(--faint)}
+  #foot{-webkit-app-region:drag;position:relative;display:flex;align-items:center;gap:10px;padding:7px 12px 9px 14px;font:600 10px/1 Manrope,sans-serif;color:var(--faint)}
   kbd{font:700 9.5px/1 Consolas,monospace;color:var(--ink2);background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.10);border-radius:4px;padding:2px 5px;margin-right:4px}
   .grow{flex:1}
   /* «Плохой ответ»: первое нажатие спрашивает, второе отправляет */
-  #fbBtn{-webkit-app-region:no-drag;position:relative;z-index:3;border:none;background:none;color:var(--faint);font:700 10.5px/1 'Inter',sans-serif;cursor:pointer;padding:4px 6px;border-radius:6px;white-space:nowrap}
+  #fbBtn{-webkit-app-region:no-drag;position:relative;z-index:3;border:none;background:none;color:var(--faint);font:700 10.5px/1 Manrope,sans-serif;cursor:pointer;padding:4px 6px;border-radius:6px;white-space:nowrap}
   #fbBtn:hover{color:#fff;background:rgba(255,255,255,.07)}
   #fbBtn.arm{color:#f6cf86;background:rgba(242,181,69,.12)}
   #fbBtn.done{color:#8fe3b6;cursor:default}
   #fbBtn.hide{display:none}
   /* «что значит слово» — строка простыми словами в самом низу, без подписи (01.12.2026):
      её читают вслух в сцене как свою речь */
-  .plain{margin:2px 4px 8px;font:500 11.5px/1.5 'Inter',sans-serif;color:var(--muted);-webkit-user-select:text;user-select:text}
-  #aimodel{font:600 9.5px/1 'Inter',sans-serif;color:var(--faint);white-space:nowrap}
+  .plain{margin:2px 4px 8px;font:500 11.5px/1.5 Manrope,sans-serif;color:var(--muted);-webkit-user-select:text;user-select:text}
+  #aimodel{font:600 9.5px/1 Manrope,sans-serif;color:var(--faint);white-space:nowrap}
   input[type=range]{-webkit-app-region:no-drag;position:relative;z-index:3;-webkit-appearance:none;flex:none;width:0;margin-left:-10px;height:3px;background:rgba(255,255,255,.16);border-radius:2px;outline:none;opacity:0;pointer-events:none;
     transition:width .25s ease,margin-left .25s ease,opacity .2s ease}
   #foot.tools input[type=range]{width:54px;margin-left:0;opacity:.55;pointer-events:auto}
@@ -135,7 +136,7 @@
   input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:10px;height:10px;border-radius:50%;background:var(--accent);cursor:pointer}
   /* голосовой вопрос: пока открыт микрофон — красная точка и уровень звука */
   #spark.rec{background:rgba(224,85,78,.18);border-color:rgba(224,85,78,.6);color:#ff8f87}
-  .listen{display:flex;align-items:center;gap:9px;margin-bottom:8px;font:800 13px/1 'Inter',sans-serif;color:#ffd0cc}
+  .listen{display:flex;align-items:center;gap:9px;margin-bottom:8px;font:800 13px/1 Manrope,sans-serif;color:#ffd0cc}
   .listen .dot{width:9px;height:9px;border-radius:50%;background:#e0554e;box-shadow:0 0 0 0 rgba(224,85,78,.6);animation:pulse 1.2s ease-out infinite}
   @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(224,85,78,.6)}100%{box-shadow:0 0 0 9px rgba(224,85,78,0)}}
   .listen .lvl{flex:1;height:4px;border-radius:2px;background:rgba(255,255,255,.08);overflow:hidden}
@@ -147,10 +148,10 @@
   .listen.rec2{color:var(--ink2)}
   .listen.rec2 .dot{animation:none;background:var(--accent)}
   /* мгновенный поиск (13.11.2026): статьи по мере набора, без ИИ */
-  .sh{display:flex;align-items:center;gap:8px;margin:0 2px 8px;font:800 9.5px/1 'Inter',sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--faint)}
+  .sh{display:flex;align-items:center;gap:8px;margin:0 2px 8px;font:800 9.5px/1 Manrope,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--faint)}
   .sh > span{flex:1;min-width:0}
   .askai{-webkit-app-region:no-drag;flex:none;display:inline-flex;align-items:center;gap:5px;border:1px solid rgba(139,125,255,.5);background:rgba(139,125,255,.16);color:#d8d3ff;
-    border-radius:999px;padding:4px 6px 4px 10px;font:700 10.5px/1 'Inter',sans-serif;letter-spacing:0;text-transform:none;cursor:pointer}
+    border-radius:999px;padding:4px 6px 4px 10px;font:700 10.5px/1 Manrope,sans-serif;letter-spacing:0;text-transform:none;cursor:pointer}
   .askai:hover{background:rgba(139,125,255,.3);color:#fff}
   .askai kbd{margin:0}
   .noai{flex:none !important;letter-spacing:0;text-transform:none;font-weight:600;color:var(--muted)}
@@ -162,10 +163,10 @@
   .sr .art{pointer-events:none;font-size:11.5px;padding:4px 7px}
   .sr.sem .art{border-color:rgba(139,125,255,.5);background:rgba(139,125,255,.16);color:#cfc9ff}
   .sr .st{display:flex;flex-direction:column;gap:3px;min-width:0;padding-top:1px}
-  .sr b{font:700 12.5px/1.35 'Inter',sans-serif;color:#eafff4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .sr b{font:700 12.5px/1.35 Manrope,sans-serif;color:#eafff4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
   .sr.sem b{color:var(--ink)}
-  .sr i{font:500 11px/1.4 'Inter',sans-serif;font-style:normal;color:#f6cf86;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
-  .snone{font:600 12px/1.5 'Inter',sans-serif;color:var(--ink2);margin:0 2px 8px}
+  .sr i{font:500 11px/1.4 Manrope,sans-serif;font-style:normal;color:#f6cf86;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
+  .snone{font:600 12px/1.5 Manrope,sans-serif;color:var(--ink2);margin:0 2px 8px}
   /* «Реплика» (голос персонажа, 22.12.2026): Tab — режим; три реплики ИИ, щелчок или ↑↓ Enter — сказать */
   #modeBtn{-webkit-app-region:no-drag;cursor:pointer}
   #modeBtn:hover{color:var(--ink)}
@@ -173,27 +174,27 @@
   #panel.pmode #modeBtn{border-color:rgba(255,143,196,.55);background:rgba(255,143,196,.14);color:#ffc7e1}
   #panel.pmode #srv{display:none}
   #panel.pmode #spark{color:#ff8fc4}
-  .tk{display:flex;align-items:center;gap:8px;margin:2px 2px 8px;font:700 12px/1.4 'Inter',sans-serif;color:#9ff0c8}
+  .tk{display:flex;align-items:center;gap:8px;margin:2px 2px 8px;font:700 12px/1.4 Manrope,sans-serif;color:#9ff0c8}
   .tk.think{color:#c4bbff}
   .tk.say{color:#ffc29c}
   .tkd{flex:none;width:8px;height:8px;border-radius:50%;background:#4ee0a0}
   .tk.think .tkd{background:#8b7dff}
   .tk.say .tkd{background:#ff8a4c}
   .tk.listen .tkd{animation:blink 1.4s ease-in-out infinite}
-  .tkq{margin-left:auto;font:600 10.5px/1 'Inter',sans-serif;color:var(--muted)}
+  .tkq{margin-left:auto;font:600 10.5px/1 Manrope,sans-serif;color:var(--muted)}
   .tklog{display:flex;flex-direction:column;gap:4px;margin-bottom:9px}
-  .tkl{font:500 12px/1.45 'Inter',sans-serif;color:var(--ink2);padding:5px 9px;border-radius:9px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.06)}
+  .tkl{font:500 12px/1.45 Manrope,sans-serif;color:var(--ink2);padding:5px 9px;border-radius:9px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.06)}
   .tkl i{font-style:normal;font-weight:700;color:var(--muted);margin-right:6px}
   .tkl.me{color:var(--ink);background:rgba(255,143,196,.08);border-color:rgba(255,143,196,.28)}
   .tkl.me i{color:#ffc7e1}
-  .tkw{font:500 12px/1.55 'Inter',sans-serif;color:var(--ink2);padding:10px 12px;border-radius:11px;border:1px solid rgba(242,181,69,.45);background:rgba(242,181,69,.08)}
-  .beta{display:inline-block;vertical-align:1px;font:800 8px/1 'Inter',sans-serif;letter-spacing:.06em;color:#e0a24e;border:1px solid rgba(224,162,78,.55);border-radius:4px;padding:2px 4px}
+  .tkw{font:500 12px/1.55 Manrope,sans-serif;color:var(--ink2);padding:10px 12px;border-radius:11px;border:1px solid rgba(242,181,69,.45);background:rgba(242,181,69,.08)}
+  .beta{display:inline-block;vertical-align:1px;font:800 8px/1 Manrope,sans-serif;letter-spacing:.06em;color:#e0a24e;border:1px solid rgba(224,162,78,.55);border-radius:4px;padding:2px 4px}
   .tkw b{display:block;color:var(--ink);font-weight:800;margin-bottom:4px}
   .tkr{display:block;margin:6px 0;font-weight:700;color:#f6cf86}
-  .tkr.sm{font:600 11px/1.45 'Inter',sans-serif;margin:0 2px 4px}
+  .tkr.sm{font:600 11px/1.45 Manrope,sans-serif;margin:0 2px 4px}
   .tkb{margin-top:8px;color:var(--muted);font-size:11.5px}
   .tkon{-webkit-app-region:no-drag;border:0;background:none;padding:0;color:#ffc7e1;font:inherit;font-weight:700;cursor:pointer;text-decoration:underline dotted}
-  .pst{font:600 11.5px/1.5 'Inter',sans-serif;color:var(--ink2);margin:2px 2px 6px}
+  .pst{font:600 11.5px/1.5 Manrope,sans-serif;color:var(--ink2);margin:2px 2px 6px}
   .pst.game{color:#9ff0c8}
   .pst.local{color:#f6cf86}
   @media (prefers-reduced-motion:reduce){#closeBtn,input[type=range]{transition:none}}
@@ -217,7 +218,7 @@
     <span id="hintKey"><kbd>Alt+Q</kbd>закрыть</span>
     <span id="hintVoice"></span>
     <span class="grow"></span>
-    <!-- Модель Быстрого ИИ выбирает воркер (worker-ai/worker.js, CHAT_MODEL) — менять вместе с ним.
+    <!-- Модель Быстрого ИИ выбирает воркер (server.js, CHAT_MODEL) — менять вместе с ним.
          Поиск статей по мере набора идёт без сети и без ИИ; модель — только на вопрос по Enter. -->
     <span id="aimodel" title="Поиск статей — без сети. На вопрос по Enter отвечает эта модель: быстрая, для ответов посреди сцены">GPT-5.4 mini</span>
     <button id="fbBtn" class="hide" title="Ответ неверный или непонятный? Отправьте автору этот вопрос и ответ — он поправит ИИ. Уйдут только вопрос, ответ и сервер; хранится 30 дней">Плохой ответ</button>
@@ -609,7 +610,7 @@ window.addEventListener('DOMContentLoaded', function () {
         });
         return;
       }
-      var none = /(нет|не наш|не найд|отсутств)/i.test(v) && !/ст\.?\s*\d/i.test(v);
+      var none = /((?:^|[^а-яё])нет(?![а-яё])|не наш|не найд|отсутств)/i.test(v) && !/ст\.?\s*\d/i.test(v);
       var a = v.match(REF);
       var ap = a ? withPart(a[4]) : null;
       cards.push(a && !none ? { code: a[1].toUpperCase(), num: a[2].replace(/\.$/, ''), ch: chOf(a[3]), part: ap.part, title: ap.t } : { none: true, title: v });
@@ -736,19 +737,15 @@ window.addEventListener('DOMContentLoaded', function () {
     });
   }
   // Рация в игре — режим выбирают на странице Voice (lumenPersona.mic.ptt); когда держать клавишу, подскажет полоска вверху экрана
-  function pttCfg() { var m = persona().mic || {}; return { mode: m.ptt || 'hint', key: m.pttKey || 'N' }; }
+  function pttCfg() { var m = persona().mic || {}; return { mode: m.ptt === 'toggle' ? 'toggle' : 'hint', key: m.pttKey || 'N' }; }
   function pttLead() {
     var p = pttCfg();
     return p.mode === 'toggle' ? 'рация «по нажатию»: включите ' + p.key + ' в игре один раз.'
-      : p.mode === 'wait' ? 'фраза ждёт, пока вы зажмёте ' + p.key + ' в игре.'
-      : p.mode === 'press' ? 'клавишу ' + p.key + ' зажмёт Protocol, пока звучит фраза.'
       : 'когда зажать ' + p.key + ', подскажет полоска вверху экрана.';
   }
   function pttSaying() {
     var p = pttCfg();
     return p.mode === 'toggle' ? 'Озвучиваю в игру…'
-      : p.mode === 'wait' ? 'Зажмите ' + p.key + ' в игре — фраза начнётся'
-      : p.mode === 'press' ? 'Озвучиваю в игру — ' + p.key + ' держит Protocol, в чат не пишите'
       : 'Зажмите ' + p.key + ' — фраза через секунду';
   }
   // Сказать: в игру, если виртуальный микрофон готов; иначе — только себе, с подсказкой

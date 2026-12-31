@@ -1200,5 +1200,19 @@ console.log('\n── тайм-коды для видео ──');
 	ok(VB.deslang('У вас есть право на адвоката.').text === 'у вас есть право на адвоката', '«право на адвоката» не трогается');
 })();
 
+(function () {
+	console.log('\n── тайм-коды: необязательный пункт и «господвокат» (28.12.2026) ──');
+	const b = VB.create({ server: 'orlando', laws });
+	b.gameEvent('cuffs', 10, 'наручники надеты');
+	ok(!b.timecodes().some(x => x.label === 'Обыск'), 'обыска не было — отметки нет');
+	b.gameEvent('search', 30, 'обыск');
+	const s = b.timecodes().filter(x => /быск/.test(x.label));
+	ok(s.length === 1 && s[0].t === 30 && !!s[0].ref, 'обыск «на усмотрение» сделан — он в тайм-кодах: ' + JSON.stringify(s));
+	const c = VB.create({ server: 'orlando', laws });
+	c.feed({ track: 'you', t0: 4, t1: 6, text: 'Вы задержаны за угон.', sure: true });
+	c.feed({ track: 'around', spk: 'S1', t0: 8, t1: 10, text: 'Давайте господвоката мне.', sure: true });
+	ok(/гос-адвокат/.test(c.state().line.map(l => l.text).join(' ')), '«господвоката» — просьба о гос-адвокате: ' + c.state().line.map(l => l.text).join(' | '));
+})();
+
 console.log('\n' + (fails ? 'ПРОВАЛОВ: ' + fails : 'все проверки пройдены'));
 process.exit(fails ? 1 : 0);

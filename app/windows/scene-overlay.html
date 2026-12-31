@@ -39,6 +39,7 @@
   Окно сквозное для мыши: щелчки уходят в игру. Мышь оно забирает только под
   кнопками, шапкой и краями. В «Фокусе игры» не забирает и там.
 -->
+<link rel="stylesheet" href="fonts/ui.css" />
 <style>
   *{margin:0;padding:0;box-sizing:border-box}
   :root{
@@ -48,7 +49,7 @@
     --mono:ui-monospace,'Cascadia Mono',Consolas,monospace;
   }
   html,body{width:100%;height:100%;overflow:hidden;background:transparent;
-    font-family:'Inter',system-ui,-apple-system,'Segoe UI',sans-serif;color:var(--ink);
+    font-family:Manrope,system-ui,-apple-system,'Segoe UI',sans-serif;color:var(--ink);
     -webkit-user-select:none;user-select:none}
   #panel{position:relative;width:100%;height:100%;display:flex;flex-direction:column;
     background:rgba(15,14,24,var(--bga,.96));border:1px solid rgba(124,116,255,.40);
@@ -63,8 +64,8 @@
   #look{display:none;flex-direction:column;gap:7px;padding:8px 10px;border-bottom:1px solid var(--line);flex-shrink:0;cursor:default}
   #look.show{display:flex}
   #look .row{display:flex;align-items:center;gap:6px}
-  #look label{font:700 9.5px/1 'Inter',sans-serif;color:var(--muted);min-width:84px}
-  #look .opt{border:1px solid rgba(255,255,255,.14);border-radius:7px;cursor:pointer;font:700 9.5px/1 'Inter',sans-serif;
+  #look label{font:700 9.5px/1 Manrope,sans-serif;color:var(--muted);min-width:84px}
+  #look .opt{border:1px solid rgba(255,255,255,.14);border-radius:7px;cursor:pointer;font:700 9.5px/1 Manrope,sans-serif;
     padding:5px 8px;background:rgba(255,255,255,.05);color:var(--ink2)}
   #look .opt:hover{background:rgba(255,255,255,.10);color:#fff}
   #look .opt.on{border-color:var(--accent);color:var(--accent-ink);background:rgba(139,125,255,.16)}
@@ -109,7 +110,7 @@
      непустую — только вторым щелчком («НОВАЯ?», 3 с). */
   #rec{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 7px;border-radius:7px;flex:none;cursor:pointer;
     background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);
-    font:800 9px/1 'Inter',sans-serif;letter-spacing:.7px;color:var(--muted);transition:background .12s,border-color .12s,color .12s}
+    font:800 9px/1 Manrope,sans-serif;letter-spacing:.7px;color:var(--muted);transition:background .12s,border-color .12s,color .12s}
   #recH{display:none}
   #rec:hover #recW,#rec:hover #recT,#rec.arm #recW,#rec.arm #recT{display:none!important}
   #rec:hover #recH,#rec.arm #recH{display:inline}
@@ -131,19 +132,19 @@
   html.blnk #rec.arm #dot, html.blnk #rec.boot #dot, html.blnk2 #rec.on #dot{opacity:.35}
   #recT{font:700 10px/1 var(--mono);letter-spacing:0;color:inherit}
   #recT:empty{display:none}
-  #title{display:inline-flex;align-items:center;gap:4px;font:800 9px/1 'Inter',sans-serif;letter-spacing:1px;color:var(--accent-ink);text-transform:uppercase;white-space:nowrap;margin-left:2px}
+  #title{display:inline-flex;align-items:center;gap:4px;font:800 9px/1 Manrope,sans-serif;letter-spacing:1px;color:var(--accent-ink);text-transform:uppercase;white-space:nowrap;margin-left:2px}
   /* сцена на двоих: зелёная — напарник на связи, жёлтая — ждём или нет связи */
-  #duo{display:none;font:800 7.5px/1 'Inter',sans-serif;letter-spacing:.6px;border-radius:4px;padding:2px 4px;margin-left:5px;color:#4ec98a;border:1px solid rgba(78,201,138,.5)}
+  #duo{display:none;font:800 7.5px/1 Manrope,sans-serif;letter-spacing:.6px;border-radius:4px;padding:2px 4px;margin-left:5px;color:#4ec98a;border:1px solid rgba(78,201,138,.5)}
   #duo.on{display:inline-block} #duo.wait{color:#e0a24a;border-color:rgba(224,162,74,.5)}
   #duo.rec::before{content:'●';color:#e0554e;margin-right:3px;font-size:7px}
   /* «Напарник начал запись» — плашка на несколько секунд */
-  #duoNote{display:none;align-items:center;gap:7px;border-radius:9px;padding:6px 9px;font:700 10.5px/1.35 'Inter',sans-serif;
+  #duoNote{display:none;align-items:center;gap:7px;border-radius:9px;padding:6px 9px;font:700 10.5px/1.35 Manrope,sans-serif;
     background:rgba(78,201,138,.12);border:1px solid rgba(78,201,138,.45);color:#c9f5df;animation:dnIn .25s ease-out}
   #duoNote.show{display:flex}
   @keyframes dnIn{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
   #title .beta{font-size:7px;letter-spacing:.6px;color:var(--warn);border:1px solid rgba(242,181,69,.5);border-radius:4px;padding:1px 3px}
   #srv{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
-    font:700 8px/1 'Inter',sans-serif;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);
+    font:700 8px/1 Manrope,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);
     background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.09);border-radius:999px;padding:4px 7px}
   #srv:empty{display:none}
   .grow{flex:1;min-width:4px}
@@ -160,7 +161,7 @@
   .hz.warn{color:#f6cf86;background:rgba(242,181,69,.14)}
   /* режимы: иконка; включённый — жёлтый, с подписью */
   .mtg{height:20px;min-width:21px;padding:0 4px;border-radius:6px;border:0;background:none;color:var(--faint);
-    font:800 8.5px/1 'Inter',sans-serif;letter-spacing:.03em;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:4px}
+    font:800 8.5px/1 Manrope,sans-serif;letter-spacing:.03em;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:4px}
   .mtg:hover{color:#fde3ae;background:rgba(242,181,69,.10)}
   .mtg .t{display:none}
   .mtg.on{background:rgba(242,181,69,.18);color:#f6cf86;padding:0 6px}
@@ -172,7 +173,7 @@
   input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:10px;height:10px;
     border-radius:50%;background:var(--accent);cursor:pointer}
   .ctl{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:4px;height:22px;min-width:22px;border-radius:7px;cursor:pointer;
-    font:700 9.5px/1 'Inter',sans-serif;padding:0 7px;border:1px solid rgba(255,255,255,.09);
+    font:700 9.5px/1 Manrope,sans-serif;padding:0 7px;border:1px solid rgba(255,255,255,.09);
     background:rgba(255,255,255,.05);color:#b7b2da}
   .ctl:hover{background:rgba(255,255,255,.10);color:#fff}
   #closeBtn{padding:0;border-color:transparent;background:none;color:var(--muted)}
@@ -188,7 +189,7 @@
   .blk{position:relative;border-radius:10px;padding:8px 9px 8px 11px;overflow:hidden;animation:rise .2s ease-out both}
   .blk::before{content:'';position:absolute;left:0;top:0;bottom:0;width:3px;background:rgba(255,255,255,.16)}
   @keyframes rise{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
-  .lbl{font:800 8px/1 'Inter',sans-serif;letter-spacing:1.1px;text-transform:uppercase;
+  .lbl{font:800 8px/1 Manrope,sans-serif;letter-spacing:1.1px;text-transform:uppercase;
     color:var(--muted);margin-bottom:6px;display:flex;align-items:center;gap:5px}
   .lbl .at{margin-left:auto;font:700 9px/1 var(--mono);letter-spacing:0;color:var(--faint);text-transform:none}
   .ref{font:800 8.5px/1 var(--mono);letter-spacing:0;text-transform:none;color:var(--accent-ink);white-space:nowrap;
@@ -199,7 +200,7 @@
 
   /* сбой и «не слышу» — одной строкой с иконкой; полностью — по наведению */
   .alert{display:flex;align-items:flex-start;gap:7px;border-radius:9px;padding:6px 9px;
-    font:600 10px/1.4 'Inter',sans-serif}
+    font:600 10px/1.4 Manrope,sans-serif}
   .alert svg{margin-top:1px}
   .alert span{flex:1;min-width:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
   .alert.bad{background:rgba(224,85,78,.12);border:1px solid rgba(224,85,78,.42);color:#ffc9c4}
@@ -207,17 +208,17 @@
   #warn{display:flex;flex-direction:column;gap:5px}
   #warn:empty{display:none}
   #dl{border-radius:9px;padding:7px 9px;background:rgba(139,125,255,.09);border:1px solid rgba(139,125,255,.34);
-    font:500 10px/1.45 'Inter',sans-serif;color:var(--ink2)}
+    font:500 10px/1.45 Manrope,sans-serif;color:var(--ink2)}
   #dl b{color:#fff;font-weight:700}
   .dlbar{display:block;height:4px;border-radius:4px;background:rgba(255,255,255,.10);overflow:hidden;margin:5px 0}
   .dlbar span{display:block;height:100%;background:var(--accent);border-radius:4px}
   #boot{display:flex;align-items:center;gap:8px;border-radius:9px;padding:7px 9px;background:rgba(242,181,69,.09);border:1px solid rgba(242,181,69,.36);
-    font:600 10px/1.45 'Inter',sans-serif;color:#fde3ae}
+    font:600 10px/1.45 Manrope,sans-serif;color:#fde3ae}
   #boot::before{content:'';flex:none;width:11px;height:11px;border-radius:50%;border:2px solid rgba(255,255,255,.15);border-top-color:var(--warn);animation:rot .9s linear infinite}
   @keyframes rot{to{transform:rotate(360deg)}}
   #doneT{display:flex;align-items:center;gap:6px;border-radius:9px;padding:7px 9px;
     background:rgba(78,224,160,.09);border:1px solid rgba(78,224,160,.32);
-    font:800 10.5px/1 'Inter',sans-serif;color:#b8f6da;animation:fadeout 5s linear forwards}
+    font:800 10.5px/1 Manrope,sans-serif;color:#b8f6da;animation:fadeout 5s linear forwards}
   @keyframes fadeout{0%,80%{opacity:1}100%{opacity:0}}
 
   /* ── сейчас ── */
@@ -231,26 +232,26 @@
   #nowHead{display:flex;align-items:flex-start;gap:7px}
   #nowN{flex:none;font:800 9px/1 var(--mono);color:var(--accent-ink);background:rgba(139,125,255,.16);border-radius:5px;padding:4px 5px;margin-top:1px}
   #nowN:empty{display:none}
-  #nowT{flex:1;min-width:0;font:800 14px/1.25 'Inter',sans-serif;color:#fff}
+  #nowT{flex:1;min-width:0;font:800 14px/1.25 Manrope,sans-serif;color:#fff}
   #nowRef{flex:none;margin-top:1px}
-  #nowH{font:500 10px/1.4 'Inter',sans-serif;color:var(--muted);margin-top:3px}
+  #nowH{font:500 10px/1.4 Manrope,sans-serif;color:var(--muted);margin-top:3px}
   /* права: читать вслух — светло, одним абзацем */
   #nowL{margin-top:6px}
-  #nowL div{font:500 11.5px/1.5 'Inter',sans-serif;color:var(--ink);
+  #nowL div{font:500 11.5px/1.5 Manrope,sans-serif;color:var(--ink);
     background:rgba(0,0,0,.22);border-radius:8px;padding:6px 9px;
     -webkit-user-select:text;user-select:text}
-  #nowL div::before{content:'вслух';display:block;font:800 7.5px/1 'Inter',sans-serif;letter-spacing:1.1px;
+  #nowL div::before{content:'вслух';display:block;font:800 7.5px/1 Manrope,sans-serif;letter-spacing:1.1px;
     text-transform:uppercase;color:var(--accent);margin-bottom:3px}
   #nowK{display:flex;gap:5px;margin-top:7px;align-items:stretch}
   .btn{border:1px solid rgba(255,255,255,.10);background:rgba(255,255,255,.05);color:var(--ink2);
-    border-radius:8px;padding:5px 8px;cursor:pointer;font:700 10px/1 'Inter',sans-serif;
+    border-radius:8px;padding:5px 8px;cursor:pointer;font:700 10px/1 Manrope,sans-serif;
     display:inline-flex;align-items:center;justify-content:center;gap:5px}
   .btn:hover{background:rgba(255,255,255,.10);color:#fff}
   #stageBtn{flex:1;height:28px;font-size:11px;background:var(--accent);border-color:var(--accent);color:#fff}
   #stageBtn:hover{background:#9b8fff;border-color:#9b8fff}
   #stageBtn kbd{font:700 8.5px/1 Consolas,monospace;background:rgba(255,255,255,.2);border-radius:4px;padding:2px 4px;margin-left:2px}
   #backBtn{flex:none;width:30px;height:28px;padding:0}
-  #keyHint{font:600 8.5px/1.6 'Inter',sans-serif;color:var(--faint);margin-top:6px}
+  #keyHint{font:600 8.5px/1.6 Manrope,sans-serif;color:var(--faint);margin-top:6px}
   #keyHint kbd{font:700 8.5px/1 Consolas,monospace;color:var(--ink2);background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.10);border-radius:4px;padding:1px 4px}
   #keyHint:empty{display:none}
 
@@ -262,7 +263,7 @@
   .missI:last-child{padding-bottom:0}
   .missI > svg{color:var(--danger)}
   .missI > div{flex:1;min-width:0;display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}
-  .missT{font:700 10.5px/1.3 'Inter',sans-serif;color:#f6b1ac}
+  .missT{font:700 10.5px/1.3 Manrope,sans-serif;color:#f6b1ac}
   .missR{font:700 8.5px/1.3 var(--mono);color:var(--muted)}
   .missI .btn{flex:none;padding:4px 7px;font-size:9px}
 
@@ -273,17 +274,17 @@
   #ask.idle::before{background:rgba(255,255,255,.16)}
   #ask .lbl{color:#f6cf86}
   #ask.idle .lbl{color:var(--muted)}
-  #askQ{font:600 11.5px/1.4 'Inter',sans-serif;color:#fde3ae}
-  #askA{margin-top:6px;font:500 11.5px/1.5 'Inter',sans-serif;color:var(--ink);
+  #askQ{font:600 11.5px/1.4 Manrope,sans-serif;color:#fde3ae}
+  #askA{margin-top:6px;font:500 11.5px/1.5 Manrope,sans-serif;color:var(--ink);
     background:rgba(0,0,0,.22);border-radius:8px;padding:6px 9px;
     -webkit-user-select:text;user-select:text}
   #askA:empty{display:none}
   /* что сделать самому — не реплика: мельче и другим цветом, чтобы не прочесть вслух */
-  #askTip{margin-top:5px;padding-left:8px;border-left:2px solid var(--warn);font:500 10.5px/1.4 'Inter',sans-serif;color:var(--ink2)}
+  #askTip{margin-top:5px;padding-left:8px;border-left:2px solid var(--warn);font:500 10.5px/1.4 Manrope,sans-serif;color:var(--ink2)}
   #askTip:empty{display:none}
   #askA.ai{box-shadow:inset 2px 0 0 var(--ok)}
-  #askSrc{display:flex;align-items:center;gap:5px;margin-top:5px;font:600 8.5px/1.2 'Inter',sans-serif;color:var(--faint)}
-  #askSrc .tag{font:800 7.5px/1 'Inter',sans-serif;letter-spacing:.08em;text-transform:uppercase;border-radius:999px;padding:3px 5px;
+  #askSrc{display:flex;align-items:center;gap:5px;margin-top:5px;font:600 8.5px/1.2 Manrope,sans-serif;color:var(--faint)}
+  #askSrc .tag{font:800 7.5px/1 Manrope,sans-serif;letter-spacing:.08em;text-transform:uppercase;border-radius:999px;padding:3px 5px;
     background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.10);color:var(--muted)}
   #askSrc.ai .tag{background:rgba(78,224,160,.14);border-color:rgba(78,224,160,.4);color:#b8f6da}
   #askSrc.wait span:last-child{color:var(--accent-ink)}
@@ -295,7 +296,7 @@
   #ask.compact #askA{margin-top:4px;font-size:10.5px;padding:4px 7px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
   #ask.compact #askA:hover{display:block}
   #ask.compact #askSrc{display:none}
-  #askIdle{display:flex;align-items:center;gap:7px;font:500 10px/1.45 'Inter',sans-serif;color:var(--muted)}
+  #askIdle{display:flex;align-items:center;gap:7px;font:500 10px/1.45 Manrope,sans-serif;color:var(--muted)}
   #askIdle::before{content:'';flex:none;width:6px;height:6px;border-radius:50%;background:var(--warn);opacity:.7}
   html.blnk2 #askIdle::before{opacity:.25}
   /* прошлые вопросы: серые строки, щелчок раскрывает */
@@ -304,27 +305,27 @@
   .qc{border-radius:8px;padding:5px 8px;background:rgba(255,255,255,.03);border:1px solid var(--line);cursor:pointer;opacity:.6}
   .qc:hover{opacity:.85}
   .qc.open{opacity:.92}
-  .qcH{display:flex;gap:6px;align-items:baseline;font:600 9.5px/1.35 'Inter',sans-serif;color:#8a86a6;min-width:0}
+  .qcH{display:flex;gap:6px;align-items:baseline;font:600 9.5px/1.35 Manrope,sans-serif;color:#8a86a6;min-width:0}
   .qcH::before{content:'▸';flex:none;color:var(--faint);font-size:8px}
   .qc.open .qcH::before{content:'▾'}
   .qcH b{flex:none;color:var(--faint);font:700 9px/1.35 var(--mono)}
   .qcH i{flex:1;min-width:0;color:var(--ink2);font-style:normal;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .qc.open .qcH i{white-space:normal}
-  .qcA{display:none;margin-top:4px;font:500 10px/1.5 'Inter',sans-serif;color:var(--ink2);
+  .qcA{display:none;margin-top:4px;font:500 10px/1.5 Manrope,sans-serif;color:var(--ink2);
     border-left:2px solid rgba(255,255,255,.16);padding-left:7px;-webkit-user-select:text;user-select:text}
   .qc.open .qcA{display:block}
 
   /* остановлено: короткий итог */
   #stopped{background:rgba(255,255,255,.03);border:1px solid var(--line)}
-  #stopT{display:flex;align-items:center;gap:6px;font:800 12px/1.3 'Inter',sans-serif;color:var(--ink)}
-  #stopS{font:500 9.5px/1.5 'Inter',sans-serif;color:var(--muted);margin-top:3px}
+  #stopT{display:flex;align-items:center;gap:6px;font:800 12px/1.3 Manrope,sans-serif;color:var(--ink)}
+  #stopS{font:500 9.5px/1.5 Manrope,sans-serif;color:var(--muted);margin-top:3px}
 
   /* ── полоса сроков ── */
   #strip{display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding:5px 7px;border-top:1px solid var(--line);flex-shrink:0}
   #strip.empty{display:none}
   .chip{position:relative;display:inline-flex;align-items:center;gap:4px;border-radius:7px;padding:3px 6px 4px;overflow:hidden;
     background:var(--chip);border:1px solid rgba(255,255,255,.09);
-    font:600 8.5px/1.2 'Inter',sans-serif;color:var(--muted);white-space:nowrap}
+    font:600 8.5px/1.2 Manrope,sans-serif;color:var(--muted);white-space:nowrap}
   .chip svg{width:11px;height:11px;color:var(--faint)}
   .chip b{font:800 9.5px/1.2 var(--mono);color:var(--ink)}
   .chip.tm::after{content:'';position:absolute;left:0;bottom:0;height:2px;width:var(--p,0%);background:var(--accent);opacity:.8}
@@ -343,7 +344,7 @@
   #foot{border-top:1px solid var(--line);padding:5px 9px 7px;flex-shrink:0;max-height:38vh;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end}
   #foot.empty{display:none}
   #subs{display:flex;flex-direction:column;gap:2px;flex-shrink:0}
-  .fl{font:500 10px/1.4 'Inter',sans-serif;color:var(--ink2);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .fl{font:500 10px/1.4 Manrope,sans-serif;color:var(--ink2);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
   .fl.o1{opacity:.8} .fl.o2{opacity:.65} .fl.o3{opacity:.5} .fl.o4{opacity:.4}
   .fl:last-child{color:var(--ink)}
   /* фраза, которая ещё звучит: растёт по слову, поэтому не обрезается; место под идущие следом слова уже занято */

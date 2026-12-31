@@ -81,7 +81,7 @@
 	}
 
 	/**
-	 * o = { server, serverName, laws: [законы сервера], pins: [своих статей], VP, VB, engine }
+	 * o = { server, serverName, laws: [законы сервера], rules: [правила проекта], pins: [своих статей], VP, VB, engine }
 	 * → { server, serverName, sections: [...] }. VP/VB/engine — VoiceProcedure, VoiceBrain,
 	 * ProtocolAI (в окне берутся с window).
 	 */
@@ -146,7 +146,7 @@
 		});
 
 		// ── свои статьи ──
-		var pins = (o.pins || []).map(function (p) { return pinRow(laws, p, EN); });
+		var pins = (o.pins || []).map(function (p) { return pinRow(laws.concat(o.rules || []), p, EN); });
 		if (pins.length) out.sections.push({ id: 'pins', kind: 'pins', title: 'Мои статьи', ref: '', items: pins });
 		return out;
 	}

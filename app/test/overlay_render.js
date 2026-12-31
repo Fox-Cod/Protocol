@@ -153,7 +153,8 @@ app.whenReady().then(() => {
 			ok(!wr.hint && /Alt\+Shift\+S/.test(wr.title), 'посреди сцены подсказка клавиш не занимает место, «стоп» — у REC: «' + wr.title + '»');
 			w.webContents.send('scene-data', scenePayload(200));
 			await wait(300);
-			ok(await w.webContents.executeJavaScript("document.getElementById('warn').children.length === 0"), 'звук вернулся — предупреждение исчезло');
+			let gone = false; for (let k = 0; k < 40 && !gone; k++) { gone = await w.webContents.executeJavaScript("document.getElementById('warn').children.length === 0"); if (!gone) await wait(75); }   // занятый ПК рисует позже
+			ok(gone, 'звук вернулся — предупреждение исчезло');
 			ok(await w.webContents.executeJavaScript("document.getElementById('stageKey').textContent") === 'Alt+E', 'клавиша этапа — в самой кнопке «Сделано»');
 			// сцена ещё не началась — подсказка клавиш целиком, с «стоп»
 			const fresh = VB.create({ server: 'orlando', laws: load('orlando') }).overlay(5);
@@ -415,7 +416,7 @@ app.whenReady().then(() => {
 			ok((await subsDo('0')).n === 1, 'сцену сбросили — реплик нет');
 			w.webContents.send('scene-data', scenePayload(200));
 			await wait(80);
-			const gear = async () => JSON.parse(await w.webContents.executeJavaScript("JSON.stringify({ w: document.getElementById('lookBtn').style.width, on: document.body.classList.contains('autohead'), rule: [].some.call(document.styleSheets[0].cssRules, function (r) { return r.selectorText === 'body.autohead #lookBtn' && r.style.opacity === '1' }), matches: document.getElementById('lookBtn').matches('body.autohead #lookBtn') })"));
+			const gear = async () => JSON.parse(await w.webContents.executeJavaScript("JSON.stringify({ w: document.getElementById('lookBtn').style.width, on: document.body.classList.contains('autohead'), rule: [].some.call(document.styleSheets, function (s) { var c; try { c = s.cssRules } catch (e) { return false } return [].some.call(c, function (r) { return r.selectorText === 'body.autohead #lookBtn' && r.style.opacity === '1' }) }), matches: document.getElementById('lookBtn').matches('body.autohead #lookBtn') })"));
 			await w.webContents.executeJavaScript("document.getElementById('lookBtn').click(); document.getElementById('hHover').click(); document.getElementById('lookBtn').click(); 1");
 			await wait(50);
 			let gr = await gear();

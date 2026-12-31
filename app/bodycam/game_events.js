@@ -9,6 +9,8 @@
  *   var g = GameEvents.create({ name: 'Имя персонажа' });      имя необязательно
  *   video: true — смотрят запись: часы в её чате чужие, «за сколько до записи» по ним не судим
  *   g.read('C' | 'N', строки, Date.now()) → [{ id, t }]        id — см. TITLE (и wanted с arts и code), t — что показать в журнале
+ *     late: true — самого действия на экране не было, оно следует из другого (ведут под руку — значит, уже в наручниках): время неточное
+ *     at — когда это было на самом деле, если узнали позже (мс, те же часы, что у read)
  */
 (function (root, make) {
 	if (typeof module === 'object' && module.exports) module.exports = make();
@@ -99,9 +101,19 @@
 		{ id: 'license', who: 1, p: 'лицензию на оружие', pre: 'Вы забрали' },
 		{ id: 'level', who: 1, p: 'уровень розыска', pre: 'Вы успешно обновили' },
 		{ id: 'base', p: 'Текущий розыск игрока' },
+		{ id: 'down', p: 'Если вас никто не спасет, через некоторое время' },   // вас убили: дальше — «…Вы окажетесь в больнице!» (скрин автора 28.12.2026)
 		{ p: 'Вы отстегнули игрока' }
 	];
 	[CHAT, NOTE].forEach(function (l) { l.forEach(function (x) { x.f = flat(x.p).t; if (x.pre) x.pf = flat(x.pre).t; }); });
+	// «Посадил в машину» и «высадил» различаются одним последним словом, а начало у них общее и длинное: по всей фразе плохо
+	// прочитанное «запихнул» сходило за «вытащил», и доставка отмечалась на минуту раньше (28.12.2026). Решает само слово.
+	var V_IN = flat('запихнул').t, V_OUT = flat('вытащил').t, V_LEAD = flat('дверь автомобиля и').t;
+	function carVerb(t, s) {
+		var tail = t.slice(s), l = find(V_LEAD, tail);
+		tail = tail.slice(l.d <= 0.4 ? Math.max(0, l.e - 2) : 0).slice(0, 16);
+		var a = find(V_IN, tail).d, b = find(V_OUT, tail).d;
+		return a <= b ? 'putcar' : a - b < 0.25 ? '' : 'outcar';
+	}
 
 	// Реплики и чужая рация: «Иван говорит: снял с пояса наручники…» — слова, а не действие
 	var SAID = /говорит|крикнул|шепчет|шепнул|\(\(|\[\s*(?:фракция|департамент|семья|группа|D)\s*\]/i;
@@ -133,9 +145,11 @@
 		// чем короче фраза, тем меньше ошибок прощается
 		var max = hit.x.f.length >= 24 ? 0.4 : hit.x.f.length >= 16 ? 0.32 : 0.2;
 		if (hit.d > max || !hit.x.id) return null;
+		var id = hit.x.id === 'putcar' || hit.x.id === 'outcar' ? carVerb(f.t, hit.s) : hit.x.id;
+		if (!id) return null;
 		// начало уведомления бывает закрыто (полоса плеера на видео): «у #12345 лицензию на оружие»
 		if (hit.x.pf && find(hit.x.pf, f.t).d > 0.3 && !(hit.x.id === 'license' && /^у.{0,3}$/.test(f.t.slice(0, hit.s)))) return null;
-		return { id: hit.x.id, who: hit.x.who, before: line.slice(0, f.at[hit.s] == null ? 0 : f.at[hit.s]), after: line.slice(hit.e ? f.at[hit.e - 1] + 1 : 0), d: hit.d };
+		return { id: id, who: hit.x.who, before: line.slice(0, f.at[hit.s] == null ? 0 : f.at[hit.s]), after: line.slice(hit.e ? f.at[hit.e - 1] + 1 : 0), d: hit.d };
 	}
 
 	// Номер игрока: «#123450» читается и как «±12345О», и как «8123450»
@@ -162,17 +176,18 @@
 	var TITLE = {
 		cuffs: 'наручники надеты', search: 'обыск', ident: 'ID-карта проверена', photo: 'фоторобот сверен', megaphone: 'обращение через мегафон', badge: 'удостоверение предъявлено',
 		deliver: 'задержанный доставлен', call: 'телефон предоставлен', lawyerCalled: 'адвокат вызван',
-		mask: 'маска снята', license: 'лицензия на оружие изъята', level: 'уровень розыска обновлён', base: 'розыск игрока показан'
+		mask: 'маска снята', license: 'лицензия на оружие изъята', level: 'уровень розыска обновлён', base: 'розыск игрока показан', down: 'вас тяжело ранили'
 	};
+	var LATE = { cuffs: 'задержанный уже в наручниках' };
 	var ASIDE = { mask: 1, license: 1, level: 1, base: 1 };   // не этапы: важно только время, и только у своего задержанного
 	var WARM = 5000;        // столько после начала записи смотрим, что уже висит в чате
 	var RECENT = 60;        // наручники за минуту до начала записи — та же сцена (видно, если в чате включено время)
 
 	function create(opts) {
 		opts = opts || {};
-		var name = person(opts.name), t0 = null, reads = 0, noteReads = 0, old = [], oldNotes = [], mine = [], cuffed = [], done = {}, inCar = false, wants = {};
+		var name = person(opts.name), t0 = null, reads = 0, noteReads = 0, old = [], oldNotes = [], mine = [], cuffed = [], done = {}, inCar = false, out1 = null, wants = {};
 
-		function reset(at) { t0 = at == null ? null : at; reads = 0; noteReads = 0; old = []; oldNotes = []; mine = []; cuffed = []; done = {}; inCar = false; wants = {}; }
+		function reset(at) { t0 = at == null ? null : at; reads = 0; noteReads = 0; old = []; oldNotes = []; mine = []; cuffed = []; done = {}; inCar = false; out1 = null; wants = {}; }
 		function isMine(before) {
 			if (!name) return null;
 			var a = person(before.replace(STAMP, ''));
@@ -180,14 +195,26 @@
 		}
 		function known(n) { return mine.some(function (m) { return same(m, n); }); }
 		function take(n) { if (n && !known(n)) mine.push(n); }
-		function emit(out, id, more) { var k = id + (more || ''); if (!done[k]) { done[k] = 1; out.push({ id: id, t: TITLE[id] + (more || '') }); } }
+		function emit(out, id, more, ex) {
+			var k = id + (more || '');
+			if (done[k]) return;
+			done[k] = 1;
+			var e = { id: id, t: ex && ex.late ? LATE[id] : TITLE[id] + (more || '') };
+			if (ex && ex.late) e.late = true;
+			if (ex && ex.at != null) e.at = ex.at;
+			out.push(e);
+		}
 
-		function act(out, id, n, more) {
+		function act(out, id, n, more, now) {
 			if (ASIDE[id]) { if (mine.length && (!n || known(n))) emit(out, id, more); return; }
 			// под руку ведут, сажают в машину и пристёгивают уже в наручниках: строку о них могли не прочитать
-			if (id === 'drag' || id === 'putcar' || id === 'attach') emit(out, 'cuffs');
-			if (id === 'putcar') inCar = true;
-			else if (id === 'outcar') { if (inCar) emit(out, 'deliver'); }
+			if (id === 'drag' || id === 'putcar' || id === 'attach') {
+				var by = cuffed.filter(function (c) { return n && same(c.n, n); })[0];   // надел напарник, и строка об этом была
+				emit(out, 'cuffs', '', by ? { at: by.at } : { late: true });
+			}
+			if (id === 'putcar') { inCar = true; out1 = null; }
+			// привезли — когда «высадил» прочиталось дважды: один раз это бывает плохо прочитанное «посадил»
+			else if (id === 'outcar') { if (inCar && out1 != null && now - out1 < 30000) emit(out, 'deliver', '', { at: out1 }); else if (inCar) out1 = now; }
 			else if (id === 'cell') emit(out, 'deliver');
 			else if (id !== 'drag' && id !== 'attach') emit(out, id);
 			take(n);
@@ -204,7 +231,7 @@
 				var n = h.who ? number(h.id === 'badge' ? h.before + h.after : h.id === 'license' || h.id === 'level' ? h.before : h.after) : '';
 				var lv = h.id === 'level' && /текущ[а-я]*\s+уровень\D{0,3}([1-6])(?!\d)/i.exec(line + ' ' + (lines[i + 1] || ''));
 				// чужое удостоверение и телефон показывают и до задержания — это не против нас; наручники по «пристегнули» — да
-				act(out, h.id, h.id === 'badge' ? '' : n, lv ? ': ' + lv[1] : '');
+				act(out, h.id, h.id === 'badge' ? '' : n, lv ? ': ' + lv[1] : '', now);
 			});
 		}
 
@@ -241,15 +268,16 @@
 				if (r.h.id === 'lawyerCalled' || r.h.id === 'megaphone') { if (me) emit(out, r.h.id); return; }
 				if (me === false && !known(n)) {
 					// наручники надел напарник: станут нашими, когда этого задержанного возьмёте вы
-					if (r.h.id === 'cuffs' && n && !cuffed.some(function (c) { return same(c, n); })) cuffed.push(n);
+					if (r.h.id === 'cuffs' && n && !cuffed.some(function (c) { return same(c.n, n); })) cuffed.push({ n: n, at: now });
 					return;
 				}
 				// имени нет — своим считается первый, на кого при нас надели наручники, и те, кого назвали уведомления «Вы…»
 				if (me == null && !known(n) && !(r.h.id === 'cuffs' && !mine.length)) return;
-				act(out, r.h.id, n);
+				act(out, r.h.id, n, '', now);
 			});
 			if (warm) rows.forEach(function (r, i) { if (r.f.length >= 14 && old.length < 80) old.push({ f: r.f, s: r.s, b: rows.length - 1 - i }); });
-			if (!done.cuffs && cuffed.some(known)) emit(out, 'cuffs');
+			var mate = !done.cuffs && cuffed.filter(function (c) { return known(c.n); })[0];
+			if (mate) emit(out, 'cuffs', '', { at: mate.at });
 		}
 
 		return {

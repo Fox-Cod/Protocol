@@ -8,9 +8,9 @@
 'use strict';
 const { spawnSync } = require('child_process');
 const path = require('path');
-const exe = require('electron'), args = process.argv.slice(2), cwd = process.cwd();
+const exe = require('electron'), args = ['-r', path.join(__dirname, 'no_net.js')].concat(process.argv.slice(2)), cwd = process.cwd();
 const env = Object.assign({}, process.env);
-delete env.ELECTRON_RUN_AS_NODE;
+delete env.ELECTRON_RUN_AS_NODE; delete env.NODE_OPTIONS;
 env.PROTOCOL_MOUSE_DRY = '1';   // щелчки и курсор человека проверки не трогают (system/mouse_hold.js)
 env.PROTOCOL_EYES_STILL = '1';   // и настоящий экран не снимают: «Очевидец» читает только подложенные картинки (mouse/protocol_eyes.cs)
 // Свой порт службы распознавания: на общем (8777) может работать Protocol самого человека, а main.js проверки, выходя, шлёт

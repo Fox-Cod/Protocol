@@ -107,55 +107,26 @@ app.whenReady().then(async () => {
     await type('#bgClear', '0'); ok(/^rgb\(/.test(await bg()), '0 % — сплошной: ' + await bg());
     await byText('.swrow .mbtn', 'Как было'); ok(await bg() === b0 && await ui("localStorage.getItem('lumenBgClear')") === null, '«Как было» — снова как по умолчанию');
     await goSec();
-    // макрос
-    await click('.mcadd');
-    ok(M._selector.items().length === 4, 'новый макрос сразу в круге');
-    await type('.mcname', 'Показать жетон');
-    await type('.mcl input', '/me достал жетон');
-    await byText('.mcbd .mbtn', 'Строка');
-    ok(await ui("document.querySelectorAll('.mcl').length") === 2, 'вторая строка добавлена');
-    await ui("document.querySelectorAll('.mcl > input')[1].focus(); 1"); await wait(50);
-    await byText('.mccmd', '/do');
-    ok(await ui("document.querySelectorAll('.mcl > input')[1].value") === '/do ', 'команда /do — в строку, где курсор');
-    await byText('.mccmd', 'Все команды');
-    ok(await ui("document.querySelectorAll('.mccg button').length") === 26, 'список команд — все 26');
-    ok(await ui("/что происходит вокруг/.test(document.querySelectorAll('.mcl')[1].textContent)"), 'под строкой — зачем команда');
-    await ui("document.querySelector('.mclines').scrollIntoView(); 1"); await shot('cmds');
-    await click('.mccg [data-c="/mark"]');
-    ok(await ui("document.querySelectorAll('.mcl > input')[1].value") === '/mark', '/mark — без продолжения');
-    await click('.mccg [data-c="/su"]');
-    ok(await ui("document.querySelectorAll('.mcl > input')[1].value") === '/su ' && await ui("/ID количество причина/.test(document.querySelectorAll('.mcl')[1].textContent)"), '/su — подсказка, что вписать');
-    await click('.mccg [data-c="/f"]');
-    ok(await ui("document.querySelectorAll('.mcl > input')[1].value") === '/f ', 'другая команда заменяет прежнюю');
-    await ui("(function(){var e=document.querySelectorAll('.mcl > input')[1];var d=new DataTransfer();d.setData('text','/do На жетоне: LSPD\\n/me убрал жетон\\n/cuff 12');e.dispatchEvent(new ClipboardEvent('paste',{clipboardData:d,bubbles:true,cancelable:true}))})()"); await wait(200);
-    ok(await ui("document.querySelectorAll('.mcl').length") === 5, 'вставка трёх строк — три строки');
-    ok(await ui("Array.from(document.querySelectorAll('.mccmd')).some(function(b){return b.textContent==='/cuff'})"), 'своя команда появилась среди кнопок');
-    await type('.mcw input', '2.5'); await click('.mcicb:nth-child(2)'); await click('.mcbd .slcol[title="#ffd35c"]');
-    { const m = M._macro.list()[0]; ok(m && m.name === 'Показать жетон' && m.icon === 'badge' && m.color === '#ffd35c' && m.lines[0].wait === 2.5 && m.lines.map((l) => l.t).join('|') === '/me достал жетон|/f|/do На жетоне: LSPD|/me убрал жетон|/cuff 12', 'макрос дошёл до main.js: ' + JSON.stringify(m)); }
-    await shot('sec_dark'); await ui("document.querySelector('.mcard').scrollIntoView(); 1"); await shot('macro_dark');
-    // клавиша чата
-    await click('.pvkc'); await ui("window.dispatchEvent(Object.assign(new KeyboardEvent('keydown',{key:'y',code:'KeyY',keyCode:89,bubbles:true,cancelable:true}))); 1"); await wait(150);
-    ok((await ls('lumenMacros')).chat.key === 'Y' && M._macro.cfg().chat.vk === 89, 'клавиша чата — Y');
-    await byText('.scseg button', 'Вставкой'); ok(M._macro.cfg().how === 'paste', 'ввод — вставкой');
-    ok(!(await ui("localStorage.getItem('lumenPersona')") || '').includes('"pttVk":89'), 'рация Voice не тронута');
-
-    // предел круга
-    for (let i = 0; i < 7; i++) await click('.mcadd');
-    ok(M._selector.items().length === 10 && M._macro.list().length === 8, 'макросов 8, в круге — 10, лишний ждёт');
-    // перезапуск окна
-    await main.webContents.reload(); await wait(2200);
-    ok(M._selector.items().length === 10 && M._macro.list()[0].name === 'Показать жетон' && M._macro.cfg().chat.vk === 89, 'после перезапуска всё на месте');
-    await goSec();
-    ok(await ui("Array.from(document.querySelectorAll('.selrow')).filter(function(r){return /Показать жетон/.test(r.textContent)}).length") === 1, 'макрос — в списке действий круга');
-    // удаление — вторым нажатием
-    await goSec(); await ui("document.querySelector('.mcbd') || document.querySelector('.mchd').click(); 1"); await wait(150); await click('.mcdel'); ok(M._macro.list().length === 8, 'первое нажатие «Удалить» — только спросить'); await click('.mcdel');
-    ok(M._macro.list().length === 7 && M._selector.items().every((x) => x.label !== 'Показать жетон'), 'второе — удалён и из круга');
+    // макросы прежней версии (убраны в 6.4.1): из круга ушли, тексты можно скопировать, данные целы
+    ok(!(await ui("!!document.querySelector('#mcGone')")), 'макросов не было — и говорить не о чем');
+    const OLD = JSON.stringify({ list: [{ id: 'zz', name: 'Показать жетон', icon: 'badge', lines: [{ t: '/me достал жетон', wait: 2 }, { t: ' /do LSPD ' }, { t: '' }] }, { id: 'e', name: 'Пустой', lines: [] }, { id: 'q', name: '', lines: [{ t: '/b привет' }] }], chat: { vk: 89, key: 'Y' }, how: 'paste' });
+    await ui("localStorage.setItem('lumenMacros'," + JSON.stringify(OLD) + ");localStorage.setItem('lumenSelector','[\"main\",\"m:zz\",\"memo\"]'); 1");
+    await main.webContents.reload(); await wait(2200); await goSec();
+    ok(M._selector.items().map((x) => x.id).join() === 'main,memo' && await ui("document.querySelectorAll('.selrow').length") === 2, 'в круге — остальные два действия');
+    ok(await ui("/сво. макрос|свои макросы/.test(document.querySelector('#mcGone').textContent)"), 'сказано, что макросы убраны и что в игре есть свои');
+    await shot('mcgone');
+    await ui("window.__clip='';Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:function(t){window.__clip=t;return Promise.resolve()}}});1");
+    await byText('#mcGone .mbtn', 'Скопировать');
+    ok(await ui('window.__clip') === 'Показать жетон\n/me достал жетон\n/do LSPD\n\nБез названия\n/b привет', 'тексты скопированы: ' + JSON.stringify(await ui('window.__clip')));
+    await byText('#mcGone .mbtn', 'Скрыть'); ok(!(await ui("!!document.querySelector('#mcGone:not([data-appear-ghost])')")), '«Скрыть» — убрано');
+    await main.webContents.reload(); await wait(2200); await goSec();
+    ok(!(await ui("!!document.querySelector('#mcGone')")) && await ui("localStorage.getItem('lumenMacros')") === OLD, 'и после перезапуска; сами данные не тронуты');
+    await ui("localStorage.removeItem('lumenMacrosSeen'); 1");
     // испорченное хранилище
     await ui("localStorage.setItem('lumenMacros','{\"list\":[null,{\"id\":5},{\"id\":\"q\",\"lines\":[null,{\"t\":7}]}],\"chat\":3}');localStorage.setItem('lumenSelectorCfg','[1]');localStorage.setItem('lumenSelector','[\"m:нет\",4]'); 1");
     await main.webContents.reload(); await wait(2200); await goSec();
     ok(await ui("document.querySelector('.ttl').textContent") === 'Селектор' && M._selector.items().length === 3, 'мусор в настройках — раздел открывается, в круге прежние три');
     // размеры окна и светлая тема: ничего не вылезает вбок
-    await click('.mchd');
     await ui("localStorage.setItem('x','1');var b=document.querySelector('.main');b.scrollTop=0;1");
     for (const [w, h] of [[700, 560], [1040, 720], [1500, 900]]) {
       main.setSize(w, h); await wait(450);
@@ -163,9 +134,9 @@ app.whenReady().then(async () => {
       ok(!over.length, w + '×' + h + ': за край не вылезает' + (over.length ? ': ' + over : '')); await shot('w' + w);
     }
     main.setSize(1040, 720); await byText('.nav .navitem', 'Вид и режимы'); await byText('.scseg button', 'Светлая'); await goSec(); await shot('light');
-    await ui("var m=document.querySelectorAll('.mcard')[0]; m && m.querySelector('.mchd').click(); m && m.scrollIntoView(); 1"); await shot('light_macro');
     ok(!errs.length, 'ошибок в окне нет' + (errs.length ? ': ' + errs.slice(0, 3).join(' | ') : ''));
     // страховка: отрисовка упала — не пустое окно без рамки, а понятный экран с выходом
+    await byText('.nav .navitem', 'Вид и режимы');   // уйти и вернуться: щелчок по открытому разделу окно не перерисовывает
     await ui("window.__g = SelectorLook.place; SelectorLook.place = function () { throw new Error('проверка страховки') }; var b = Array.from(document.querySelectorAll('.nav .navitem')).filter(function (x) { return /Селектор/.test(x.textContent) })[0]; b && b.click(); 1");
     await wait(500);
     const gd = await ui("(function(){var g=document.querySelector('.guard');return g?g.textContent:''})()");
